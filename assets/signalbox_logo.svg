@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none" role="img" aria-label="Signalbox logo">
+  <!-- Outer graphite tile -->
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#12151B" stroke="#252C37" stroke-width="1.5" />
+
+  <!-- Three parallel agent tracks -->
+  <line x1="19" y1="14" x2="19" y2="50" stroke="#F1F5F9" stroke-width="3.2" stroke-linecap="round" />
+  <line x1="32" y1="14" x2="32" y2="50" stroke="#F1F5F9" stroke-width="3.2" stroke-linecap="round" />
+  <line x1="45" y1="14" x2="45" y2="50" stroke="#F1F5F9" stroke-width="3.2" stroke-linecap="round" />
+
+  <!-- Horizontal interlocking gate bar -->
+  <line x1="12" y1="32" x2="52" y2="32" stroke="#F1F5F9" stroke-width="3.2" stroke-linecap="round" />
+
+  <!-- Interlocking switch collars -->
+  <rect x="15" y="27" width="8" height="10" rx="2" fill="#F1F5F9" />
+  <rect x="17.3" y="29.8" width="3.4" height="4.4" rx="0.8" fill="#12151B" />
+
+  <rect x="28" y="27" width="8" height="10" rx="2" fill="#F1F5F9" />
+  <rect x="30.3" y="29.8" width="3.4" height="4.4" rx="0.8" fill="#12151B" />
+
+  <rect x="41" y="27" width="8" height="10" rx="2" fill="#F1F5F9" />
+  <rect x="43.3" y="29.8" width="3.4" height="4.4" rx="0.8" fill="#12151B" />
+
+  <!-- Signal lamps: Attention (Signal Orange) & Verified (Signal Emerald) -->
+  <circle cx="25.5" cy="20.5" r="3.2" fill="#FF6B2C" />
+  <circle cx="38.5" cy="43.5" r="3.2" fill="#10B981" />
+</svg>
