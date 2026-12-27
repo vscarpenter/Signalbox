@@ -1,0 +1,285 @@
+# Signalbox V1 plan: index and state
+
+Status on 2026-12-26: 11 of 180 tasks are ticked: M0-01 to M0-06, M0-08 to M0-10, M0-45 and M1-13. Gate M0-16 is marked `[~]`: the plan is tracked, and a person's check is open. Four more tasks and gate M0-17 are in progress; the table under "Resuming From Here" lists them. Nothing is pushed. Next: record gate M0-17, merge M0-07 and M0-11 to M0-13 as each passes, then M0-14 and M0-15, which need no owner input.
+
+## How to use this plan
+
+1. Take the first unticked task whose dependencies are met. Skip a task in the "In progress" table, or one that has a worktree or a branch (`git worktree list`, `git branch --list <branch from the card>`). Checklist order is a valid order. Ids are never renumbered, so late tasks such as M0-45 and M1-48 sit where their dependencies put them.
+2. `[x]` means done and merged into `develop`. `[~]` means that the approval or the local part is done and a person's part is open. A dependency is met by `[x]`, or by `[~]` when its record names the task it opens. `plan.md` section 1 lists the lines that can carry `[~]`.
+3. Read the card in `tasks/v1-plan/cards-M<n>.md`, then the area spec it names. The cards are the source of truth. State the risk and the reason before editing.
+4. Work under `AGENTS.md`, in unattended mode while the standing approval holds: one branch and one linked worktree per task, cut from the current `develop`; test first; red and green runs recorded in `tasks/<task-id>/todo.md`.
+5. A person's step in a task whose title starts with "Gate:" is done only by that person. Record the outcome here, with the date and their words.
+6. A high-risk task starts only after the gate that approves its area spec. Dependencies need gate M0-17.
+7. A task branch does not edit this file. The orchestrating session ticks the line and updates "Resuming From Here" after the merge into `develop`, in batches. No parallel work that touches the contract before M1-05.
+8. The merge into `develop` takes the place of the pull request. Before it, the done list of `plan.md` section 1 holds. A high-risk branch is merged only after the independent review has run and its blocking findings are closed.
+
+Conventions, decisions, dependencies and risks: `tasks/v1-plan/plan.md`. Findings: `tasks/v1-plan/spec-review.md`.
+
+## Standing approval (2026-12-26)
+
+The owner wrote: "Accept this as my blanket approval for this project. Continue till completion of all of the work". How the receiving session reads it is in `plan.md` section 1. In short:
+
+- Given: approval-only gates (M0-16, M0-18, M2-02, the approval part of M2-41); gate M0-17 without the 18 rows and questions 3 to 8 named under Decisions; decision defaults with the exceptions of `plan.md` section 1; CI requests; local commits.
+- Not given: pushing, pull requests, merging into `main`, protected operations, editing `AGENTS.md` or hooks, `init-claude` on a real checkout or home, Claude Code sessions with the owner's credentials.
+- Still needs a person: the worktree check of M0-16, M0-42, M0-43, M1-47, M2-68, and the recovery plans of M0-18 (store), M2-02 (control plane) and M2-41 (installer). Work on the store and the control plane continues locally meanwhile; no installer code starts before its plan is confirmed.
+- Work is local: task branches merged into the local `develop` branch. Nothing is pushed.
+
+## Decisions (defaults that apply under the standing approval, as the session reads it; the owner may change any)
+
+Options and trade-offs: `plan.md` section 2. Waiting on the owner: D-01, because the session changed its default on 2026-12-26; questions 3 to 8 of the dependency sheet (D-03); and the 18 rows of that sheet that the plan did not name when the approval was given, among them the 13 further Go modules of the SQLite driver (gate M0-17). Two of the 18 are not added before the owner answers: `@axe-core/playwright` and `actions/setup-node`.
+
+- D-01 Delivery process, and what counts toward 400 lines? Default: gated milestones, batch-approved area specs, owner merges into `main`; only production code counts, and tests and Markdown are reported. Changed from "test code counts" on measured sizes; the owner may restore that. (M0-18)
+- D-02 Track the agent rules in git now? Default: yes, done with commit `79d014f`; no Stop hook yet. (M0-16)
+- D-03 Toolchain and dependencies? Default: Go 1.27, `modernc.org/sqlite`, npm with 14 packages (`@types/node` is question 8 of the sheet, default "not added"), a release-age window of 7 days, no router or state library. (M0-17)
+- D-04 What does V1 leave out? Default: the twelve items in `plan.md` section 9 move to M3. (M0-18)
+- D-05 Build shape, simulator isolation, accessibility bar? Default: embed with placeholder, simulator on its own database, WCAG 2.2 AA. (M0-18)
+- D-06 What is a task card and a repository? Default: one card per registered repo, worktree and branch; sessions attach. (M0-18)
+- D-07 Lifecycle and attention rules? Default: `needs_you` means an open escalation; overlaps warn only. (M0-18)
+- D-08 How is git run safely? Default: shadow git directory if spike M1-15 proves it, else names-only plumbing. (M0-18)
+- D-09 Access and trust model? Default: cooperative agent, request checks from the first endpoint, operator session from M2. (M0-18)
+- D-10 Hook architecture and Claude Code support? Default: thin hook, minimum 2.1.295, tested on 2.1.358. (M2-41)
+- D-11 Gate lapse and fail mode? Default: a lapsed gate denies; fail mode open, closed is explicit. (M2-02, M2-41)
+- D-12 Meaning of pause, kill, reply and relay? Default: stop turn or hold; Kill is a lock-out; reply only on a pending gate. (M2-02, M2-41)
+- D-13 Approval pinning and merge review? Default: client-held reviewed SHA; Approve is a recorded verdict. (M2-02)
+- D-14 What counts as proof? Default: absence is `missing`; runner-reported checks do not satisfy the gate. (M2-02)
+- D-15 Cost source, budgets, loop detection? Default: labelled transcript estimate; task cap only; loops flag without pausing. (M2-02, M2-41)
+- D-16 Installer scope and live validation? Default: print by default, `--write --repo` only, a person runs the live checks. (M2-41)
+
+## M0 · Foundation and walking skeleton
+
+- [x] M0-01 · Create the Go module and the CLI skeleton (routine, M; depends: none)
+- [x] M0-45 · Add the build targets and complete the ignore file (routine, S; depends: M0-01)
+- [x] M0-02 · Create the decision-record directory, index and template (routine, S; depends: none)
+- [x] M0-03 · Add the injected clock and the test tier conventions (routine, M; depends: M0-45)
+- [x] M0-04 · Implement the double-star path matcher (routine, M; depends: M0-01)
+- [x] M0-05 · Implement the git plumbing output parsers (routine, M; depends: M0-01)
+- [x] M0-06 · Build the development-only hook payload recorder (routine, M; depends: M0-45, M0-03)
+- [ ] M0-07 · Write the Claude Code spike checklist (routine, M; depends: M0-06)
+- [x] M0-08 · Draft the dependency baseline sheet (routine, S; depends: M0-02)
+- [x] M0-09 · Draft the foundation and CI area spec (routine, M; depends: M0-02, M0-03)
+- [x] M0-10 · Draft wire contract v1: conventions, entities and field ownership (routine, L; depends: M0-02)
+- [ ] M0-11 · Draft wire contract v1: routes, error codes and the stream protocol (routine, L; depends: M0-02, M0-10)
+- [ ] M0-12 · Draft the identity and lifecycle tables (routine, M; depends: M0-02, M0-10)
+- [ ] M0-13 · Draft the store and data-directory area spec (routine, L; depends: M0-02, M0-10)
+- [ ] M0-14 · Draft the security baseline area spec (routine, L; depends: M0-02, M0-11)
+- [ ] M0-15 · Draft the collectors area spec (routine, M; depends: M0-02, M0-05, M0-12)
+- [~] M0-16 · Gate: track the agent rules and the plan in git (high, S; depends: none)
+- [ ] M0-17 · Gate: approve the dependency baseline (high, S; depends: M0-08)
+- [ ] M0-18 · Gate: approve the foundation specs and the delivery process (high, S; depends: M0-09, M0-10, M0-11, M0-12, M0-13, M0-14, M0-15, M0-16)
+- [ ] M0-19 · Add the Go CI workflows (high, M; depends: M0-45, M0-03, M0-17, M0-18)
+- [ ] M0-20 · Implement the wire primitives: ids, timestamps, money and token counts (high, M; depends: M0-18)
+- [ ] M0-21 · Implement the skeleton wire types, the error envelope and golden fixtures (high, M; depends: M0-20)
+- [ ] M0-22 · Build the TypeScript type generator and the drift check (high, M; depends: M0-21)
+- [ ] M0-23 · Implement the data directory, the instance lock and the runtime file (high, M; depends: M0-18)
+- [ ] M0-24 · Open the SQLite store with writer and reader handles (high, M; depends: M0-17, M0-18, M0-23)
+- [ ] M0-25 · Implement the migration runner with backup and version refusal (high, M; depends: M0-24)
+- [ ] M0-26 · Measure the binary with the driver linked (routine, S; depends: M0-24)
+- [ ] M0-27 · Implement the redaction package with its corpus (high, M; depends: M0-18)
+- [ ] M0-28 · Build the HTTP server skeleton with JSON errors and ordered shutdown (high, L; depends: M0-21)
+- [ ] M0-29 · Add the request security middleware (high, M; depends: M0-28)
+- [ ] M0-30 · Implement the stream broker (routine, M; depends: M0-21, M0-03)
+- [ ] M0-31 · Add migration 0001 and the repo and task store (high, M; depends: M0-25, M0-21)
+- [ ] M0-32 · Add the ingest service with redaction at the boundary (high, M; depends: M0-27, M0-30, M0-31)
+- [ ] M0-33 · Serve the meta, snapshot and stream endpoints (high, M; depends: M0-29, M0-30, M0-32)
+- [ ] M0-34 · Build the simulator core on the ingest service (routine, M; depends: M0-32)
+- [ ] M0-35 · Wire `signalbox serve` with flags, lock and simulate isolation (high, L; depends: M0-23, M0-26, M0-33, M0-34)
+- [ ] M0-36 · Scaffold the web workspace by hand (high, M; depends: M0-17, M0-18, M0-22; not before 2026-12-31T05:16Z)
+- [ ] M0-37 · Embed the UI and add the static file handler (high, M; depends: M0-36, M0-33)
+- [ ] M0-38 · Write the client store and the stream client (routine, M; depends: M0-36, M0-22)
+- [ ] M0-39 · Render the first board view from the stream (routine, S; depends: M0-35, M0-37, M0-38)
+- [ ] M0-40 · Add the Playwright harness and the skeleton smoke test (high, M; depends: M0-17, M0-39)
+- [ ] M0-41 · Add the web and e2e CI jobs, the coverage gates and the acceptance table (high, M; depends: M0-19, M0-40)
+- [ ] M0-42 · Gate: run the Claude Code spikes S1 to S5 (routine, M; depends: M0-06, M0-07)
+- [ ] M0-43 · Gate: set branch protection and decide the `AGENTS.md` command update (high, S; depends: M0-41)
+- [ ] M0-44 · Write the README quick start (routine, S; depends: M0-02, M0-41)
+- [ ] M0-46 · Compare size estimates with actuals after M0 (routine, S; depends: M0-41)
+
+## M1 · Contract freeze, collectors and the read-only control plane
+
+- [ ] M1-01 · Complete the read-model wire types and fixtures (high, L; depends: M0-21, M0-38)
+- [ ] M1-02 · Complete the request wire types and fixtures (high, M; depends: M1-01)
+- [ ] M1-03 · Register the full v1 route table with the error catalogue (high, M; depends: M1-02, M0-33)
+- [ ] M1-04 · Add decoding helpers for operator, ingest and Claude payloads (high, M; depends: M1-02, M1-03)
+- [ ] M1-05 · Regenerate the TypeScript types and freeze contract v1 (high, S; depends: M1-03, M1-04, M0-22)
+- [ ] M1-06 · Add migration 0002 for sessions, checks, escalations, timeline and audit log (high, M; depends: M0-31, M1-01, M1-05)
+- [ ] M1-07 · Add migration 0003 for holds, idempotency keys, commands, spend, merges and settings (high, M; depends: M1-06)
+- [ ] M1-12 · Implement the lifecycle reducer (routine, M; depends: M1-01, M1-05, M0-03)
+- [ ] M1-08 · Implement the repo-scoped store queries and the card read model (high, L; depends: M1-07, M1-12)
+- [ ] M1-09 · Add the ingest methods for sessions, checks, escalations, timeline and repo health (high, M; depends: M1-08, M0-32)
+- [ ] M1-48 · Add field-scoped task updates and the lifecycle call to ingest (high, M; depends: M1-09, M1-12)
+- [ ] M1-49 · Publish the composed task card and the M1 entities on the stream (high, M; depends: M1-05, M1-08, M1-09, M1-48, M0-33)
+- [ ] M1-10 · Implement the append-only audit log store (high, M; depends: M1-06, M0-27)
+- [ ] M1-11 · Add redacted structured logging (high, M; depends: M0-23, M0-27, M0-28, M0-35)
+- [x] M1-13 · Build the hermetic git fixture helper (routine, S; depends: M0-03, M0-05)
+- [ ] M1-14 · Implement the subprocess wrapper (high, M; depends: M0-18)
+- [ ] M1-15 · Prove the git execution strategy against planted vectors (routine, M; depends: M1-13, M1-14)
+- [ ] M1-16 · Implement the git runner with the allow-list and path policy (high, L; depends: M1-15, M0-44)
+- [ ] M1-17 · Register repositories through the daemon and the CLI (high, M; depends: M1-04, M1-08, M1-10, M1-16)
+- [ ] M1-18 · Enumerate worktrees and resolve task identity (high, M; depends: M1-17, M0-05, M1-12, M1-09, M1-48)
+- [ ] M1-19 · Collect changed paths and diff statistics (high, M; depends: M1-18)
+- [ ] M1-20 · Schedule git collection with isolation per repo (high, M; depends: M1-19, M1-11, M0-35)
+- [ ] M1-21 · Detect overlaps and protected-path matches (routine, M; depends: M1-19, M0-04, M1-49)
+- [ ] M1-22 · Build the fake `gh` helper and the `gh` runner (high, M; depends: M1-14)
+- [ ] M1-23 · Poll pull requests and record merges (high, M; depends: M1-22, M1-18, M1-09)
+- [ ] M1-24 · Map check runs to check proofs (high, M; depends: M1-23)
+- [ ] M1-25 · Schedule GitHub polling with a rate reserve and offline fallback (high, M; depends: M1-20, M1-24)
+- [ ] M1-26 · Record operator identity and the personal-login flag (high, M; depends: M1-23)
+- [ ] M1-27 · Serve the task, repo, escalation and timeline read endpoints (high, M; depends: M1-05, M1-08, M1-03)
+- [ ] M1-28 · Serve the pinned diff endpoints (high, M; depends: M1-19, M1-27)
+- [ ] M1-29 · Compute fleet and repo-day metrics (high, M; depends: M1-23, M1-27, M1-49)
+- [ ] M1-30 · Add the full simulator scenario set (routine, L; depends: M0-34, M1-09, M1-12, M1-21, M1-24, M1-29, M1-48)
+- [ ] M1-31 · Add the simulator test controls (high, M; depends: M1-30, M1-03, M1-04, M1-27, M1-49, M0-35, M0-40)
+- [ ] M1-32 · Build the design tokens and the status table (routine, M; depends: M1-05)
+- [ ] M1-33 · Build the router and the app shell (routine, M; depends: M0-39, M0-40)
+- [ ] M1-34 · Complete the client store with selectors and server time (routine, M; depends: M1-05, M0-38)
+- [ ] M1-35 · Add the connection state machine and the offline banner (routine, M; depends: M1-33, M1-34, M0-40)
+- [ ] M1-36 · Build the Swarm Board columns and cards (routine, M; depends: M1-32, M1-33, M1-34)
+- [ ] M1-37 · Add the board filter bar (routine, S; depends: M1-36)
+- [ ] M1-38 · Build the Evidence Drawer shell and splitter (routine, M; depends: M1-36)
+- [ ] M1-39 · Build the Proof tab checklist and checks list (routine, M; depends: M1-38)
+- [ ] M1-40 · Build the diff list and the unified diff renderer (routine, M; depends: M1-39, M1-28)
+- [ ] M1-41 · Build the Worktree, Timeline and Transcript tabs (routine, M; depends: M1-38, M1-27)
+- [ ] M1-42 · Build the Cost and Throughput strip (routine, S; depends: M1-29, M1-32, M1-33, M1-34)
+- [ ] M1-43 · Build the Guardrails and Repo Economics view (routine, M; depends: M1-26, M1-29, M1-33, M1-42)
+- [ ] M1-44 · Add the `signalbox status` command (high, S; depends: M1-17, M1-27)
+- [ ] M1-45 · Add accessibility scans and keyboard runs (high, M; depends: M0-41, M1-35, M1-37, M1-40, M1-41, M1-43)
+- [ ] M1-46 · Add the Milestone 1 acceptance tests (routine, M; depends: M0-41, M1-20, M1-21, M1-25, M1-31, M1-36, M1-39, M1-43, M1-49)
+- [ ] M1-47 · Gate: run the Milestone 1 manual checks (routine, S; depends: M1-44, M1-45, M1-46)
+
+## M2 · Interactive control plane, Claude Code hooks and emergency stop
+
+- [ ] M2-01 · Draft the control-plane area spec (routine, L; depends: M1-05, M1-07)
+- [ ] M2-02 · Gate: approve the control-plane spec (high, S; depends: M2-01)
+- [ ] M2-04 · Add the Unix socket listener for local clients (high, M; depends: M2-02, M0-23, M0-28, M1-17, M1-44)
+- [ ] M2-03 · Add the operator session (high, M; depends: M2-02, M0-29, M0-23, M2-04, M0-35, M0-40, M1-35)
+- [ ] M2-05 · Enforce capability classes and server-derived actors (high, M; depends: M2-03, M2-04, M1-04, M1-10)
+- [ ] M2-06 · Implement task upsert and heartbeat ingest (high, L; depends: M2-05, M1-04, M1-09, M1-48, M1-49)
+- [ ] M2-07 · Implement check and escalation ingest with validation (high, M; depends: M2-06, M1-17)
+- [ ] M2-08 · Implement the escalation lifecycle and the waiter registry (high, L; depends: M2-07)
+- [ ] M2-09 · Serve the escalation wait endpoint (high, M; depends: M2-08)
+- [ ] M2-10 · Implement idempotent action transactions (high, M; depends: M1-07, M1-10, M2-05, M1-49)
+- [ ] M2-11 · Resolve escalations with pins and audit rows (high, L; depends: M2-10, M2-08, M1-16)
+- [ ] M2-12 · Evaluate the merge gate on the server (high, M; depends: M2-11, M1-24, M1-19)
+- [ ] M2-13 · Open and re-pin merge reviews from the poller (high, M; depends: M2-12, M1-23, M1-29)
+- [ ] M2-14 · Implement holds with precedence and persistence (high, M; depends: M2-10, M1-08, M1-27)
+- [ ] M2-15 · Apply pause, resume and kill actions (high, M; depends: M2-14, M2-08, M2-09, M2-11)
+- [ ] M2-16 · Serve the control poll and the command acknowledgement (high, M; depends: M2-15)
+- [ ] M2-17 · Dispatch through the hook and advisory drivers (high, M; depends: M2-16, M2-11)
+- [ ] M2-18 · Run the policy scheduler with stale and offline detection (high, M; depends: M1-12, M1-30, M2-08, M2-10)
+- [ ] M2-19 · Detect loops from failure fingerprints (routine, M; depends: M2-18, M2-07, M2-11, M2-15)
+- [ ] M2-20 · Trip the task budget breaker (high, M; depends: M2-18, M2-14, M2-11, M2-15)
+- [ ] M2-21 · Add the audited repo policy and budget routes (high, M; depends: M2-10, M2-20, M0-04, M1-21, M2-11, M2-19)
+- [ ] M2-69 · Give simulated tasks a head, a diff and a merge review (routine, M; depends: M2-13, M1-28, M1-31)
+- [ ] M2-22 · Make the simulator respond to control actions (routine, M; depends: M2-13, M2-17, M2-20, M1-31, M2-69)
+- [ ] M2-23 · Add the terminal freeze and resume commands (high, M; depends: M2-15, M2-04)
+- [ ] M2-24 · Build the keyboard manager state machine (routine, M; depends: M1-34)
+- [ ] M2-25 · Bind the shortcuts, the help overlay and the shortcut setting (routine, M; depends: M2-24, M0-40, M1-36)
+- [ ] M2-26 · Build the API client with idempotency keys and error codes (routine, M; depends: M1-34, M2-03, M1-35)
+- [ ] M2-27 · Build the Inbox list with sections and ordering (routine, M; depends: M2-24, M1-36, M2-25, M1-21, M1-35)
+- [ ] M2-28 · Build the Inbox row anatomy (routine, M; depends: M2-27)
+- [ ] M2-29 · Build the action bar with options and replies (routine, L; depends: M2-28, M2-26, M2-11, M1-40, M2-25)
+- [ ] M2-30 · Build the merge gate, override and SHA drift flows (routine, M; depends: M2-29, M2-12, M1-40)
+- [ ] M2-31 · Add the drawer actions and the permission request view (routine, M; depends: M2-30, M1-39, M2-13)
+- [ ] M2-71 · Let the operator mark a task done (high, S; depends: M2-10, M2-31, M1-48)
+- [ ] M2-32 · Build the shared stop dialog (routine, M; depends: M2-26, M2-15, M1-33, M1-35, M1-38, M2-24, M2-17)
+- [ ] M2-33 · Show the freeze banner with coverage and resume (routine, L; depends: M2-32, M2-17, M1-36)
+- [ ] M2-34 · Switch the landing route to the Inbox and add the badge counts (routine, M; depends: M1-31, M2-27, M2-25)
+- [ ] M2-35 · Build the repo policy form (routine, M; depends: M2-21, M2-26, M1-43)
+- [ ] M2-36 · Add the browser tests for triage, drift and gate expiry (routine, M; depends: M1-45, M2-31, M2-22, M2-69, M2-32, M2-33)
+- [ ] M2-37 · Add the browser tests for stop, resume and reconnect (routine, M; depends: M2-33, M2-22, M2-24, M2-25)
+- [ ] M2-38 · Add the control-plane acceptance tests (routine, M; depends: M2-13, M2-17, M2-21, M2-22, M0-41, M1-46, M2-09)
+- [ ] M2-39 · Draft the Claude Code hook area spec with the output contract table (routine, L; depends: M0-42, M2-02, M0-26)
+- [ ] M2-40 · Draft the installer area spec with its recovery plan (routine, M; depends: M0-42, M2-39)
+- [ ] M2-41 · Gate: approve the hook and installer specs and confirm the recovery plan (high, S; depends: M2-39, M2-40)
+- [ ] M2-42 · Sanitise and commit the recorded hook fixtures (high, M; depends: M0-42, M2-41)
+- [ ] M2-43 · Decode Claude Code payloads tolerantly (routine, M; depends: M2-42, M1-04)
+- [ ] M2-44 · Build the hook command core with its failure policy (high, L; depends: M2-43, M2-04, M2-41)
+- [ ] M2-45 · Serve the Claude hook endpoint with session resolution (high, M; depends: M2-43, M2-04, M1-18, M2-05, M1-31)
+- [ ] M2-46 · Handle the observe-only session and turn events (routine, M; depends: M2-45, M1-12, M2-18, M1-48, M1-20, M2-19)
+- [ ] M2-47 · Encode the risk policy table and its evaluator (high, M; depends: M2-41, M0-04)
+- [ ] M2-48 · Gate risky tool calls at PreToolUse (high, L; depends: M2-45, M2-47, M2-09, M2-11, M2-19)
+- [ ] M2-49 · Enforce holds at tool, batch and prompt events (high, M; depends: M2-48, M2-17, M2-46)
+- [ ] M2-50 · Release approved merge commands for the pinned SHA (high, S; depends: M2-48, M2-13)
+- [ ] M2-51 · Derive the enforcement badge from evidence (high, M; depends: M2-46, M2-49)
+- [ ] M2-52 · Flag protected-path changes that bypassed the gate (routine, S; depends: M2-47, M1-21, M2-48, M2-17)
+- [ ] M2-70 · Show the policy label on permission requests (high, S; depends: M2-48, M2-28, M2-31)
+- [ ] M2-53 · Tail transcripts in the daemon (high, M; depends: M2-46)
+- [ ] M2-54 · Estimate cost with provenance and a price table (high, M; depends: M2-53, M2-20, M1-29)
+- [ ] M2-55 · Generate and print the hook configuration (high, M; depends: M2-41, M2-44)
+- [ ] M2-56 · Write, back up and remove the hook configuration (high, L; depends: M2-55)
+- [ ] M2-57 · Register the repository and guard existing hooks on install (high, S; depends: M2-56, M1-17)
+- [ ] M2-58 · Add `signalbox doctor` and enable closed mode (high, M; depends: M2-56, M2-51)
+- [ ] M2-59 · Relay permission prompts and questions if spike S3 allows it (high, M; depends: M2-48, M0-42, M2-55, M2-21)
+- [ ] M2-60 · Replay recorded payloads through the built hook (routine, L; depends: M2-49, M2-54, M2-44, M0-41)
+- [ ] M2-61 · Test the hook failure matrix and the latency budget (routine, M; depends: M2-60)
+- [ ] M2-62 · Add retention, backup and purge (high, M; depends: M1-08, M1-10, M2-04, M2-18)
+- [ ] M2-63 · Add the restart, crash and corruption tests (routine, M; depends: M2-17, M2-62)
+- [ ] M2-64 · Add the waiter load test (routine, S; depends: M2-15, M2-09)
+- [ ] M2-65 · Add the cross-builds and the release checks (high, S; depends: M0-41, M2-02)
+- [ ] M2-66 · Write the operator documentation and the never-claim check (routine, L; depends: M2-58, M2-57, M2-62, M2-65)
+- [ ] M2-67 · Write the Claude Code validation checklist (routine, S; depends: M2-60, M2-58, M2-57)
+- [ ] M2-68 · Gate: run the Claude Code validation and the release review (routine, M; depends: M0-43, M1-47, M2-23, M2-34, M2-35, M2-36, M2-37, M2-38, M2-50, M2-52, M2-59, M2-61, M2-63, M2-64, M2-65, M2-66, M2-67, M2-70, M2-71)
+
+## M3 · Spec V2 and V1 deferrals (epics, split before they start)
+
+- [ ] M3-01 · Add the Project Folders sidebar (routine, L; depends: M2-34, M2-68)
+- [ ] M3-02 · Add explicit path claims and the lock check endpoint (high, L; depends: M1-21, M2-07, M2-68)
+- [ ] M3-03 · Build the Worktree and Claims Lock Board (routine, L; depends: M3-02)
+- [ ] M3-04 · Build the Spatial Map graph (high, L; depends: M3-02, M2-06)
+- [ ] M3-05 · Add LAN mode with a session and scopes (high, L; depends: M2-05, M2-68)
+- [ ] M3-06 · Build the Glance view (routine, L; depends: M3-05, M2-34)
+- [ ] M3-07 · Add JSONL dropbox ingestion (high, L; depends: M2-07, M2-68)
+- [ ] M3-08 · Add transcript capture and the Raw Transcript tab (high, L; depends: M2-53, M2-68)
+- [ ] M3-09 · Audit branch protection, merge queue and bots (high, L; depends: M1-25, M2-68)
+- [ ] M3-10 · Add the daily budget breaker and the cost-based loop rule (high, L; depends: M2-20, M2-19, M2-68)
+- [ ] M3-11 · Add an OpenTelemetry cost receiver (high, L; depends: M2-54, M2-68)
+- [ ] M3-12 · Add the command palette and the light theme (routine, L; depends: M2-25, M2-68)
+- [ ] M3-13 · Add the global installer scope (high, L; depends: M2-58, M2-68)
+- [ ] M3-14 · Add a launcher with process-signal and webhook drivers (high, L; depends: M2-17, M2-68)
+
+## Assumptions
+
+- All 16 decision defaults hold until the owner answers. A different answer changes the area spec first, then the listed tasks.
+- Facts about Claude Code 2.1.358, git 2.56.1 and the package versions of 2026-12-26 come from the verified review. Anything else about an external tool is unverified until its spike.
+- Spike-dependent behaviour (turn stop, prompt relay, cost source) uses its named fallback until the M0-42 results exist.
+- Nothing is pushed and no pull request is opened until the owner says so. The owner merges into `main`.
+- Only production code counts toward the 400-line limit. The task notes report tests, fixtures, Markdown and generated files.
+- Module path `github.com/vscarpenter/Signalbox`. V1 is tested on Linux and macOS only. WSL2 and a real SSH port-forward stay "not verified" unless a person records a run at M2-68.
+- The GitHub repository settings (visibility, branch protection, reviewers) have not been checked.
+
+## Gate records
+
+A gate's record is written here when the gate is recorded. A line marked `[~]` names its open part as a Needs decision note.
+
+### Gate M0-16 record
+
+- Date: 2026-12-26. Written by the orchestrating session, not by the owner.
+- Request: the owner wrote on 2026-12-26: "Accept this as my blanket approval for this project. Continue till completion of all of the work". The session reads this as the explicit request to track the agent rules and the plan in git (`plan.md` section 1, which also says what the owner had seen when the sentence was written). That reading is the session's own.
+- D-02: no answer in the owner's own words, so the default applies under the standing approval, as the session reads it: the rules are tracked now, and no Stop hook is installed. The session announced the commit of the rule files in its reply to the owner.
+- What is tracked: the twelve rule files (`AGENTS.md`, `CLAUDE.md` and ten files under `.claude/`) came in with commit `79d014f` on `chore/agent-setup`, not on this gate's branch, and they are unchanged since. The eight files of `tasks/v1-plan/` came in on `chore/track-agent-setup`.
+- Worktrees when the plan was added (`git worktree list`): the main checkout on `develop`; `M0-07` on `docs/claude-spike-checklist` and `M0-16` on `chore/track-agent-setup`, both cut from `develop`, so they hold `.claude/settings.json` and the two hook scripts; `M0-10` on `docs/spec-wire-entities`, cut from `main`. `M0-10` held no `.claude/` directory, and so was unguarded for a session that starts in it, until `develop` was merged into its branch (`06a4ffb`, 2026-12-26 at 20:30). The sessions that worked in it started in the main checkout.
+- Checked by the session without a Claude Code session: the two hook command lines of `.claude/settings.json` were run from the linked worktree `M0-16` with a prepared tool call on standard input. The guard stopped a commit aimed at a checkout where `main` is checked out (exit status 2, "Blocked: Direct commit to protected branch (main). Ask a human for explicit confirmation (AGENTS.md, Protected actions)."). It let a commit on the task branch pass (exit status 0, no output). The session-start hook printed the list of task notes. This shows that a linked worktree holds working hook files. It does not show that a Claude Code session started there loads them.
+- Independent review on 2026-12-26: a reviewer and then a verifier read this gate's branch. One finding was blocking: `plan.md` section 1 said that the approval came after the gates were drafted, which was false for four of the nine gates. That section now gives the order of events. Ten further findings of the reviewer and five of the verifier were corrected with it; the verifier's sixth concerned a test, which was corrected on a branch of its own (`aa340e9`). A second independent check then read the corrections and passed them with nothing blocking. Its four important points and its smaller ones were corrected before the merge, except one about the notes of gate M0-17, which is corrected with the next upkeep. One of them changed a count: 18 rows of the dependency sheet are outside the approval, not 17, because the plan named no C compiler when the sentence was written. A narrow third read of that round found nothing blocking, and its points were corrected too. `tasks/M0-16/todo.md` lists them all.
+- Needs decision, open, for a person with a Claude Code login: the linked-worktree check. Create a linked worktree from `develop` and start a Claude Code session in it. Confirm that the session-start hook prints. Ask for a commit with `git -C` pointed at a checkout where `main` is checked out, and confirm the message "Direct commit to protected branch (main)." and that no commit was made. Confirm that a commit on a task branch in the worktree still works. Record here who ran it, when, the Claude Code version, and what each step printed.
+- State of the line: `[~]`. The local part is done, and the line opens M0-18. It is ticked after the person's check.
+- Not part of this gate: a push and the merge into `main`. They wait for the owner's word at M0-18.
+
+## Resuming From Here
+
+- Last verified state: 2026-12-26, 21:55, read from git. Before this gate's branch is merged, `develop` is at `4c75ecf`. It holds the agent rules (`79d014f`) and eleven tasks, each with its merge commit: M0-01 (`12b845c`), M0-45 (`7fccc5d`), M0-02 (`e8ccd9b`), M0-05 (`03b941d`), M0-04 (`ae0d089`), M0-08 (`aa3c333`), M0-03 (`6d27daf`), M1-13 (`3db4602`), M0-09 (`eb08908`), M0-06 (`3bc7f12`) and M0-10 (`7bdd08f`). Two more merges are not tasks of the plan: the correction of the dependency sheet (`08d08f7`: git 2.45.0 or newer) and a test fix (`4c75ecf`: `TestLeftovers` no longer fails when the caller's environment sets `GOTMPDIR`). `make fmt-check`, `make test` and `make test-nocgo` passed at `4c75ecf`. The worktrees of the eleven tasks are removed and their branches are kept. `main` is at `46673dd`. Nothing is pushed.
+- In progress (worktrees are under `.claude/worktrees/`):
+
+| Task | Branch | Worktree | Base | Last state |
+|---|---|---|---|---|
+| M0-07 | `docs/claude-spike-checklist` | `M0-07` | `develop` at `3bc7f12` | Passed its final verification at `5cf0a5f`; five small points are being closed, then the merge |
+| M0-11 | `docs/spec-wire-routes` | `M0-11` | `develop` at `7bdd08f` | Drafted, reviewed and corrected (`6a3e8b5`); its final verification is not closed |
+| M0-12 | `docs/spec-identity-lifecycle` | `M0-12` | `develop` at `7bdd08f` | Passed its final verification at `93135da`; four small points are being closed, then the merge |
+| M0-13 | `docs/spec-store-schema` | `M0-13` | `develop` at `7bdd08f` | Drafted, reviewed and corrected (`411129e`); its final verification has not reported |
+| M0-16 | `chore/track-agent-setup` | `M0-16` | `develop` at `6d27daf`, with `08d08f7` merged in | Reviewed, checked twice more and corrected after each round; the merge is next |
+| M0-17 | `docs/gate-dependency-approval`, not created yet | none | `develop` | The correction of the sheet is merged (`08d08f7`); the record is drafted and goes on its branch after M0-16 is merged |
+
+- Next action: merge M0-16 and send the plan to the owner, with `plan.md` section 1 pointed out. Record gate M0-17. Merge M0-07 and M0-12 once their last points are closed, and write the Needs decision note of gate M0-42. Merge M0-11 and M0-13 as each passes. Start M0-15 after M0-12, and M0-14 after M0-11.
+- Open in the plan itself, for the next upkeep of these files: no task builds the control "Pause live updates" that ADR-0025 requires (WCAG 2.2.2, Level A), and one is needed before gate M1-47. The follow-ups of M0-06, M0-09, M0-10 and M1-13 are not on the cards yet, and the cards of M0-06, M0-09 and M1-13 still describe the estimate and not what was built. Until then read `tasks/M0-06/todo.md` (Deviations, and "Notes for later tasks" under Resuming From Here), `tasks/M0-09/todo.md` (Follow-ups), `tasks/M1-13/todo.md` (Follow-ups, Resuming From Here) and `tasks/M0-10/todo.md` (Follow-ups, Open decisions). One point is in none of those notes: the target `test-integration` has no `-count=1`, so after a git upgrade a local run can show a cached result (M0-19). The notes of gate M0-17 (`tasks/M0-17/todo.md`) still plan a status change of ADR-0013 on the gate's branch: card M0-17 is right, and the notes are corrected with the next upkeep.
+- Waiting on a person: the worktree check (M0-16); the session's reading of the standing approval (`plan.md` section 1), which the owner has not confirmed; questions 3 to 8 of the dependency sheet and its 18 open rows, among them the 13 further Go modules of the SQLite driver (M0-17); the store recovery plan and D-01 (M0-18); the Claude Code spikes (M0-42, any time after M0-07). Later: M0-43, M1-47, M2-02 and M2-41 (recovery plans), M2-68.
+- Next free ids: M0-47, M1-50, M2-72, M3-15. Next migration: 0001. Next decision record: ADR-0027.
+- Blockers: none for M0-07, M0-11, M0-12, M0-13 and gate M0-17. M0-14 waits for M0-11, and M0-15 for M0-12. Two rows are not added before the owner answers: `actions/setup-node` (M0-41) and `@axe-core/playwright` (M1-45). Without the answer, gate M0-43 and task M1-45 stay open (`plan.md` section 4).

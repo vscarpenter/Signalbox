@@ -1,0 +1,658 @@
+# Task cards: M3
+
+Part of the plan in `tasks/v1-plan/`. Read `todo.md` first, then `plan.md` for decisions and conventions.
+One card per task, in execution order. Depends on, Unblocks and Covers were generated when the plan was assembled; from now on they are edited by hand with the checklist (`plan.md` section 1).
+
+### M3-01 · Add the Project Folders sidebar
+
+- **Goal:** The desktop views get a per-repo folder sidebar whose closed folders still show the exact Needs You count, so an operator with several repositories sees where a decision waits without opening each one.
+- **Risk:** routine — UI component over existing data: no endpoint, schema, contract change or dependency. As for every M3 epic, the owner approves the split before work starts (plan section 7).
+- **Depends on:** M2-34, M2-68
+- **Unblocks:** none
+- **Parallel:** M3-02, M3-07. Web files only. It edits the app shell of M1-33, where M3-03, M3-04 and M3-06 later add routes and links, so merge `develop` in before review. Single-writer file: `docs/acceptance.md`.
+- **Scope:**
+  - Epic: split it into the cards under Size before any code. The orchestrating session records the cards and the owner's approval of the split in `tasks/v1-plan/todo.md`.
+  - `web/src/folders/` (new directory), a pure folder model: one folder per registered repo, in the order of the repo switcher of M1-33. A folder's count is the repo's open Needs You items, Decisions plus Blocked, from the selector behind the header badge of M2-34, so the folder counts add up to the badge. An escalation scoped to a repo with no task (M2-07) counts for that repo.
+  - Open state: the set of open repo ids, kept in the local storage of the browser, where M2-25 keeps the single-key shortcut setting, so UI preferences have one home. Reload restores it, ids of repos that no longer exist are dropped, and malformed stored data falls back to all folders closed.
+  - Sidebar component in the app shell, on `/inbox`, `/board` and `/guardrails`, not on `/glance`. A closed folder is one header row: the repo display name and the exact count, never a shortened one such as "9+". An open folder also lists the repo's non-terminal tasks with glyph and label from `web/src/ui/status.ts`, and activating a task opens its drawer. That content is a default the split confirms, because the product spec defines only the closed folder (line 441). Agent-supplied text is rendered as text nodes.
+  - Selection: choosing a folder sets the URL repo filter (the opaque repo key of M1-33), the same state the header switcher and the board filter of M1-37 use, so the three views filter together and reload restores the choice. An "All repos" row clears it.
+  - Keyboard and accessibility: a navigation landmark; each folder header is a button with `aria-expanded` and the count in its accessible name; arrow keys move between headers, Enter or Space toggles; no live region on the counts; while the connection is not live the counts carry the stale marking of M1-35. Add the sidebar to `docs/manual/accessibility-checklist.md`.
+  - Branch: `feat/web-project-folders`
+- **Out of scope:**
+  - Any endpoint, wire type or server-side setting: this epic adds none. If a count cannot be computed from the frozen read model, stop and report.
+  - The Lock Board (M3-03), the Spatial Map (M3-04), the Glance view (M3-06) and the command palette (M3-12).
+  - Counts other than Needs You, such as health or spend: the product spec asks only for Needs You (line 441).
+- **Tests first:**
+  - web unit (Vitest), `web/src/folders/model.test.ts`: `should_sum_folder_counts_to_the_header_badge_when_escalations_span_repos`; `should_count_repo_scoped_escalation_when_it_has_no_task`; `should_drop_unknown_repo_ids_when_stored_open_state_is_restored`; `should_fall_back_to_all_closed_when_stored_open_state_is_malformed`.
+  - e2e (Playwright on the built binary, simulate mode), `web/e2e/folders.spec.ts`: `should_show_needs_you_count_when_folder_is_collapsed`; `should_keep_open_state_when_page_reloads`; `should_filter_views_when_a_folder_is_selected`; `should_update_collapsed_count_when_a_new_escalation_arrives` (simulate-only trigger of M1-31); `should_toggle_folders_when_only_the_keyboard_is_used`; `should_report_no_serious_or_critical_violation_when_sidebar_is_scanned` (axe, folders open and closed).
+  - check: `tasks/v1-plan/todo.md` lists the split and the owner's approval before the first code commit.
+- **Acceptance:**
+  - With every folder closed, each header shows a number equal to the Inbox item count under that repo filter, and the numbers add up to the header badge (`should_show_needs_you_count_when_folder_is_collapsed`, `should_sum_folder_counts_to_the_header_badge_when_escalations_span_repos`).
+  - A new escalation changes a closed folder's count without a reload.
+  - Reload restores the open folders and the repo filter. Malformed stored state leaves the page usable with all folders closed.
+  - Selecting a folder filters `/inbox`, `/board` and `/guardrails` to that repo, and the header switcher shows the same repo.
+  - The sidebar works with the keyboard alone, the axe scan reports no serious or critical violation, and mounting the sidebar adds no network request (asserted in the e2e file).
+  - The tests above are listed in `docs/acceptance.md` and `make ci` passes.
+- **Verify:** from the repository root: `make web-test`, `make lint`, `make typecheck`, `make e2e`, then `make ci`.
+- **Covers:** RB-131, RB-132, RB-214, RB-215
+- **Resolves:** none
+- **Decisions:** none
+- **Size:** L for each card of the split (at most 400 lines of production code, D-01). The epic is about 460 lines of production code in three cards, and about 900 lines of tests. The figures below count production code. The last card keeps this id and branch; earlier cards take the next free M3 ids in `tasks/v1-plan/todo.md` and branches named at the split.
+  - Card 1: the folder model, the counts and the open-state persistence, Vitest tests first (about 150 lines).
+  - Card 2: the sidebar in the app shell with closed-folder counts and restored open state, e2e tests first (about 180 lines).
+  - Card 3: selection to the URL repo filter, keyboard handling, the axe scan and the checklist entry (about 130 lines).
+- **New dependencies:** none
+
+### M3-02 · Add explicit path claims and the lock check endpoint
+
+- **Goal:** A runner can declare the paths its task claims, the card's `claimedPaths` shows exactly those claims, and `POST /api/v1/locks/check` warns before an agent starts on paths another active task claims, which gives the Lock Board and the Spatial Map real claim data.
+- **Risk:** high — public interface (a new route, a new request field, a contract change after the freeze) and persisted schema (an additive migration). Write `tasks/M3-02/spec.md` first. It amends `tasks/wire-contract-v1/` with a `CHANGELOG.md` entry and works under `tasks/store-schema-v1/spec.md` and, for the upsert route, `tasks/control-plane/spec.md`. The owner approves the spec and the split before code (plan section 7; M3 has no gate task). Whether the standing approval reaches M3 is answered at gate M2-68.
+- **Depends on:** M1-21, M2-07, M2-68
+- **Unblocks:** M3-03, M3-04
+- **Parallel:** M3-01. Not M3-07, which also adds a migration, an ingest method and a contract change. Single-writer files: the migration number in `internal/store/migrations/`, `internal/ingest` public methods, `internal/domain` with its golden fixtures and `web/src/types/api.ts`, `internal/api/routes.go`, `docs/acceptance.md`.
+- **Scope:**
+  - Epic, spec card first: `tasks/M3-02/spec.md` with scope, acceptance criteria, verification steps and a data-loss section. It separates the three words finding V3-07 found mixed: an overlap is two tasks changing the same path (M1-21); a claim is a path pattern a runner declares for its task; a lock is not an entity, and "lock check" means "claim check". The definitions also go into `tasks/wire-contract-v1/lifecycle.md`. The spec decides whether a claim can ever block; the default is no (D-07).
+  - Declaring: the default channel is an additive `claimedPaths` field on the task upsert request of M2-06, made runner-writable in the field-ownership table. A claim is a repo-relative pattern in the `internal/glob` dialect. The declared list replaces the task's earlier claims. A pattern `glob.Compile` rejects, a list over its cap or a pattern over its length cap fails the whole request with the validation code and a field list; nothing is truncated.
+  - Storing and reading: migration `NNNN_path_claims.sql` (the next free number in `tasks/v1-plan/todo.md`), written with the file tools: one row per task and pattern with the repo scope column, reached only through the repo-scoped store API and `internal/ingest`. The table joins `signalbox purge --repo` (M2-62). If the deferred-table guard of M1-07 (`should_fail_when_a_table_for_a_deferred_feature_exists`) names a claims table, drop that entry in the same change. `internal/store/readmodel` fills `claimedPaths` from stored claims only: nothing is inferred from changed paths, hook payloads or touched paths, so a Claude Code hook session has an empty list. A task in a terminal stage, as `tasks/wire-contract-v1/lifecycle.md` defines it, has no active claim.
+  - `POST /api/v1/locks/check`: a row in `internal/api/routes.go` with access class, decoder, body limit and error codes. Request: one registered repo, a list of patterns and, optionally, the calling task, whose own claims are then ignored. Response: the overlapping active claims of other tasks in that repo, each with task id and pattern; an empty list means none. It stores and reserves nothing, so a clean answer is a warning check and not a lock. The per-task ingest credential of M2-06 cannot authenticate a call made before the task exists, so the default access class is operator; the spec says whether the `cli` principal on the local socket may call it too.
+  - Pattern overlap rule, in `internal/policy/overlap`, set in the spec. Default: two patterns overlap when either matches the other's literal path, or their wildcard-free leading directories are equal or nested. It may over-report, which a warning tolerates.
+  - Claim overlaps and the conflict list: an overlap that involves a claim joins `conflictingTaskIds`, the board badge and the `lock_conflict` event, because requirements RB-224 and RB-225 and M3 exit criterion 2 say "edit or claim". A stored claim goes through the commit-and-publish function of M0-32, which sends the card of each affected task again (M1-49). The spec decides whether the read model also exposes the paths a pair shares (default: yes).
+  - Drawer and simulator: the Worktree and Locks tab shows the task's claimed globs in place of the note of M1-41, as text nodes. A simulator scenario has two tasks with overlapping claims, so the badge, the Lock Board and the map can be browser-tested; it goes through the ingest service like the other seeds (M1-30), because simulate mode refuses the ingest routes (M1-31).
+  - Branch: `feat/path-claims`
+- **Out of scope:**
+  - The Lock Board (M3-03) and the map (M3-04).
+  - Denying a tool call at PreToolUse because of a claim. If the approved spec chooses blocking, that is a new card under `tasks/claude-hook/spec.md`.
+  - Claims from a daemon launcher (M3-14).
+- **Tests first:**
+  - unit, `internal/policy/overlap`: `should_report_conflict_when_claim_overlaps_an_active_claim`; `should_report_no_conflict_when_claims_are_in_different_repos`; `should_ignore_own_claims_when_the_check_names_the_calling_task`.
+  - integration, `internal/ingest` and `internal/store/readmodel`: `should_fill_claimed_paths_only_from_explicit_claims`; `should_release_claims_when_task_becomes_terminal`; `should_replace_earlier_claims_when_runner_declares_a_new_list`; `should_keep_claims_when_daemon_restarts`; `should_list_conflicting_task_when_two_claims_overlap`; `should_send_both_cards_again_when_a_claim_creates_or_ends_an_overlap`.
+  - integration, `internal/api`: `should_reject_upsert_with_field_list_when_a_claim_pattern_does_not_compile`; `should_store_nothing_when_lock_check_runs`; `should_return_not_found_envelope_when_lock_check_names_an_unknown_repo`; `should_return_forbidden_when_lock_check_is_called_by_a_principal_outside_its_access_class`.
+  - integration, `internal/store`: `should_apply_claims_migration_and_write_backup_when_database_has_rows`. Contract, `internal/domain`: `should_match_golden_file_when_claim_and_lock_check_types_are_marshalled`.
+  - web unit (Vitest): `should_show_claimed_globs_when_task_has_declared_claims`. e2e (Playwright on the built binary, simulate mode), `web/e2e/claims.spec.ts`: `should_show_conflict_badge_on_both_cards_when_two_simulated_claims_overlap`.
+  - check (spec card): every default above is in `tasks/M3-02/spec.md` with its alternative and the owner's answer, and every route, field and table has an acceptance criterion.
+- **Acceptance:**
+  - The spec, the split and the owner's approval are recorded before any code.
+  - Declared patterns appear in the card's `claimedPaths`. A task with changed files and no declaration has `claimedPaths: []`.
+  - The check returns the overlapping active claims of other tasks in the same repo and an empty list when there are none. It writes no row and publishes no event.
+  - Two active tasks in one repo whose claims overlap name each other in `conflictingTaskIds`, and both cards carry the badge. When one of them ends, the other card loses it without a reload.
+  - The drawer lists the claimed globs of a task, and the note of M1-41 is gone. An M1 test that pinned the note is replaced, and the task notes name both tests.
+  - A terminal task's claims appear neither in `claimedPaths` nor in a check answer. A bad pattern is refused with the validation code and nothing is stored.
+  - `make gen-check` is clean, the changelog check of M1-05 passes and `docs/api/routes.md` lists the route.
+  - Data loss and recovery: the migration only adds a table. The runner of M0-25 writes `backups/<utc>-v<N>.db` before it migrates a database with rows. Recovery is restoring that file; rows written after the migration are lost, and the spec says so. The migration test opens the backup and compares the rows.
+  - The acceptance tests are listed in `docs/acceptance.md` (M3 exit criterion 3) and `make ci` passes.
+- **Verify:** from the repository root: `go test -race ./internal/policy/overlap/... ./internal/domain/...`, `make test-integration`, `make gen-check`, `make web-test`, `make e2e`, then `make ci`.
+- **Covers:** RB-133, RB-135, RB-136, RB-137, RB-216, RB-217, RB-224, RB-225; deferred from V1 to this epic: RA-123, RB-106
+- **Resolves:** V3-07 — the claim half: `claimedPaths` holds explicit claims only, and claim, lock and overlap get separate definitions. The overlap rule itself is M0-12 and M1-21.
+- **Decisions:** D-07 — overlaps warn only and count uncommitted edits; this epic keeps warn-only for claims unless its approved spec says otherwise.
+- **Size:** L for each card of the split (at most 400 lines of production code, D-01). The epic is about 1,050 lines of production code in six cards, and about 2,100 lines of tests. The figures below count production code. The spec card comes first and holds no code. The last card keeps this id and branch, so M3-03 and M3-04 wait for the whole epic; earlier cards take the next free M3 ids in `tasks/v1-plan/todo.md` and branches named at the split.
+  - Card 1 (docs): the spec, the definitions, the changelog entry text and a decision record under the next free ADR number.
+  - Card 2: wire types with golden fixtures and `make gen`, the migration and the repo-scoped store queries (about 250 lines).
+  - Card 3: claim declaration on upsert, the replace and release rules, and `claimedPaths` in the read model (about 210 lines).
+  - Card 4: the pattern overlap rule and `POST /api/v1/locks/check` with its error codes (about 250 lines).
+  - Card 5: claim overlaps in the conflict list, the badge, the timeline event and the shared paths (about 210 lines).
+  - Card 6: the claimed globs in the drawer, the simulator scenario and the browser test (about 120 lines).
+- **New dependencies:** none
+
+### M3-03 · Build the Worktree and Claims Lock Board
+
+- **Goal:** One view per repo shows, as a matrix of paths against tasks, which task claims or has changed which path and where two tasks meet, so the operator sees a conflict before assigning more work.
+- **Risk:** routine — UI component: it reads claims and changed paths that already exist and adds no schema or dependency. The owner approves the split before work starts (plan section 7).
+- **Depends on:** M3-02
+- **Unblocks:** none
+- **Parallel:** M3-04, M3-06. Web files only. M3-04 and M3-06 also change the router of M1-33 and the app shell, so merge `develop` in before review. Single-writer file: `docs/acceptance.md`.
+- **Scope:**
+  - Epic: split it into the cards under Size before any code. The orchestrating session records the cards and the owner's approval of the split in `tasks/v1-plan/todo.md`.
+  - Route: the lock-board route among the V2 routes M1-33 reserved now renders this view in place of the "not in this version" page; update M1-33's reserved-route test in the same change. Neither the product spec nor the plan names the route: `/locks` is the working name here and the split confirms it. Add the navigation link. The chosen repo and the selected cell live in the URL.
+  - `web/src/locks/` (new directory), a pure matrix model per repo: columns are the repo's non-terminal tasks; rows are claim patterns and changed paths; a cell says "claims", "changed" or both. Overlap rows sort first. Claims come from each card's `claimedPaths` (M3-02). Changed paths come from the card's `diffStat.files`, which the wire contract has in place of `changedFiles` (M0-10). When a path set is capped (`truncated`, M1-19), the board says its rows are a lower bound.
+  - Overlap marking follows the server. A row is highlighted when two or more non-terminal tasks are marked in it and the server lists them as conflicting (`conflictingTaskIds`, plus what the M3-02 spec exposes for claims). The model groups identical row strings; it does not re-implement the glob matcher or the ignore list in TypeScript. Limit: a pair-level list cannot tell an ignored path, such as a lockfile, from the path that caused the conflict, and cannot match a pattern to a path. Exact marking needs the shared paths from the server (M3-02, card 5); record at the split which data the board has.
+  - The view: a real table with row and column headers, one section per repo, never two repos in one matrix. An overlap cell carries a glyph and the names of the other tasks, not colour alone. A cell is a button: activating it opens that task's drawer on the Worktree and Locks tab (M1-41) and keeps the scroll position. Paths, patterns and titles are text nodes. Rows over a cap sit behind a "show more" control written in the repository.
+  - States: loading; stale or offline (M1-35); the claims empty state, a line saying no task in this repo has declared a claim, shown whenever the repo has no claim while changed-path rows stay visible; and a whole-view empty state when the repo has neither. Add the view to `docs/manual/accessibility-checklist.md`.
+  - Branch: `feat/web-lock-board`
+- **Out of scope:**
+  - The graph view (M3-04).
+  - Declaring, editing or releasing a claim from the UI, and a form that calls `POST /api/v1/locks/check`: the board only reads.
+  - The claimed globs in the drawer, in place of the note of M1-41: M3-02.
+  - A virtual-list or table package: plan section 4 lists a virtual-list package as not adopted.
+- **Tests first:**
+  - web unit (Vitest), `web/src/locks/matrix.test.ts`: `should_highlight_cell_when_two_tasks_share_a_path`; `should_not_highlight_row_when_server_reports_no_conflict_between_the_tasks`; `should_mark_cell_claimed_changed_or_both_when_task_has_a_claim_and_an_edit`; `should_sort_overlap_rows_first_when_matrix_is_built`; `should_build_one_matrix_per_repo_when_two_repos_have_the_same_path`; `should_flag_lower_bound_when_a_path_set_is_truncated`; `should_leave_out_task_when_its_stage_is_terminal`.
+  - e2e (Playwright on the built binary, simulate mode), `web/e2e/lock-board.spec.ts`: `should_show_empty_state_when_repo_has_no_claims`; `should_open_task_drawer_when_cell_is_activated`; `should_highlight_claimed_cells_when_two_simulated_claims_overlap`; `should_reach_every_cell_when_only_the_keyboard_is_used`; `should_report_no_serious_or_critical_violation_when_lock_board_is_scanned` (axe, plus the forced-colours check that glyph and names remain).
+  - The e2e tests use the simulator's file-overlap scenario (M1-30) and the scenario with overlapping claims (M3-02).
+- **Acceptance:**
+  - The split and the owner's approval are recorded before any code.
+  - Where the server reports two non-terminal tasks in conflict and both are marked in a row, that row comes first and both cells are highlighted and name the other task in text. A pair the server does not report is not highlighted.
+  - A repo with no claims shows the claims empty state; if it also has no changed path, the whole view is the empty state.
+  - Activating a cell by mouse or keyboard opens that task's drawer on the Worktree and Locks tab, and closing it returns focus to the cell.
+  - Two repos never share a matrix, a terminal task has no column, and a capped path set is labelled a lower bound.
+  - The axe scan reports no serious or critical violation, the tests are listed in `docs/acceptance.md` and `make ci` passes.
+- **Verify:** from the repository root: `make web-test`, `make lint`, `make typecheck`, `make e2e`, then `make ci`.
+- **Covers:** RB-136, RB-214
+- **Resolves:** none
+- **Decisions:** none
+- **Size:** L for each card of the split (at most 400 lines of production code, D-01). The epic is about 510 lines of production code in three cards, and about 1,000 lines of tests. The figures below count production code. The last card keeps this id and branch; earlier cards take the next free M3 ids in `tasks/v1-plan/todo.md` and branches named at the split.
+  - Card 1: the matrix model with its Vitest tests (about 180 lines).
+  - Card 2: the route, the table, the states, the navigation link and the drawer link, e2e tests first (about 200 lines).
+  - Card 3: keyboard movement between cells, the row cap, the axe and forced-colours checks and the checklist entry (about 130 lines).
+- **New dependencies:** none
+
+### M3-04 · Build the Spatial Map graph
+
+- **Goal:** `/map` shows repos, their active worktrees, the conflict edges between tasks and the handoffs that runners declared, as an interactive graph with an equivalent list, so the operator sees overlapping work and task dependencies in one place.
+- **Risk:** high — public interface and persisted schema for the handoff link, and a layout approach that may add a dependency; the split must settle both with the owner. Write `tasks/M3-04/spec.md` first. It amends `tasks/wire-contract-v1/` with a `CHANGELOG.md` entry and works under `tasks/store-schema-v1/spec.md` and, for the upsert route, `tasks/control-plane/spec.md`. The owner approves the spec and the split before code (plan section 7; M3 has no gate task; whether the standing approval reaches M3 is answered at gate M2-68). A layout library is outside the approved baseline of plan section 4 and always needs the owner's explicit approval.
+- **Depends on:** M3-02, M2-06
+- **Unblocks:** none
+- **Parallel:** M3-03, M3-06. Their web directories differ, but all three change the router of M1-33, so merge `develop` in before review. Single-writer files: the migration number, `internal/domain` with golden fixtures and `web/src/types/api.ts`, `internal/ingest` public methods, `docs/acceptance.md`, and `web/package.json` with its lockfile only if a library is approved.
+- **Scope:**
+  - Epic, spec card first: `tasks/M3-04/spec.md`. The product spec has no handoff entity, so this spec defines one for the owner to approve. Default: a task may name the tasks it continues or waits for; a runner declares them on task upsert (M2-06); they are stored by an additive migration and exposed as an additive contract field with a changelog entry. A handoff is never inferred. A task that declares none has no handoff edge, which includes every Claude Code hook session until the spec names a channel for it.
+  - Layout decision, in the same spec: a hand-written layout (the default under D-03) or a named library with its exact version, licence and audit result. No library is installed before the owner's recorded approval.
+  - Go: the declared-handoff field on the upsert request, validated in `internal/ingest`; a named task that is unknown is rejected with the validation code and nothing is stored. Migration `NNNN_handoffs.sql` (next free number) with the repo scope column, written with the file tools; the table joins `signalbox purge --repo` (M2-62). The read-model field, golden fixtures and `make gen`.
+  - `web/src/map/` (new directory), a pure graph model from the client store: repo nodes, worktree nodes for non-terminal tasks, containment edges, conflict edges and handoff edges, plus a pure, deterministic layout function. Conflict edges use server-computed data only: `conflictingTaskIds` and what the M3-02 spec exposes for claims. Each edge kind has its own line style and text label, so a handoff and a conflict differ without colour; overlapping claims also use the danger colour token of M1-32 (the product spec's red).
+  - `/map`: the route M1-33 reserved renders the graph as SVG elements, with titles and branch names as text nodes; the repo filter, the selection and the graph-or-list choice live in the URL. Nodes are focusable; activating a worktree opens its drawer; activating an edge names the two tasks and what the server reports about the conflict or the handoff. `g m` goes live in the keyboard manager (M2-24, M2-25) and appears in the help overlay. Add the navigation link and update M1-33's reserved-route test. The content security policy of M0-29 stays unchanged.
+  - List alternative: the same repos, worktrees, conflicts and handoffs as headed lists and sentences ("continues", "waits for", "conflicts with", each naming the other task), behind a visible toggle, usable with a keyboard and a screen reader. It states every edge the graph draws. Add the view to `docs/manual/accessibility-checklist.md`.
+  - Simulator: a scenario in which one task continues another, seeded through the ingest service like the other seeds (M1-30), so a browser test sees a handoff edge. Overlapping claims come from the scenario of M3-02.
+  - Branch: `feat/web-spatial-map`
+- **Out of scope:**
+  - Claims and the lock check (M3-02). The matrix (M3-03).
+  - Inferring a handoff from branches, pull requests or transcripts, and a handoff channel for Claude Code hook sessions unless the approved spec names one.
+  - Pan, zoom and drag: only if the approved layout decision includes them.
+  - Re-implementing the overlap or glob rules in TypeScript.
+- **Tests first:**
+  - integration, `internal/api` and `internal/ingest`: `should_reject_declared_handoff_when_the_named_task_is_unknown`; `should_reject_declared_handoff_when_it_names_the_task_itself_or_a_task_in_another_repo` (default for the spec to confirm); `should_keep_declared_handoffs_when_daemon_restarts`. In `internal/store`: `should_apply_handoff_migration_and_write_backup_when_database_has_rows`.
+  - web unit (Vitest), `web/src/map/model.test.ts`: `should_draw_handoff_edge_when_a_task_declares_the_task_it_continues`; `should_draw_no_handoff_edge_when_no_task_declares_one`; `should_list_each_handoff_in_the_list_view_when_edges_exist`; `should_give_conflict_and_handoff_edges_a_different_line_style_and_label`; `should_place_nodes_identically_when_layout_runs_twice_on_the_same_input`.
+  - e2e (Playwright on the built binary, simulate mode), `web/e2e/map.spec.ts`: `should_draw_conflict_edge_when_two_tasks_overlap` (M3 exit criterion 2: the same run asserts the conflict badge on both board cards, once for the file-overlap scenario and once for the claims scenario of M3-02); `should_show_handoff_edge_and_its_sentence_when_a_simulated_task_continues_another`; `should_offer_equivalent_list_view_for_keyboard_and_screen_reader_users`; `should_open_map_when_g_m_is_typed`; `should_report_no_serious_or_critical_violation_when_map_and_list_are_scanned` (axe; the run also fails on a content-security-policy violation report).
+  - check (spec card): the handoff entity, the layout decision and any library request are in `tasks/M3-04/spec.md`, each with the owner's recorded answer.
+- **Acceptance:**
+  - The spec, the split, the layout decision and the owner's approval are recorded before any code. If a library was approved, `web/package.json` pins the approved exact version.
+  - In simulate mode two tasks that change the same file, and two whose claims overlap, are joined by a conflict edge on `/map`, and both board cards carry the conflict badge. The test is listed in `docs/acceptance.md` as M3 exit criterion 2.
+  - A task that declares the task it continues gets one labelled handoff edge. A task that declares none gets none. A handoff that names an unknown task is refused with the validation code and nothing is stored.
+  - The list view states every node and edge the graph draws, and passes the keyboard-only run and the axe scan.
+  - `g m` opens `/map` and the help overlay lists it. `make gen-check` is clean and the changelog check of M1-05 passes.
+  - Data loss and recovery: the migration only adds a table. The runner of M0-25 writes `backups/<utc>-v<N>.db` first. Recovery is restoring that file; rows written after the migration are lost, and the spec says so. The migration test opens the backup and compares the rows.
+  - `make ci` passes.
+- **Verify:** from the repository root: `make test-integration`, `make gen-check`, `make web-test`, `make lint`, `make typecheck`, `make e2e`, then `make ci`.
+- **Covers:** RB-014, RB-133, RB-134, RB-135, RB-214, RB-216, RB-224
+- **Resolves:** V3-33 — the last part: the reserved `/map` route and the `g m` shortcut become live. The route table and the landing change are M1-33 and M2-34.
+- **Decisions:** D-03 — the approved set has no graph, state or router library; the default is a hand-written layout, and any library is a new approval.
+- **Size:** L for each card of the split (at most 400 lines of production code, D-01). The epic is about 1,000 lines of production code in five cards, and about 2,000 lines of tests. The figures below count production code. The spec card comes first and holds no code. The last card keeps this id and branch; earlier cards take the next free M3 ids in `tasks/v1-plan/todo.md` and branches named at the split.
+  - Card 1 (docs): the spec with the handoff entity and the layout decision, and decision records under the next free ADR numbers.
+  - Card 2: the handoff field on upsert with validation, the migration, the store, the read model and the fixtures (about 270 lines; the read-model field becomes its own card if this passes 400).
+  - Card 3: the graph model, the list model and the layout function with their Vitest tests (about 220 lines).
+  - Card 4: the `/map` route, the SVG renderer, focus and activation, `g m` and the navigation link (about 270 lines).
+  - Card 5: the list alternative with its toggle, the simulator scenario, the axe scan, the exit-criterion test and the `docs/acceptance.md` row (about 240 lines).
+- **New dependencies:** none (any layout library needs the owner's approval at the split; plan section 4 approves none for this epic)
+
+### M3-05 · Add LAN mode with a session and scopes
+
+- **Goal:** `signalbox serve` can be reached from a phone or a wall display over a LAN or tailnet address, with a warning at start, a generated credential exchanged for a cookie session, and a read-only scope, so remote viewing never carries the power to approve or stop.
+- **Risk:** high — authentication and network exposure: a non-loopback listener, a new credential and a new permission scope. The epic starts with a threat-model update in `tasks/security-baseline/spec.md`, then `tasks/M3-05/spec.md`; it also amends `tasks/control-plane/spec.md` (capability classes) and `tasks/foundation-ci/spec.md` (`serve` flags). The owner approves the update, the spec and the split before code (plan section 7; M3 has no gate task; whether the standing approval reaches M3 is answered at gate M2-68).
+- **Depends on:** M2-05, M2-68
+- **Unblocks:** M3-06
+- **Parallel:** M3-01. Not M3-07, which also changes the start-up of `serve`. Single-writer files: the `internal/cli` command table (`serve` flags), `internal/api/routes.go`, `internal/domain` with golden fixtures and `web/src/types/api.ts`, `docs/acceptance.md`.
+- **Scope:**
+  - Epic, before any code: the threat-model update, with a decision record under the next free ADR number that extends ADR-0010. It settles transport protection first. Plain HTTP on a LAN is readable by that network; the review named two options, cleartext with a warning, and built-in TLS with a generated certificate, on which phones show trust warnings.
+  - The same update settles: what marks a request as remote (default: any Host that is not a bound loopback name; Tailscale Serve keeps the daemon on a loopback bind, finding V1-20, so the peer address cannot tell a remote viewer from a local one); how a LAN or tailnet name or address enters the Host allow-list; which reads the `view` scope includes; what `--lan` and `--bind` each bind (the product spec does not say whether `--bind` takes an address); and whether ingest and hook routes answer a remote request (default: no).
+  - `serve` (`internal/cli`) and the Host allow-list (`internal/api`, M0-29): accept `--bind` and `--lan`, which M0-35 rejects today, and an operator-supplied list of allowed hosts (default: a `serve` flag the spec names). A LAN or tailnet host is admitted only when the operator named it; a wildcard bind admits nothing by itself; the list also works on a loopback bind, which is the Tailscale Serve case. Print a warning at start that names each non-loopback address and says the traffic is readable on that network. The fetch-metadata, Origin and content-type checks of M0-29 stay on. Replace the M0-35 test `should_exit_1_with_message_when_lan_or_bind_flag_is_given` in the same change and name both tests in the task notes: the behaviour changes under an approved spec.
+  - Remote credential: made with `crypto/rand`, shown once, kept only as a SHA-256 hash in a 0600 file in the data directory, compared in constant time, with rate-limited failures; rotating it ends the sessions it created. It is exchanged by POST for an HttpOnly, SameSite=Strict cookie, from a one-time URL that carries it in the fragment (the design of finding V1-20). Requirement RB-155 is amended to the cookie session only, because `EventSource` cannot set request headers. Over plain HTTP the cookie cannot be marked Secure, and cookies are not isolated by port; the update and the warning say so.
+  - Scope: a session made from the remote credential has scope `view`. The capability middleware of M2-05 refuses every mutating operator route for it with the forbidden code, from one attribute on the route table. Defaults for the update to confirm: the operator's one-time URL (M2-03) is honoured only on a loopback Host, and simulate mode does not waive the credential for a remote request. The UI can read the session's scope and disables actions with the reason "read-only session".
+  - One browser run against a non-loopback address. It also proves the UI works where the page is not a secure context: no `crypto.randomUUID`, clipboard, notification or wake-lock API there (finding V1-20; M2-26 already uses `crypto.getRandomValues`). Update `docs/operator/platforms-and-remote-access.md` and replace the M2-66 check that the page says LAN and Tailscale access are not in V1; the never-claim check of M2-66 still passes.
+  - Branch: `feat/lan-mode`
+- **Out of scope:**
+  - `/glance` (M3-06).
+  - A remote `control` scope, and TLS inside Signalbox, unless the approved update chooses them.
+  - Presenting the credential as an `Authorization: Bearer` header or in a query string.
+  - Tailscale behaviour beyond the one reviewed fact above is unverified, including the Host value a request carries through Tailscale Serve. A recorded run by a person with a tailnet settles it; card 1 of the split defines that manual step and who performs it.
+- **Tests first:**
+  - integration, `internal/api`: `should_refuse_non_loopback_request_without_credential` (a read, the stream and a write); `should_limit_remote_session_to_read_only_scope`; `should_accept_a_lan_or_tailnet_host_only_when_the_operator_allowed_it`; `should_refuse_operator_one_time_url_when_host_is_not_loopback`; `should_rate_limit_failed_credential_exchanges`; `should_end_remote_sessions_when_credential_is_rotated`; `should_require_credential_for_remote_request_when_mode_is_simulate`.
+  - integration on the built binary, `internal/cli`: `should_print_warning_when_bound_to_a_non_loopback_address`; `should_keep_loopback_only_when_neither_flag_is_given`; `should_store_only_a_hash_when_remote_credential_is_created` (file mode 0600; the credential is in no database row, log line or stream event).
+  - e2e (Playwright), `web/e2e/lan.spec.ts`: `should_load_ui_and_stream_when_browser_uses_a_non_loopback_address`; `should_disable_actions_with_reason_when_session_scope_is_view`. The run binds an address of a non-loopback interface found at run time and fails with a clear message when the host has none; it is never skipped silently.
+  - check (spec card): each question of the threat-model update has a recorded answer from the owner, and every route row states whether `view` may call it.
+- **Acceptance:**
+  - The threat-model update, the spec, the split and the owner's approval are recorded before any code.
+  - Without `--bind`, `--lan` or an allowed host, `serve` behaves as in V1: loopback only, and the M0-29 suite passes unchanged.
+  - On a non-loopback bind the warning is printed. A request with an allowed Host and no session gets the unauthenticated code on a read, on the stream and on a write. A Host the operator did not allow is refused even with a valid session.
+  - A `view` session reads what the update lists and gets the forbidden code on every mutating operator route; the test walks the route table, so a route added later cannot be missed.
+  - The credential file is 0600 and holds a hash only. Repeated wrong exchanges are rate limited. Rotation ends earlier remote sessions.
+  - The browser run against a non-loopback address loads the UI, opens the stream and shows actions disabled with the reason.
+  - The operator page says what LAN mode protects and what it does not, the tests are in `docs/acceptance.md` (M3 exit criterion 3) and `make ci` passes.
+- **Verify:** from the repository root: `go test -race ./internal/api/... ./internal/cli/...`, `make test-integration`, `make gen-check`, `make e2e`, then `make ci`.
+- **Covers:** RA-017, RA-020, RA-021, RA-039, RB-154, RB-155, RB-156, RB-220
+- **Resolves:** V1-20 — the LAN design itself: cookie session, hashed credential, scopes, start-up warning and the non-loopback browser run. The V1 rejection of the flags and the remote-access page are M0-14, M0-35, M2-26 and M2-66.
+- **Decisions:** D-04 — LAN mode was moved out of V1 into this epic. D-09 — cooperative-agent threat model, request checks on every route and an operator session on every bind; this epic extends that model and does not replace it.
+- **Size:** L for each card of the split (at most 400 lines of production code, D-01). The epic is about 750 lines of production code in five cards, and about 1,500 lines of tests. The figures below count production code. The spec card comes first and holds no code. The last card keeps this id and branch, so M3-06 waits for the whole epic; earlier cards take the next free M3 ids in `tasks/v1-plan/todo.md` and branches named at the split.
+  - Card 1 (docs): the threat-model update, `tasks/M3-05/spec.md`, the decision record and the manual tailnet check.
+  - Card 2: `--bind`, `--lan`, the allowed hosts, the start-up warning and the Host allow-list change (about 210 lines).
+  - Card 3: the remote credential with hashed storage, the exchange route, the cookie session, rotation and the rate limit (about 270 lines).
+  - Card 4: the `view` scope in the capability middleware and the route table, the readable scope and the read-only UI state (about 250 lines).
+  - Card 5: the non-loopback browser run, the non-secure-context check, the documentation and the `docs/acceptance.md` rows (mostly tests and Markdown).
+- **New dependencies:** none
+
+### M3-06 · Build the Glance view
+
+- **Goal:** `/glance` gives a phone at 375 px and a 1080p wall display a read-only summary of the fleet (freeze state, active agents, Needs You counts, merges and spend today, the most urgent items) with links into the Inbox, so the operator can tell whether attention is needed without the desktop UI.
+- **Risk:** routine — UI component; read-only; no endpoint, schema or dependency. Access from another device is the session of M3-05, not code in this epic. The owner approves the split before work starts (plan section 7).
+- **Depends on:** M3-05, M2-34
+- **Unblocks:** none
+- **Parallel:** M3-03, M3-04. Web files only. All three change the router of M1-33, so merge `develop` in before review. Single-writer file: `docs/acceptance.md`.
+- **Scope:**
+  - Epic: split it into the cards under Size before any code. The orchestrating session records the cards and the owner's approval of the split in `tasks/v1-plan/todo.md`.
+  - `/glance`: the V2 route M1-33 reserved renders this view from the same web app, outside the desktop header: no stop control, no action bar, no drawer. One layout at two sizes, a single column at 375 px wide and a large-type grid at 1920 by 1080, both without horizontal overflow. Update M1-33's reserved-route test.
+  - `web/src/glance/` (new directory), a pure model over the client store. Fleet state banner: the fleet `FreezeState` of M2-14, saying that no fleet hold exists or who holds, why and since when (the facts of the M2-33 banner without its Resume action), and "Freeze state unknown" while the connection is not live (M1-35). Active agents: the number of cards the "Active only" filter of M1-37 keeps, so Glance and the board agree; the split confirms this reading of product spec line 447.
+  - Counts and figures in the same model. Needs You: two numbers, Decisions and Blocked, from the selector behind the header badge of M2-34. Merged today and spend today: the metrics entity of M1-29 with the daemon's day window, "unknown" with the server's reason, and "estimated" when the cost source is an estimate, as in the strip of M1-42.
+  - Most urgent items: the five most urgent open items across both Inbox sections, ranked by the comparator of M2-27 (urgency, then blocking impact, then longest wait); five is a default the split confirms. Each shows its type, repo, title and wait time and is a link to `/inbox?escalation=<id>`, which M2-34 resolves. Agent-authored text is rendered as text nodes. Ages come from the server-corrected clock of M1-34, never from the device clock.
+  - Read-only and live: the view renders no control that changes state, and the keyboard manager's action keys are off on this route. Another device reaches `/glance` only through the LAN session of M3-05, where the server enforces the same through the `view` scope; this epic adds no listener, flag or credential. Updates come from the one stream per tab (M0-38) with its reconnect rules. The view relies on no clipboard, notification or wake-lock API, which are absent where the page is not a secure context (finding V1-20). No live region announces ticking values. Add the view to `docs/manual/accessibility-checklist.md`.
+  - Branch: `feat/web-glance`
+- **Out of scope:**
+  - `--lan`, `--bind`, the remote credential and the `view` scope (M3-05), including the read-only state of the Inbox that a deep link opens on a `view` session.
+  - Any action on `/glance`: approve, reject, reply, pause, resume or stop.
+  - The desktop menu-bar companion and native notifications (product spec section 5.7; the plan gives them no task).
+  - New metrics: the view shows only figures the daemon already computes.
+- **Tests first:**
+  - e2e (Playwright on the built binary, simulate mode), `web/e2e/glance.spec.ts`: `should_have_no_horizontal_overflow_at_375_by_812`; `should_have_no_horizontal_overflow_at_1920_by_1080` (the requirement trace asks for a 1080p test at the split); `should_update_counts_when_stream_event_arrives` (simulate-only trigger of M1-31); `should_open_inbox_item_when_deep_link_is_followed`; `should_render_no_state_changing_control_when_glance_is_open`; `should_report_no_serious_or_critical_violation_when_glance_is_scanned_at_both_sizes` (axe).
+  - web unit (Vitest), `web/src/glance/model.test.ts`: `should_split_needs_you_into_decisions_and_blocked_when_both_exist`; `should_list_most_urgent_items_first_when_more_than_five_are_open`; `should_show_unknown_with_reason_when_a_metric_value_is_null`; `should_show_freeze_state_unknown_when_connection_is_not_live`.
+  - e2e, `web/e2e/glance.spec.ts` on the non-loopback harness M3-05 adds: `should_render_glance_and_refuse_writes_when_session_scope_is_view`.
+- **Acceptance:**
+  - The split and the owner's approval are recorded before any code.
+  - At 375 by 812 and at 1920 by 1080 the document is no wider than the viewport. The 375 by 812 test, the live-update test and the deep-link test are listed in `docs/acceptance.md` as M3 exit criterion 1.
+  - A new escalation from the simulate trigger changes the Decisions or Blocked number without a reload.
+  - Following an urgent item's link opens `/inbox?escalation=<id>` with that item selected.
+  - The page holds no control that changes state, and action keys do nothing there.
+  - A null metric shows "unknown" with its reason, an estimate is labelled "estimated", and a dropped connection shows "Freeze state unknown".
+  - Under a `view` session on a non-loopback address the view renders and a write is refused.
+  - The axe scan passes at both sizes and `make ci` passes.
+- **Verify:** from the repository root: `make web-test`, `make lint`, `make typecheck`, `make e2e`, then `make ci`.
+- **Covers:** RA-018, RA-072, RA-076, RB-138, RB-139, RB-140, RB-141, RB-142, RB-143, RB-144, RB-145, RB-146, RB-214, RB-218, RB-219, RB-220, RB-221, RB-222, RB-223
+- **Resolves:** none
+- **Decisions:** none
+- **Size:** L for each card of the split (at most 400 lines of production code, D-01). The epic is about 400 lines of production code in three cards, and about 800 lines of tests. The figures below count production code. The last card keeps this id and branch; earlier cards take the next free M3 ids in `tasks/v1-plan/todo.md` and branches named at the split.
+  - Card 1: the glance model (banner, counts, active agents, urgent items) with its Vitest tests (about 150 lines).
+  - Card 2: the `/glance` route and its layout at both sizes with the states and no actions, e2e tests first (about 230 lines).
+  - Card 3: the `view`-session run on the harness of M3-05, the axe scans, the checklist entry and the `docs/acceptance.md` rows (mostly tests and Markdown).
+- **New dependencies:** none
+
+### M3-07 · Add JSONL dropbox ingestion
+
+- **Goal:** A script that cannot speak HTTP can append newline-delimited events to a file in the inbox directory and see its task, heartbeats, checks and escalations appear in Signalbox, each applied once, through the same validation and redaction as HTTP ingest.
+- **Risk:** high — reads files written by other programs into the ingest path; persisted offsets. In the repository's terms: persisted schema, secrets handling and a second ingestion surface. Write `tasks/M3-07/spec.md` first. It works under `tasks/security-baseline/spec.md` (decoding and redaction), `tasks/store-schema-v1/spec.md` (migration and data-directory layout) and `tasks/control-plane/spec.md` (ingest rules), and adds an envelope section to `tasks/wire-contract-v1/` with a changelog entry. The owner approves the spec and the split before code (plan section 7; M3 has no gate task; whether the standing approval reaches M3 is answered at gate M2-68).
+- **Depends on:** M2-07, M2-68
+- **Unblocks:** none
+- **Parallel:** M3-01. Not M3-02, which also adds a migration, an ingest method and a contract change, and not M3-05, which also changes the start-up of `serve`. Single-writer files: the migration number, `internal/ingest` public methods, `internal/domain` with golden fixtures and `web/src/types/api.ts`, the `serve` start-up in `internal/cli`, `docs/acceptance.md`.
+- **Scope:**
+  - Epic, spec card first: `tasks/M3-07/spec.md` and the envelope `{v, id, type, taskId, repoId, at, data}` with `type` one of `task`, `heartbeat`, `escalation`, `check` or `transcript_chunk` (finding V3-10). The spec must also say: how a one-way runner names its task, since task ids are made by the server (M2-06) and this channel returns nothing; which tasks a line may touch, since no per-task ingest credential exists here (M2-05); whether the inbox path can be configured (product spec line 347 says so; the default is one directory under the data directory); what rotation and several writers to one file mean; the cap values; the poll interval; and where drop counts are shown.
+  - `internal/collectors/inbox` (new package), directory and file checks: one directory, `<data directory>/inbox`, created 0700; the daemon refuses to start when it is open to group or others. Only regular `*.jsonl` files owned by the daemon's user are read, opened beneath an `os.Root` with `O_NOFOLLOW` and `O_NONBLOCK`. A FIFO, a symbolic link or another user's file is refused and counted and never blocks the loop. Signalbox never writes, truncates or removes an inbox file.
+  - Line reading: a bounded reader, not a `bufio.Scanner` with its default buffer, which stops for good at a token over 64 KiB. Only complete lines are consumed; a partial last line waits for its newline. A line over the cap is dropped and counted, and reading continues. A size cap bounds the bytes one poll takes from one file.
+  - Offsets: migration `NNNN_inbox.sql` (next free number), written with the file tools: a table of path, device, inode and offset, and a table of applied event ids with a unique index. The offsets table is global, because one file can hold lines for several repos, and the migration says so as the store spec requires; event-id rows carry the repo scope. Remove the inbox entry from the deferred-table guard of M1-07 (`should_fail_when_a_table_for_a_deferred_feature_exists`) in the same change. The offset moves in the same transaction that applies the lines, through `internal/ingest`. A file shorter than its stored offset, or with a new device or inode, is read from zero. A repeated event id is skipped.
+  - Dispatch: tolerant decoding with the ingest decoder of M1-04 (known fields validated, unknown fields counted), then the same service functions, validation and redaction as the HTTP routes of M2-06 and M2-07. Rows carry the source `inbox`, an additive enum value with a changelog entry and a UI label. Tasks are forced to `advisory_only`. Checks are runner-reported, so by default they do not satisfy the merge gate (M2-12). Escalations are notify-only. No line can resolve an escalation or carry a control action. A line with an unknown type, a `transcript_chunk` type, an unregistered repo or a repo that differs from its task's repo is skipped and counted.
+  - Schedule and documentation: polling with `stat` on the injected clock, single flight, started by `serve` after the store, and off in simulate mode. A bad file or line raises a count shown with the health banners (M1-20, M1-43) and never stops the daemon or another file. `docs/operator/` says that inbox files are written by the runner and are not redacted at rest, that dropbox escalations are notify-only and that dropbox checks are runner-reported.
+  - Branch: `feat/jsonl-dropbox`
+- **Out of scope:**
+  - Storing `transcript_chunk` lines: transcript storage is M3-08 and neither epic depends on the other, so they are counted and skipped. The spec says what happens to such lines before and after M3-08.
+  - A file-watching package: plan section 4 lists it as not adopted and the Go standard library has none (finding V3-10). Polling is used unless the owner approves one.
+  - Any answer to the runner. A runner that needs a verdict uses the HTTP wait route (M2-09).
+  - Rotating, trimming or removing inbox files for the runner.
+- **Tests first:**
+  - integration, `internal/collectors/inbox`: `should_apply_each_line_once_when_file_is_appended_and_daemon_restarts`; `should_skip_and_count_malformed_line_without_stopping`; `should_refuse_file_when_it_is_not_owned_by_the_daemon_user` (the expected user id is a parameter, so no test needs root); `should_wait_for_the_newline_when_last_line_is_partial`; `should_read_from_zero_when_file_is_truncated_or_replaced`; `should_skip_line_when_event_id_was_already_applied`; `should_drop_and_count_a_1_mib_line_and_read_the_next_line`; `should_refuse_fifo_and_symbolic_link_without_blocking`; `should_refuse_to_start_when_inbox_directory_is_open_to_group_or_others`; `should_leave_inbox_file_bytes_unchanged_when_lines_are_consumed`.
+  - integration, `internal/ingest` and `internal/api`: `should_skip_and_count_line_when_type_is_unknown`; `should_skip_and_count_line_when_repo_is_unregistered_or_differs_from_the_task_repo`; `should_store_redacted_text_and_source_inbox_when_line_contains_a_secret`; `should_force_advisory_only_when_task_line_is_applied`; `should_not_read_inbox_when_daemon_runs_in_simulate_mode`.
+  - integration, `internal/store`: `should_apply_inbox_migration_and_write_backup_when_database_has_rows`; `should_not_duplicate_escalation_when_offsets_are_lost_and_file_is_read_again`.
+  - check (spec card): each open point above has a decision in `tasks/M3-07/spec.md`, and every test of finding V3-10 maps to a named test.
+- **Acceptance:**
+  - The spec, the split and the owner's approval are recorded before any code.
+  - Three appended lines, a daemon restart and one more line give four applied events and no duplicate.
+  - A malformed line, an oversized line, an unknown type and a wrong or unregistered repo are each counted and skipped, later lines are applied, and the counts show with the health banners.
+  - A FIFO, a symbolic link, another user's file and a loose directory are each refused with a clear reason, and the loop never blocks.
+  - A secret in a line is stored redacted, the row's source is `inbox`, the task is `advisory_only`, and a dropbox check counts as runner-reported at the merge gate. Simulate mode never reads the inbox. Inbox files are byte-identical before and after a run.
+  - Data loss and recovery: the migration only adds tables. The runner of M0-25 writes `backups/<utc>-v<N>.db` first; restoring it loses rows written later, and the spec says so. After a restore the watcher reads again from the restored offsets; the event-id index and the idempotent ingest methods absorb the repeats, which the lost-offsets test proves.
+  - `make gen-check` is clean, the tests are in `docs/acceptance.md` (M3 exit criterion 3) and `make ci` passes.
+- **Verify:** from the repository root: `go test -race -tags=integration ./internal/collectors/inbox/... ./internal/ingest/... ./internal/store/...`, `make test-integration`, `make gen-check`, then `make ci`.
+- **Covers:** RA-063, RA-066, RA-151; deferred from V1 to this epic: RA-055, RA-205, RA-206, RA-207, RA-208, RB-195
+- **Resolves:** V3-10 — the whole finding: envelope with a `task` type, stored offsets, deduplication by event id, file-safety rules, the same validation and redaction as HTTP, advisory-only tasks.
+- **Decisions:** D-04 — the dropbox was moved out of V1 into this epic; HTTP ingest serves the same runners in V1.
+- **Size:** L for each card of the split (at most 400 lines of production code, D-01). The epic is about 1,150 lines of production code in six cards, and about 2,300 lines of tests. The figures below count production code. The spec card comes first and holds no code. The last card keeps this id and branch; earlier cards take the next free M3 ids in `tasks/v1-plan/todo.md` and branches named at the split.
+  - Card 1 (docs): the spec, the envelope section of the wire contract and a decision record under the next free ADR number.
+  - Card 2: the directory and file checks: modes, owner, regular files only, the `os.Root` open and the refusals (about 210 lines).
+  - Card 3: the bounded line reader, the partial-line rule, the caps and the truncation and replacement rules (about 210 lines).
+  - Card 4: the migration for offsets and event ids, the store queries and the ingest methods (about 210 lines).
+  - Card 5: envelope decoding and dispatch with the `inbox` source, advisory-only tasks and the counters (about 270 lines).
+  - Card 6: the poll loop, the `serve` wiring, the simulate-mode switch, the health counts, the restart suite and the documentation (about 250 lines).
+- **New dependencies:** none
+
+### M3-08 · Add transcript capture and the Raw Transcript tab
+
+- **Goal:** An operator who switches capture on for one repo can read and search that repo's recent Claude Code transcripts in the drawer's Raw Transcript tab, redacted before storage and removed after seven days; every other repo stores no transcript text.
+- **Risk:** high — secrets handling and persisted transcript text. In the repository's terms: secrets handling, persisted schema (an additive migration), data loss (a job that deletes rows) and a public interface (a route and a policy field added after the contract freeze). Write `tasks/M3-08/spec.md` first. It works under `tasks/security-baseline/spec.md` (redaction), `tasks/store-schema-v1/spec.md` (migration, retention, purge) and `tasks/claude-hook/spec.md` (the tailer), and amends `tasks/wire-contract-v1/` with a `CHANGELOG.md` entry. The owner approves the spec and the split before code (plan section 7; M3 has no gate task; whether the standing approval reaches M3 is answered at gate M2-68).
+- **Depends on:** M2-53, M2-68
+- **Unblocks:** none
+- **Parallel:** M3-01, M3-09. One holder at a time for these single-writer files: the migration number in `internal/store/migrations/`, `internal/ingest` public methods, `internal/domain` with its golden fixtures and `web/src/types/api.ts`, `internal/api/routes.go`, `docs/acceptance.md`.
+- **Scope:**
+  - Epic, spec card first: `tasks/M3-08/spec.md` with scope, acceptance criteria, verification steps and a data-loss section. It fixes the policy field name (working name `transcriptCapture`), the chunk unit and the size caps, whether subagent transcript files are captured, whether switching capture on stores earlier lines of a running session (default: no, it starts at the tailer's current offset; M2-53 keeps its state in memory and reads a file again from the start after a daemon restart, so the spec says where the start of capture is stored), what happens to stored chunks when capture is switched off (default: they stay until retention or purge removes them), the search method, the offset unit of a match, and whether a `view` session of M3-05 may read transcripts (default: no).
+  - Setting: an additive boolean in repo policy, default off, changed through `PATCH /api/v1/repos/{id}/policy` (M2-21) with its audit row and value source, and shown as a toggle in the policy form (M2-35). A repo with no stored value is off.
+  - Storage: migration `NNNN_transcript_chunks.sql` (the next free number in `tasks/v1-plan/todo.md`), written with the file tools. One row per chunk: the repo scope column, task, session, source file identity, byte offset, time, redacted text and redaction count, unique on session, file identity and offset. Rows are reached only through the repo-scoped store API and a new `internal/ingest` method. The retention job of M2-62 removes chunks older than 7 days, and `signalbox purge --repo` covers the table. Update M1-07's guard test `should_fail_when_a_table_for_a_deferred_feature_exists` in the same change and say so in the task notes.
+  - Capture: the tailer of M2-53 (`internal/claude/transcript`) passes each complete line to a capture sink only when the session's repo has opted in. The sink runs the whole line through the `internal/redact` `Redactor` before cutting it into chunks, so a secret cannot lie across a chunk boundary. Default: store the redacted line as text and do not interpret the entry format, which is internal to Claude Code and changes between versions (finding V1-08). Token counting stays as M2-53 built it. Its seeding rule for forked and resumed sessions applies, so repeated history is not stored twice. Raw text reaches no log line, error message or stream event.
+  - Read: `GET /api/v1/tasks/{id}/transcript` (operator class; working name), with a row in `internal/api/routes.go` and `docs/api/routes.md`. Keyset paging, newest first, across the task's sessions. A search parameter with a length cap runs on the server over the stored text and returns chunk ids with match positions. The answer carries the capture state: on, off, or not provided by this harness. Default search method: a substring scan bounded by the 7-day window and a result cap; SQLite full-text search with the pinned driver is unverified and the spec decides it. Types go into `internal/domain` with golden fixtures and `make gen`.
+  - Tab: the Raw Transcript tab of M1-41 loads only when it is opened, keeps a bounded window of chunks with a "load older" control, and sets `content-visibility: auto` on chunks. No virtual-list package. Chunk text is rendered as text nodes, and each `[REDACTED]` marker gets a labelled indicator that does not rely on colour. The search box calls the server and steps between matches. Empty states: "Transcript capture is off for this repo", "This harness does not provide transcripts", and no chunk in the last 7 days. Replace M1-41's test `should_make_no_request_when_transcript_tab_opens` and name both tests in the task notes. Add a simulator scenario with chunks so the populated state can be tested (finding V3-31).
+  - Branch: `feat/transcript-capture`
+- **Out of scope:**
+  - Cost and token parsing: it stays in M2-53 and M2-54 and stores no transcript text.
+  - `transcript_chunk` lines from the JSONL dropbox and chunks pushed by other runners: M3-07 counts and skips them, and accepting them needs its own card.
+  - The drawer splitter and its width range (M1-38).
+  - A virtual-list, search or syntax-highlighting package (plan section 4 adopts none).
+  - Changing or deleting transcript files in the Claude Code configuration directory: Signalbox only reads them.
+- **Tests first:**
+  - integration, `internal/claude/transcript` with `internal/ingest`: `should_store_nothing_when_repo_has_not_opted_in`; `should_store_only_redacted_text_when_capture_is_on` (the corpus of M0-27 goes through the tailer, and no corpus secret is in a row, a log line or a stream event); `should_redact_secret_when_it_would_span_a_chunk_boundary`; `should_stop_storing_when_capture_is_switched_off`; `should_store_each_chunk_once_when_tailer_re_reads_after_stop_or_daemon_restart`; `should_not_store_lines_from_before_opt_in_when_daemon_restarts`.
+  - integration, `internal/store`: `should_remove_chunks_older_than_seven_days` (injected clock); `should_apply_transcript_migration_and_write_backup_when_database_has_rows`; `should_remove_only_the_named_repo_chunks_when_purge_runs`.
+  - integration, `internal/api`: `should_page_newest_first_without_gap_or_repeat_when_cursor_is_followed`; `should_return_match_positions_when_search_text_occurs` (one chunk is not ASCII); `should_refuse_transcript_read_when_principal_is_not_operator`. Contract, `internal/domain`: `should_match_golden_file_when_transcript_page_is_marshalled`.
+  - e2e (Playwright on the built binary, simulate mode), `web/e2e/transcript.spec.ts`: `should_make_no_request_when_transcript_tab_has_not_been_opened`; `should_render_markup_as_text_and_label_each_redaction_marker_when_a_chunk_contains_them`; `should_show_capture_off_state_when_repo_has_not_opted_in`. Web unit (Vitest): `should_keep_window_bounded_when_older_pages_are_loaded`.
+  - check (spec card): every default above is in `tasks/M3-08/spec.md` with its alternative, and the data-loss section names what retention and purge delete.
+- **Acceptance:**
+  - The spec, the split and the owner's approval are recorded in `tasks/v1-plan/todo.md` before any code.
+  - With capture off, which is the default, a tailed session adds no chunk row and the tab shows the off state.
+  - With capture on, the corpus test finds no secret in the table, the log or the stream, including a secret that lies across a chunk boundary. Token totals for the same fixture equal the M2-53 totals.
+  - After the retention tick no chunk is older than 7 days. `signalbox purge --repo` removes that repo's chunks only. Neither touches an audit row.
+  - The route pages newest first with no gap and no repeat. Search returns positions for a match outside the loaded window. An over-long query gets the validation code, and a principal that is not the operator gets the forbidden code.
+  - The tab sends no request before it is opened, renders markup in a chunk as text, labels every marker and keeps its window bounded.
+  - Data loss and recovery: the migration only adds a table, and the runner of M0-25 writes `backups/<utc>-v<N>.db` before it migrates a database with rows; recovery is restoring that file. Retention and purge delete chunks for good, by design. The source transcript files are never changed. A `signalbox backup` copy holds up to 7 days of redacted chunks, and `docs/operator/` says so.
+  - `make gen-check` is clean, the changelog check of M1-05 passes, the tests are in `docs/acceptance.md` (M3 exit criterion 3) and `make ci` passes.
+- **Verify:** from the repository root: `go test -race -tags=integration ./internal/claude/transcript/... ./internal/ingest/... ./internal/store/... ./internal/api/...`, `make gen-check`, `make web-test`, `make e2e`, then `make ci`.
+- **Covers:** RB-231; deferred from V1 to this epic: RA-140, RA-141, RA-142, RA-146, RA-169, RB-112, RB-113, RB-114, RB-115
+- **Resolves:** V3-31 — the parts V1 left open: the opt-in policy flag, the transcript route with cursor paging and server-side search, and the populated tab with a bounded window and simulated chunks. The empty state is M1-41 and the splitter is M1-38.
+- **Decisions:** D-04 — transcript storage and the tab's content were moved out of V1 into this epic; V1 ships the tab as an empty state and stores no transcript text.
+- **Size:** L for each card of the split (at most 400 lines of production code, D-01). The epic is about 1,150 lines of production code in six cards, and about 2,300 lines of tests. The figures below count production code. The spec card comes first and holds no code. The last card keeps this id and branch; earlier cards take the next free M3 ids in `tasks/v1-plan/todo.md` and branches named at the split.
+  - Card 1 (docs): the spec with its data-loss section, the changelog entry text and a decision record under the next free ADR number.
+  - Card 2: the migration, the repo-scoped store queries, the 7-day retention step and the purge coverage (about 230 lines).
+  - Card 3: the policy flag on the route and in the form, and the capture sink with redaction before chunking (about 270 lines).
+  - Card 4: the wire types with golden fixtures and `make gen`, and the paged route (about 210 lines).
+  - Card 5: server-side search with match positions and its caps (about 180 lines).
+  - Card 6: the tab with its window, markers, search and empty states, e2e tests first (about 270 lines). The simulator scenario with chunks becomes a seventh card if this one passes 400 lines.
+- **New dependencies:** none
+
+### M3-09 · Audit branch protection, merge queue and bots
+
+- **Goal:** Guardrails and the Proof tab show, for each repo with a GitHub identity, whether the default branch is protected, whether a merge queue is on, whether CI is configured and which bots merged recently, each with its source and check time, and show "unknown" with a reason whenever the operator's `gh` login cannot see the answer.
+- **Risk:** high — scheduled calls to an external service with the user's credentials, and possibly a schema and contract change for the stored audit values. In the repository's terms: an external tool run under the operator's GitHub login on a timer, and guardrail values the operator relies on. Write `tasks/M3-09/spec.md` after the spike. It works under `tasks/collectors/spec.md` and amends its `gh` command list, its cadences and its audit value semantics. The owner approves the spec and the split before code (plan section 7; M3 has no gate task; whether the standing approval reaches M3 is answered at gate M2-68). No agent and no CI step uses `gh` with real credentials (plan section 5), so a person runs the spike.
+- **Depends on:** M1-25, M2-68
+- **Unblocks:** none
+- **Parallel:** M3-01, M3-08. Single-writer files: `internal/ingest` public methods, `internal/domain` with golden fixtures and `web/src/types/api.ts` (only if a source value is added), `docs/acceptance.md`; the migration number only if the spec finds that the schema has no place for audit values.
+- **Scope:**
+  - Epic, spike card first, run by a person in a repository they name, with a separate data directory: run the candidate read-only queries under an admin, a write and a read-only login and unauthenticated, and keep the output. Candidates from finding V3-09: "Get a branch" (the `protected` flag and the required status-check contexts), "Get rules for a branch", the merge-queue fields of the GraphQL API through `gh api graphql`, and `gh pr list --state merged --json number,author,mergedBy,mergedAt`. Done condition: each of the four values has one recorded outcome. A: readable at every access level tried. B: readable only at some levels, so the others show "unknown" with the reason. C: not readable safely, so the value keeps source `not_checked` and leaves the epic. The result file under `docs/manual/` records the `gh` version and three points the review left unverified: how `gh` marks a bot in `author` and `mergedBy`, which answer shows that CI is configured, and how `gh api` is pinned to one repository and host.
+  - Spec card: `tasks/M3-09/spec.md` and the amendment to `tasks/collectors/spec.md`: each added `gh` command with its full flag set, the mapping table from each answer to `{value, source, checkedAt, reason}`, the audit cadence, the history window for bots, what `ciConfigured` means and when it is `false`, and where audit values are stored so that they survive a restart.
+  - `internal/collectors/ghrun`: one typed method per query and no general `gh api` passthrough. Every path and GraphQL variable is built from the pinned identity. The placeholders of `gh api` are never used, because `gh` fills them from the repository of the current directory (finding V3-16). The GraphQL document is a constant in the package. No token is read, passed or stored.
+  - Mapping, a pure table-driven function: `true` or `false` comes only from a successful, parsed answer that states the fact. A 404, a 403, a GraphQL error, a timeout, malformed or truncated JSON, and `gh` absent or unauthenticated all give `null` with a reason code. GitHub may answer 404 instead of 403 for a resource the login cannot see (finding V3-09), so a 404 never becomes `false`.
+  - Bots: `ungatedBotsDetected` lists bot logins that authored or merged a pull request merged inside the window, taken from the merged pull request list; the merges M1-23 records hold the merging login only. A successful query with no bot gives an empty list shown with its window. A failed query gives unknown, never an empty list.
+  - Schedule and display: one audit pass per repo at registration and then on its own cadence (15 to 60 minutes, finding V3-08; the spec picks the default), on the injected clock, single flight, behind the rate reserve and retry-after handling of M1-25, so the 60-second poll keeps priority. Results go through `internal/ingest` and reach the stream. A failed pass replaces an earlier `true` or `false` with `null` and the reason. The audit table of `/guardrails` (M1-43) and the Proof checklist (M1-39) show value, source and time, with `null` as amber "unknown" and never pass styling. The simulator's fake GitHub provider supplies audit values, one of them unknown.
+  - Branch: `feat/guardrail-audit`
+- **Out of scope:**
+  - The personal-login flag and operator logins (M1-26), the check mapping and the missing-CI row (M1-24), and the pull request poll (M1-23, M1-25).
+  - The merge gate: audit values inform the operator and do not change whether a review is eligible (M2-12).
+  - Permission-based claims: collaborator lists, ruleset bypass actors and app installations. "Bots" means observed merges only (D-14), and no screen says a bot is able to merge outside the queue.
+  - Any write to GitHub, any fetch, any token handling and any change to a repository's settings.
+- **Tests first:**
+  - unit, `internal/collectors/ghrun` mapping, table-driven over canned JSON for admin, write, read-only, unauthenticated and 404: `should_report_unknown_with_reason_when_access_is_insufficient`; `should_never_report_protected_when_the_query_failed`; `should_report_unknown_never_false_when_gh_answers_404`; `should_report_false_only_when_a_successful_answer_says_so`; `should_report_unknown_when_json_is_malformed_or_truncated`.
+  - unit, bot detection: `should_list_bot_only_when_it_appears_in_observed_merges`; `should_ignore_merge_when_it_is_older_than_the_window`; `should_report_unknown_not_an_empty_list_when_merge_history_query_fails`.
+  - integration, `internal/collectors` with `internal/testutil/fakegh` and the fake clock: `should_build_every_query_from_the_pinned_identity_when_cwd_is_another_repository`; `should_skip_audit_when_rate_budget_is_below_reserve`; `should_run_one_audit_per_repo_when_ticks_overlap`; `should_replace_true_with_unknown_when_a_later_pass_fails`; `should_keep_audit_values_and_check_time_when_daemon_restarts`.
+  - e2e (Playwright on the built binary, simulate mode), `web/e2e/audit.spec.ts`: `should_show_amber_unknown_with_reason_and_never_pass_styling_when_audit_value_is_null`.
+  - check (spike card): each value has outcome A, B or C with the `gh` version and the access level of each login; every committed fixture went through `tools/fixturesan` and holds no token, private repository name or real login.
+- **Acceptance:**
+  - The spike result, the spec, the split and the owner's approval are recorded before any product code. A value with outcome C keeps source `not_checked` and stays listed as deferred in `tasks/v1-plan/todo.md`.
+  - For each of the five fixture sets every value is `true`, `false` or `null` exactly as the spec's mapping table says, and every `null` carries a reason.
+  - No failure of any kind yields `hasBranchProtection: true`, and no 404 yields `false`.
+  - A bot is listed only with at least one observed merge inside the window, and the UI shows the window.
+  - The audit pass stops below the rate reserve and never delays the pull request poll. When it fails, git collection and the poll keep running for that repo and for the others.
+  - Guardrails and the Proof tab show value, source and check time; unknown is amber with its reason.
+  - Every `gh` command the epic adds is in the allow-list of `tasks/collectors/spec.md` with its full flag set, and the `os/exec` source scan of M1-14 still passes.
+  - Manual check, defined at the split: a person compares the shown values with the repository's settings page under one admin and one read-only login and records the result.
+  - The tests are in `docs/acceptance.md` (M3 exit criterion 3) and `make ci` passes.
+- **Verify:** from the repository root: `go test -race ./internal/collectors/...`, `make test-integration`, `make web-test`, `make e2e`, then `make ci`. The spike and the manual check are a person's steps; no agent runs `gh` against a real repository.
+- **Covers:** RA-074, RA-102; deferred from V1 to this epic: RA-103, RA-220, RA-222, RB-092, RB-117, RB-118, RB-119
+- **Resolves:** V3-09 — the collection half: the queries, the pass at registration, a mapping that never turns a failure or a 404 into a safe value, bots from observed merges and the fixtures per access level. The value shape is M1-01 and the amber rendering is M1-39 and M1-43.
+- **Decisions:** D-14 — audit values are true, false or unknown with a source, and "bots" means observed merge history.
+- **Size:** L for each card of the split (at most 400 lines of production code, D-01). The epic is about 900 lines of production code in six cards, and about 1,800 lines of tests. The figures below count production code. The spike card and the spec card come first and hold no product code. The last card keeps this id and branch; earlier cards take the next free M3 ids in `tasks/v1-plan/todo.md` and branches named at the split.
+  - Card 1 (spike, run by a person): the query list, the saved output per access level and outcome A, B or C for each value.
+  - Card 2 (docs): `tasks/M3-09/spec.md`, the collectors spec amendment and the sanitised outputs as `fakegh` scenarios.
+  - Card 3: the `ghrun` methods and the mapping for branch protection and CI configuration (about 250 lines). CI configuration becomes its own card if this passes 400 lines.
+  - Card 4: the merge-queue query and bot detection from merge history (about 230 lines).
+  - Card 5: the audit schedule behind the rate reserve, the pass at registration, storage and the stream update (about 230 lines).
+  - Card 6: the Guardrails and Proof changes, the simulator values and the `docs/acceptance.md` rows (about 180 lines).
+- **New dependencies:** none
+
+### M3-10 · Add the daily budget breaker and the cost-based loop rule
+
+- **Goal:** A repo's `dailyBudgetUsd` is enforced: when the day's spend reaches it, every task in the repo is paused under one `budget_repo_day` hold until the day rolls over or the operator raises the cap, and a task that keeps spending without changing its working tree is flagged as a suspected loop.
+- **Risk:** high — automatic pause of all tasks in a repository. In the repository's terms: an automatic change to persisted control state that is driven by estimated cost, and a public interface change after the contract freeze (the policy value becomes enforced, a new policy value, a repo-day target for "Raise to"). Write `tasks/M3-10/spec.md` first. It works under `tasks/control-plane/spec.md` and amends it. If the decision of ADR-0019 changes, a new record supersedes it. The owner approves the spec and the split before code (plan section 7; M3 has no gate task; whether the standing approval reaches M3 is answered at gate M2-68).
+- **Depends on:** M2-20, M2-19, M2-68
+- **Unblocks:** none
+- **Parallel:** M3-01, M3-09. M3-11 writes the spend events this epic sums, so agree the order if both are open. Single-writer files: `internal/domain` with golden fixtures and `web/src/types/api.ts`, `internal/api/routes.go`, `docs/acceptance.md`.
+- **Scope:**
+  - Epic, spec card first: `tasks/M3-10/spec.md` with scope, acceptance criteria, verification steps and a section on wrong pauses: which tasks are affected, how a wrong pause is seen and how it is undone. It records the owner's answers to finding V3-17: the day starts at midnight in a configured zone that defaults to the daemon host's zone; a breach pauses every non-terminal task in the repo; the hold is released at rollover without operator action; the card offers "Raise to", and Kill stays per task (D-12). It also records the loop threshold default (proposed 5,000,000 micro-USD; finding V3-12 asks for a value above 2 dollars) and what "Kill" means on a repo-wide card.
+  - Day spend, `internal/policy/budget`: the repo's spend for the day is the sum of its tasks' spend deltas (the new cumulative value minus the previous one, never below zero, in integer micro-USD) whose time lies inside the day window. The window comes from the function `internal/metrics` uses (M1-29), so the metrics strip and the breaker agree. It runs from local midnight to the next local midnight, so 23-hour and 25-hour days work. A task with cost source `none` adds nothing. A null cap never triggers. If no task in the repo has a cost source, the breaker does not pause and says why.
+  - Breach, on the scheduler tick (M2-18) with `internal/holds`: one warning per repo and day at 80 percent. At the cap: one repo-scoped hold with reason `budget_repo_day` and the "stop turn" meaning, `budget_exceeded` on the paused tasks (spec line 366), and exactly one repo-scoped `blocked` escalation (null task id, M2-07) that names the cost source, says "estimated" when it is one, and says the sum is a lower bound when a task in the repo has no cost source. The hold also covers a task that starts later that day. Hook sessions are stopped the way M2-49 stops budget holds, and the deny reason names the daily budget; advisory tasks read "held (advisory)". "Raise to" runs the policy route's code with a new `dailyBudgetUsd`; a value above the day's spend, or null, releases the hold and resolves the escalation. "Kill" stays a lock-out for one task (D-12; M2-15 rejects repo and fleet kill). On this card it has no single target, so by default it opens the stop dialog of M2-32 for a task the operator picks.
+  - Rollover and restart: the first tick at or after the day boundary releases the `budget_repo_day` hold, closes its escalation with the outcome "day rolled over" and writes audit rows. Only that hold is removed: an operator hold, a `budget_task` hold and a kill hold stay. After a restart the tick releases a hold whose day has ended and never applies a second hold for the same repo and day.
+  - Enforced setting: `PATCH /api/v1/repos/{id}/policy` accepts `dailyBudgetUsd` (non-negative micro-USD or null) and the read model returns it as enforced. The form field of M2-35 becomes editable and `/guardrails` (M1-43) drops the "not enforced in V1" label. Replace the three tests that assert the old behaviour in the same cards and name the old and the new tests in the task notes: `should_return_daily_budget_as_not_enforced` (M2-21), `should_keep_daily_budget_read_only_with_not_enforced_label` (M2-35) and `should_label_daily_budget_not_enforced` (M1-43). Add an entry to `tasks/wire-contract-v1/CHANGELOG.md`, run `make gen`, and update the wording in `docs/operator/`.
+  - Loop rule, `internal/policy/loop`: beside the failure rule of M2-19, flag a task when its spend since the last progress passes the repo's threshold (a new policy value; null switches the rule off). Progress is a change in the working-tree fingerprint, a successful edit or a new commit. The fingerprint is built from what the change pass of M1-19 collects and must move on uncommitted edits, because a commit-only diff stays empty while an agent edits (finding V3-12); the spec states what it misses under the M1-15 strategy. A session in plan mode is exempt, read from the stored `permission_mode`; the value that means plan mode is unverified and comes from the recorded fixtures of M2-42. The rule sets `loop_suspected` and shares the one open escalation per task and episode with M2-19 (Pause, Kill, Not a loop). It flags and never pauses.
+  - Branch: `feat/daily-budget`
+- **Out of scope:**
+  - The task budget breaker and the failure-fingerprint rule (M2-20, M2-19): their behaviour does not change.
+  - A new cost source (M3-11). The breaker uses whatever `CostSource` reports and names its provenance.
+  - Repo or fleet kill (rejected by M2-15 under D-12), and pausing on a loop flag (D-15).
+  - Token caps and the soft and hard cap pair of spec line 123: no field exists for them (finding V3-17).
+  - A UTC or browser-local day: the daemon's day window is the only one.
+- **Tests first:**
+  - unit, `internal/policy/budget` (fake clock): `should_pause_all_repo_tasks_when_daily_spend_reaches_cap`; `should_record_one_warning_when_repo_day_spend_crosses_80_percent`; `should_not_pause_when_no_task_in_the_repo_has_a_cost_source`; `should_count_only_deltas_inside_the_day_window_when_a_session_spans_midnight`; `should_use_local_midnight_when_the_day_has_23_or_25_hours`.
+  - integration, `internal/policy/scheduler` with `internal/holds`: `should_release_daily_hold_when_day_rolls_over`; `should_keep_operator_hold_when_daily_hold_is_released`; `should_release_hold_and_resolve_escalation_when_daily_cap_is_raised_above_spend`; `should_release_expired_daily_hold_on_first_tick_when_daemon_was_down_at_midnight`; `should_apply_one_hold_and_one_escalation_when_ticks_repeat_after_breach`; `should_hold_new_task_when_it_starts_after_the_breach_on_the_same_day`.
+  - unit, `internal/policy/loop`: `should_flag_loop_when_spend_passes_threshold_with_no_working_tree_change`; `should_not_flag_when_session_is_in_plan_mode`; `should_reset_spend_baseline_when_fingerprint_changes_or_an_edit_succeeds`; `should_keep_one_open_escalation_when_failure_rule_and_spend_rule_both_fire`.
+  - contract, the hook output goldens of M2-49: `should_name_daily_budget_in_deny_reason_when_repo_day_hold_applies`. e2e (Playwright on the built binary, simulate mode), `web/e2e/daily-budget.spec.ts`: `should_save_daily_budget_and_show_it_enforced_when_policy_form_is_submitted`.
+  - check (spec card): each owner answer is recorded with the date and in the owner's words, and each has an acceptance criterion.
+- **Acceptance:**
+  - The spec, the owner's answers, the split and the approval are recorded before any code.
+  - On the fake clock, spend that reaches the cap applies one `budget_repo_day` hold. Every non-terminal task in that repo reports paused, and tasks in other repos do not.
+  - There is one warning at 80 percent and one escalation per repo and day, however many ticks pass.
+  - At local midnight the hold is released and the escalation closed without operator action. Holds with other reasons on the same tasks stay.
+  - A raise above the day's spend releases the hold. A raise that is not above it leaves the hold, and the answer says so. A null cap never pauses, and neither does a repo whose tasks all have cost source `none`.
+  - The spend rule flags a task once per episode. It does not flag in plan mode, after an edit or a fingerprint change, or with a null threshold. The flagged task keeps running.
+  - The deny reason for a daily hold names the daily budget.
+  - Recovery from a wrong pause: raise or clear the cap, or wait for rollover. Every hold, release and policy change has an audit row with actor and reason, and no row is deleted.
+  - `make gen-check` is clean, the changelog check of M1-05 passes, the tests are in `docs/acceptance.md` (M3 exit criterion 3) and `make ci` passes.
+- **Verify:** from the repository root: `go test -race ./internal/policy/... ./internal/holds/...`, `make test-integration`, `make gen-check`, `make web-test`, `make e2e`, then `make ci`.
+- **Covers:** RA-089, RA-245; deferred from V1 to this epic: RA-243, RB-128
+- **Resolves:** V3-17 — the daily half: day boundary, repo-wide pause, release at rollover and the raise path for `dailyBudgetUsd`. Holds, spend deltas, the task cap and the policy routes are M2-14, M2-20 and M2-21. V3-12 — the spend rule: working-tree fingerprint, per-repo threshold, plan-mode exemption and one escalation per episode. The failure rule is M2-19.
+- **Decisions:** D-15 — the breaker may pause on a labelled estimate and never on `none`; loop detection flags and does not pause; the daily budget and the cost-based loop rule were deferred to this epic. D-12 — a budget breach stops the turn, and Kill is a lock-out for one task; there is no repo kill.
+- **Size:** L for each card of the split (at most 400 lines of production code, D-01). The epic is about 1,150 lines of production code in six cards, and about 2,300 lines of tests. The figures below count production code. The spec card comes first and holds no code. The last card keeps this id and branch; earlier cards take the next free M3 ids in `tasks/v1-plan/todo.md` and branches named at the split.
+  - Card 1 (docs): the spec, the amendment to the control-plane spec, a new record that supersedes ADR-0019 if its decision changes, and the owner's answers.
+  - Card 2: the repo-day spend sum on the shared day window and the 80 percent warning (about 210 lines).
+  - Card 3: the breach: the repo hold, the single escalation, the deny reason, "Raise to" and "Kill" (about 270 lines).
+  - Card 4: the rollover release and the restart behaviour (about 180 lines).
+  - Card 5: the enforced setting on the route, in the read model, in the form and in Guardrails, with the three replaced tests (about 210 lines).
+  - Card 6: the spend-without-progress rule with its fingerprint, threshold and plan-mode exemption (about 270 lines). The threshold's route and form field become a seventh card if this one passes 400 lines.
+- **New dependencies:** none
+
+### M3-11 · Add an OpenTelemetry cost receiver
+
+- **Goal:** Spend for a Claude Code session can come from the cost and token figures Claude Code itself exports, labelled `otel`, in place of Signalbox's transcript estimate, which stays as the fallback; or a recorded spike shows this cannot be done and the epic is closed.
+- **Risk:** high — a new listener and a possible dependency; the receiver is unverified and starts with a spike. In the repository's terms: a network endpoint that takes data from other local processes (authentication, public interface), spend figures that can pause work, and possibly a dependency. Write `tasks/M3-11/spec.md` after the spike. It works under `tasks/security-baseline/spec.md` (request checks, tolerant decoding) and `tasks/claude-hook/spec.md`. If the decision of ADR-0022 changes, a new record supersedes it. The owner approves the spec, the split and any library before code (plan section 7; M3 has no gate task; whether the standing approval reaches M3 is answered at gate M2-68).
+- **Depends on:** M2-54, M2-68
+- **Unblocks:** none
+- **Parallel:** M3-01, M3-09. M3-10 sums the spend events this epic writes, so agree the order if both are open. Single-writer files: `internal/api/routes.go`, `internal/ingest` public methods, `internal/domain` with golden fixtures and `web/src/types/api.ts` (if the provenance enum changes), `docs/acceptance.md`; `go.mod` and `go.sum` only if the owner approves a library.
+- **Scope:**
+  - Epic, spike card first, run by a person (no agent or CI step starts the `claude` CLI, plan section 5): in a fixture repository outside this checkout, switch the telemetry export on in that shell only, point it at a development-only capture listener (standard library only, like the recorder of M0-06) that writes request bodies with mode 0600 to a directory outside any repository, and run one session that also has a transcript. Start from the S5 result in `docs/manual/claude-code-spike-results.md` (run at M0-42, committed by M2-39). Done condition: one outcome recorded there and in `tasks/v1-plan/todo.md`. A: the export holds `claude_code.api_request` events with cost, the token classes, a model and something that identifies the session, in a form the standard library decodes; the epic goes on with no dependency. B: the fields are there but decoding needs a library; the owner approves the named library or closes the epic. C: cost, tokens or the session link is missing; the epic is closed, the estimate stays and ADR-0022 says why.
+  - The spike also records the totals against the transcript estimate for the same session, whether subagent requests are included, and what credential the exporter can send. Finding V1-08 supports only this much: those events carry `cost_usd`, which the vendor describes as an estimated cost, and token counts; telemetry is switched on per developer and cannot be switched on from a repository's settings; no receiver has been prototyped. Encoding, transport, session attribute and authentication are unverified until the spike.
+  - Spec card: `tasks/M3-11/spec.md` fixes where the receiver listens (loopback only; a route on the existing listener or its own port), the request checks, the body cap, how an export is authenticated and whether an unauthenticated local export may trip the breaker, which attributes are kept, the source precedence, and how a retried batch is recognised.
+  - Decoder and fixtures (`internal/claude/otel`, working name): tolerant decoding, as finding V1-15 requires for telemetry bodies: unknown fields and events are counted and skipped, never an error. Only the cost event is read. Kept: session, request time, model, cost and four token classes. Everything else, prompt text and account attributes included, is dropped before storage and logging. The spike's bodies are sanitised with `tools/fixturesan` (M2-42) and committed as recorded fixtures.
+  - Receiver and source: the endpoint with the request checks of M0-29, a body cap and a rate limit. It maps an export to a known session and its task (M2-45); an export for an unknown session or an unregistered repo is counted and dropped. Each API request is counted once when a batch is retried. The `otel` `CostSource` writes spend events with provenance `otel` through `internal/ingest`. If the frozen provenance enum lacks `otel`, add it with a changelog entry.
+  - Precedence and wording: for one session `otel` is preferred when both sources exist, the estimate is used when no export arrives, and the two are never summed. The spec states how the series behaves when the preferred source appears mid-session, because a task's cumulative spend may not decrease (M1-07, M2-54). The breaker names `otel` as its source. The UI label must not say "actual", "billed" or "real", because the vendor calls the figure an estimate. Add the phrases to `docs/never-claim.md` and a page to `docs/operator/` on switching the export on. Signalbox writes no telemetry setting into any settings file.
+  - Branch: `feat/otel-cost-source`
+- **Out of scope:**
+  - The transcript tailer, the estimate and its price table (M2-53, M2-54): unchanged, and still the fallback.
+  - The `statusline` and `headless_result` sources that finding V1-08 names: not planned.
+  - Metrics, traces and any event other than the cost event; forwarding telemetry elsewhere; telemetry about Signalbox itself.
+  - Switching the export on for the developer: `init-claude` writes no telemetry setting at repo scope (M2-56) or at user scope (M3-13).
+  - A receiver on a non-loopback address (M3-05 owns LAN exposure).
+- **Tests first:**
+  - unit, the decoder package over the recorded fixtures: `should_decode_cost_tokens_model_and_session_when_recorded_export_is_read`; `should_skip_and_count_unknown_fields_and_events_when_export_shape_grows`; `should_keep_estimate_and_warn_when_cost_event_shape_is_unknown`; `should_drop_every_other_attribute_when_export_is_decoded`.
+  - unit, `internal/claude/cost`: `should_prefer_otel_source_over_estimate_when_both_exist`; `should_fall_back_to_estimate_when_no_export_arrives`; `should_label_spend_with_otel_provenance`; `should_never_sum_both_sources_when_otel_appears_mid_session`; `should_never_decrease_cumulative_spend_when_otel_total_is_below_the_estimate`.
+  - integration, `internal/api`: `should_count_request_once_when_exporter_retries_a_batch`; `should_drop_and_count_export_when_session_is_unknown`; `should_reject_body_when_it_is_over_the_cap_or_malformed`; `should_refuse_export_when_host_check_or_credential_fails`.
+  - replay, over the recorded session: the `otel` total equals the sum of the recorded cost events; the difference from the estimate is reported, not asserted.
+  - check (spike card): outcome A, B or C is recorded with the CLI version; under B the owner's decision on the library is recorded; no committed fixture holds prompt text, an account identifier or a credential.
+- **Acceptance:**
+  - The spike outcome is recorded. Under C, or under B without approval, the epic is closed: `tasks/v1-plan/todo.md` says the estimate stays, ADR-0022 is unchanged, and no product code is merged.
+  - Otherwise the spec, the split and the owner's approval are recorded before any product code.
+  - For a session with a recorded export, spend events carry provenance `otel`, the card and the metrics strip show that label, and the estimate is not added to it.
+  - For a session with no export, behaviour equals M2-54 and its tests pass unchanged.
+  - A retried batch is counted once. An export for an unknown session is dropped and counted. An oversized or malformed body gets the validation code and stores nothing. A request that fails the Host check is refused.
+  - Stored rows and log lines hold only session, time, model, cost and token counts.
+  - No UI string or document calls the figure actual or billed, and the never-claim check passes.
+  - If a library was approved, it is in plan section 4 and `tasks/deps-baseline/spec.md` with version and licence before the card that imports it, and `make test-nocgo` and `make release-check` pass.
+  - The tests are in `docs/acceptance.md` (M3 exit criterion 3) and `make ci` passes.
+- **Verify:** from the repository root: `go test -race ./internal/claude/...`, `make test-integration`, `make gen-check`, `make test-nocgo`, then `make ci`. The spike is a person's step; no agent starts the `claude` CLI.
+- **Covers:** none
+- **Resolves:** V1-08 — recommendation 4: the receiver spike and, if it succeeds, the `otel` source with its provenance label. The `CostSource` interface, the estimate and the breaker's source rules are M2-20, M2-53 and M2-54.
+- **Decisions:** D-15 — V1 ships the labelled transcript estimate behind `CostSource`; the OpenTelemetry receiver is this epic, decided after spike S5; the breaker may pause on an estimate and never on `none`.
+- **Size:** L for each card of the split (at most 400 lines of production code, D-01). The epic is about 750 lines of production code in six cards, and about 1,500 lines of tests. The figures below count production code. The spike card and the spec card come first and hold no product code. The last card keeps this id and branch; earlier cards take the next free M3 ids in `tasks/v1-plan/todo.md` and branches named at the split.
+  - Card 1 (spike, run by a person): the capture, the comparison with the estimate and the recorded outcome.
+  - Card 2 (docs): `tasks/M3-11/spec.md`, a new record that supersedes ADR-0022 if its decision changes and, under outcome B, the dependency row for the owner.
+  - Card 3: the tolerant decoder with the sanitised recorded fixtures (about 210 lines).
+  - Card 4: the receiver with its request checks, caps and retry handling (about 270 lines). The retry handling becomes its own card if this passes 400 lines.
+  - Card 5: the `otel` source, the precedence and no-double-count rules, and the label in the read model and the UI (about 250 lines).
+  - Card 6: the replay comparison, the operator page, the never-claim phrases and the `docs/acceptance.md` rows (mostly tests and Markdown).
+- **New dependencies:** none — this card adds none. Under spike outcome B the owner approves the named library at the split, and it enters plan section 4 and `tasks/deps-baseline/spec.md` before the card that imports it. No agent picks a substitute.
+
+### M3-12 · Add the command palette and the light theme
+
+- **Goal:** `Cmd/Ctrl+K` opens a palette that jumps to a repo, filters by agent or opens the stop dialog with a chosen scope, and the UI gains a light theme that passes the same contrast test as the dark theme and is remembered across reloads.
+- **Risk:** routine — UI components: no endpoint, schema, contract change or dependency. The palette sends no action itself; the stop dialog of M2-32 and the server keep every confirmation and capability rule. As for every M3 epic, the owner approves the split before work starts (plan section 7).
+- **Depends on:** M2-25, M2-68
+- **Unblocks:** none
+- **Parallel:** M3-01, M3-03. Web files only. It edits `web/src/keyboard/`, the app shell of M1-33 and `web/src/styles/tokens.css`, which every view reads, so merge `develop` in before review; a view that another epic adds must pass the two-theme checks once this lands. Single-writer file: `docs/acceptance.md`.
+- **Scope:**
+  - Epic: split it into the cards under Size before any code. The orchestrating session records the cards and the owner's approval of the split in `tasks/v1-plan/todo.md`.
+  - Chord, `web/src/keyboard/` (M2-24): the state machine ignores every key with a modifier today. Add one chord, `Meta+K` on macOS and `Ctrl+K` elsewhere, that opens and closes the palette from any view, also from an editable field. It is ignored during text composition and while another dialog is open. It stays on when the single-key setting of M2-25 is off, because it is not a single key. The help overlay lists it, and the "not in V1" hint of M2-25 goes, with its test changed in the same card. Unverified: whether a browser keeps `Ctrl+K` for itself; the Playwright run settles Chromium, and `docs/manual/accessibility-checklist.md` gets a row for other browsers.
+  - Palette model, `web/src/palette/` (new directory, pure): commands are built from the client store. "Go to repo": one entry per registered repo. "Filter by agent": one entry per agent id on a non-terminal card. "Stop": the selected task when there is one, one repo's queue, and the entire fleet. Matching is hand-written and case-insensitive, prefix before substring, with a stable order for ties. No fuzzy-match package.
+  - Effects: "Go to repo" sets the URL repo filter (the opaque key of M1-33), the state the header switcher uses. "Filter by agent" sets an agent filter in the URL and opens `/board`. The filter bar of M1-37 has repo and harness filters only, so this epic adds the agent filter as a pure function with its URL state and its place in the bar. A "Stop" entry opens the shared stop dialog of M2-32 with that scope selected and sends nothing: the reason, the confirming click, the capability reasons and Kill for one task only stay in the dialog. The palette has no approve, merge or kill command.
+  - Palette dialog: a modal dialog with a labelled input and an option list that a screen reader announces. Focus is trapped, Escape closes, and focus returns to where it was; reuse the dialog behaviour of the help overlay (M2-25) and the stop dialog (M2-32) where they already provide it. Arrow keys move and Enter runs. Repo names, agent ids and task titles are text nodes. An empty result names the query.
+  - Light theme: a second value set for every semantic token in `web/src/styles/tokens.css`, chosen by an attribute on the root element; components keep reading tokens only. Dark stays the default (spec line 376). A theme control in the header keeps the choice in the local storage of the browser, as M2-25 keeps its setting, and a malformed stored value falls back to dark. The choice is applied without an inline script or style, so the content security policy of M0-29 needs no exception. The contrast test of M1-32 runs over both value sets with the same 4.5 ratio, and the axe scans of M1-45 run in both themes.
+  - Branch: `feat/web-palette-light-theme`
+- **Out of scope:**
+  - Any endpoint, wire type or server-side setting. If the palette needs data the frozen read model lacks, stop and report.
+  - New actions: the palette only navigates, filters and opens the stop dialog.
+  - Following the operating system's colour preference, and themes beyond dark and light, unless the split adds them.
+  - The folder sidebar's repo selection (M3-01); both set the same URL repo filter.
+  - A command-palette, fuzzy-search or theming package: plan section 4 adopts none, and one is decided at the split only if the owner wants it.
+- **Tests first:**
+  - web unit (Vitest), `web/src/keyboard/` and `web/src/palette/`: `should_open_palette_when_meta_k_or_ctrl_k_is_pressed`; `should_ignore_palette_chord_when_composition_is_active_or_another_dialog_is_open`; `should_keep_palette_chord_when_single_key_shortcuts_are_off`; `should_rank_prefix_match_before_substring_match_when_query_is_typed`; `should_offer_no_kill_command_when_palette_lists_stop_entries`; `should_show_only_one_agent_cards_when_agent_filter_is_set`.
+  - web unit (Vitest), tokens and theme: `should_meet_contrast_ratio_when_light_theme_tokens_are_measured`; `should_fail_when_a_token_has_no_value_in_one_theme`; `should_fall_back_to_dark_when_stored_theme_is_malformed`.
+  - e2e (Playwright on the built binary, simulate mode), `web/e2e/palette.spec.ts` and `web/e2e/theme.spec.ts`: `should_open_stop_dialog_with_scope_when_chosen_from_palette` (no request leaves the page before the dialog's own confirmation); `should_set_repo_filter_in_url_when_repo_is_chosen`; `should_return_focus_when_palette_closes_with_escape`; `should_render_agent_supplied_names_as_text_when_palette_lists_them`; `should_restore_theme_choice_when_page_reloads`; `should_report_no_serious_or_critical_violation_and_no_csp_violation_when_light_theme_is_scanned`.
+  - check: `tasks/v1-plan/todo.md` lists the split and the owner's approval before the first code commit.
+- **Acceptance:**
+  - The split and the owner's approval are recorded before any code.
+  - The chord opens the palette on `/inbox`, `/board` and `/guardrails`. Escape closes it and focus returns. It does nothing during composition or inside another dialog, and it works with single-key shortcuts switched off.
+  - Choosing a repo sets the URL filter, and a reload keeps it. Choosing an agent shows only that agent's cards, combined with the repo and harness filters.
+  - Choosing a stop entry opens the stop dialog with that scope and sends no request. The fleet scope still needs a reason and a confirming click.
+  - Every text token meets the 4.5 ratio on its background in both themes, every token has a value in both, and each status still shows glyph and name.
+  - The theme choice survives a reload, the default is dark, and a malformed stored value gives dark.
+  - The axe scans report no serious or critical violation in either theme, no content-security-policy violation is reported, and `web/package.json` and the lockfile are unchanged.
+  - The tests are in `docs/acceptance.md` (M3 exit criterion 3) and `make ci` passes.
+- **Verify:** from the repository root: `make web-test`, `make lint`, `make typecheck`, `make e2e`, then `make ci`.
+- **Covers:** RB-188; deferred from V1 to this epic: RB-003, RB-022, RB-023, RB-024, RB-025
+- **Resolves:** none
+- **Decisions:** D-04 — the command palette and the light theme were moved out of V1 into this epic; V1 ships the dark theme and a hint on the shortcut.
+- **Size:** L for each card of the split (at most 400 lines of production code, D-01). The epic is about 750 lines of production code in four cards, and about 1,500 lines of tests. The figures below count production code. The last card keeps this id and branch; earlier cards take the next free M3 ids in `tasks/v1-plan/todo.md` and branches named at the split.
+  - Card 1: the chord in the keyboard manager, the palette model and the matcher, Vitest tests first (about 200 lines).
+  - Card 2: the palette dialog, the three command groups, the agent filter and the help-overlay entry, e2e tests first (about 270 lines). The agent filter becomes its own card if this passes 400 lines.
+  - Card 3: the light value set, the theme control, the stored choice and the two-theme contrast test (about 200 lines).
+  - Card 4: the two-theme axe and content-security-policy runs, the checklist rows and the `docs/acceptance.md` rows (mostly tests and Markdown).
+- **New dependencies:** none
+
+### M3-13 · Add the global installer scope
+
+- **Goal:** `signalbox init-claude --global` can print, write and remove Signalbox's hooks in the user-level Claude Code settings file under the same safety rules as the repo scope, so one install covers every registered repo and does nothing in repositories Signalbox does not know.
+- **Risk:** high — data loss: edits the user-level Claude Code settings file. That file also holds the person's permission rules, other hooks, environment and credential helpers, and a hook written there runs on every tool call in every project (finding V1-07). Write `tasks/M3-13/spec.md` first, with its own recovery plan. It works under `tasks/init-claude/spec.md` and amends it. If the decision of ADR-0023 changes, a new record supersedes it. A person confirms the recovery plan before any write code, and the owner approves the spec and the split (plan section 7; M3 has no gate task). The standing approval in plan section 1 cannot stand in for that confirmation and does not cover running the installer against a real home directory.
+- **Depends on:** M2-58, M2-68
+- **Unblocks:** none
+- **Parallel:** M3-01, M3-09. M3-14 also adds to the `internal/cli` command table, so agree the order. Single-writer files: the `internal/cli` command table, `docs/acceptance.md`. `AGENTS.md` lists the installer's data-loss paths; updating it needs an explicit request from the owner and is not part of this epic.
+- **Scope:**
+  - Epic, spec card first: `tasks/M3-13/spec.md` with scope, acceptance criteria, verification steps and a data-loss section of its own. It names the resolved file, who is affected (every Claude Code session of that user, at once, because Claude Code reloads settings files when they change, finding V1-07), how a bad write is detected (`doctor`; a settings file that fails validation stops applying its hooks and permission rules), and the restore commands from the backup. A person confirms the plan in their own words, recorded with the date in `tasks/v1-plan/todo.md`.
+  - Print-only first: `init-claude --global` prints the resolved target, the configuration it would merge and a summary of the change, and writes nothing. The target follows the resolution rule of `tasks/init-claude/spec.md`: `settings.json` in the directory `CLAUDE_CONFIG_DIR` names, else `~/.claude/settings.json`. `--repo` stays the default when no scope flag is given, and both flags together are refused. Replace M2-55's test `should_exit_1_with_message_when_global_flag_is_given` in the same card and name both tests in the task notes.
+  - Write and uninstall: `--global --write` and `--global --uninstall` run the code of M2-56 on the other target, with no second implementation: a structural merge that keeps unknown keys and other tools' hooks, a timestamped backup beside the file, a temporary file, sync and rename with the mode kept, refusal on a parse error, a symlink or a read-only file, and no change and no new backup on a second run. There is no `.git/info/exclude` step and no repo registration at this scope. Before writing, the command says that every running session picks the change up (finding V1-07). The PreToolUse confirmation of M2-57 applies, and `--yes` skips it; the spec decides whether a global write always asks.
+  - Fail mode: `--global` accepts `--fail-mode=open` only. Closed mode at this scope is refused with a message: with `onFailure: "block"` a missing or broken binary would block every tool call in every project (finding V1-07). Lifting this needs a new decision from the owner.
+  - Unregistered repositories and double installs: in a repository Signalbox does not know, the hook prints zero bytes and exits 0 for every event, with the daemon up or down, inside the latency budget of M2-61. The spec decides whether the one hint of M2-45 still appears at this scope. `--global --write` refuses when the current repository, or a registered repo the daemon reports, already has a repo-level install, and prints the command that removes it; `--repo --write` already reports a user-level install (M2-57). For the same fail mode the installer writes byte-identical handler entries at both scopes, because Claude Code runs an identical handler once and differing ones twice (findings V1-07 and V2-25); this is unverified against a live CLI until the checklist run. A person can still add an entry by hand, so one tool call must open one escalation when both levels fire (M2-48).
+  - `doctor` and documents: `signalbox doctor` (M2-58) reports the user-level install with the same checks as the repo one, warns when both levels are installed and names the removal command, and notes when a global hook is active in an unregistered repository. `docs/operator/` and `docs/manual/claude-code-validation.md` (M2-67) get a global-scope section that a person runs with a temporary `CLAUDE_CONFIG_DIR`.
+  - Branch: `feat/init-claude-global`
+- **Out of scope:**
+  - The repo scope with its registration and `.git/info/exclude` steps (M2-55 to M2-57): unchanged, and still the default.
+  - Closed fail mode at global scope.
+  - Managed settings and any level other than the user-level file and the repo-local file.
+  - Native permission rules (D-16) and telemetry settings (M3-11): the installer writes neither.
+  - Moving an existing repo-level install to the global one automatically.
+  - Any test, agent step or CI step against this checkout or a real home directory (`AGENTS.md`; it needs an explicit request).
+- **Tests first:**
+  - integration, the installer package of M2-56, hermetic (temporary `HOME`, `CLAUDE_CONFIG_DIR` and `XDG_CONFIG_HOME`, `GIT_CONFIG_GLOBAL=/dev/null`, the guard on): `should_keep_unknown_keys_when_merging_user_level_settings`; `should_not_double_install_when_repo_level_install_exists`; `should_restore_original_bytes_when_global_uninstall_follows_install`; `should_print_configuration_and_change_no_file_when_global_is_given_without_write`; `should_resolve_target_from_claude_config_dir_when_it_is_set`; `should_refuse_and_leave_bytes_untouched_when_user_settings_do_not_parse_or_are_a_symlink_or_read_only`; `should_change_nothing_and_make_no_backup_when_global_write_runs_twice`; `should_leave_original_file_intact_when_write_stops_before_rename`; `should_refuse_closed_fail_mode_when_scope_is_global`; `should_fail_test_run_when_global_target_is_outside_temp_root`.
+  - integration, hook and endpoint: `should_print_zero_bytes_and_exit_zero_when_global_hook_runs_in_an_unregistered_repo`; `should_open_one_escalation_when_hooks_at_both_levels_fire_for_one_tool_call`.
+  - integration, `doctor`: `should_report_user_level_install_and_warn_when_both_levels_are_installed`.
+  - check (spec card): the restore steps are complete commands a person can run; the confirmation is recorded in the person's words; the spec forbids any run against a real home directory.
+- **Acceptance:**
+  - The spec, the recovery plan, the person's confirmation, the split and the owner's approval are recorded. No write or uninstall code starts before the confirmation.
+  - `--global` without `--write` prints the target and the configuration, exits 0 and changes no file.
+  - In a temporary configuration directory, `--global --write` keeps unknown keys and other hooks, makes one timestamped backup, keeps the file mode and changes nothing on a second run. `--global --uninstall` restores the original bytes.
+  - A file that does not parse, a symlink and a read-only file are each refused with a message and exit code 1, bytes untouched. Closed mode at global scope is refused the same way.
+  - With a repo-level install present the command refuses and names the removal command; no second entry is written.
+  - In an unregistered repository the hook prints nothing and exits 0 with the daemon up and with it down. Two installs that fire for one tool call open one escalation.
+  - `doctor` reports the user-level install and warns about a double install.
+  - Data loss and recovery: the backup beside the file is the recovery. A test restores it by the documented steps and compares bytes, and the guard proves no test wrote outside its temporary root.
+  - The tests are in `docs/acceptance.md` (M3 exit criterion 3) and `make ci` passes.
+- **Verify:** from the repository root: `make test-unit`, `make test-integration`, then `make ci`. The global-scope section of `docs/manual/claude-code-validation.md` is run by a person with a temporary `CLAUDE_CONFIG_DIR`; no agent starts the `claude` CLI.
+- **Covers:** RA-048; deferred from V1 to this epic: RA-179
+- **Resolves:** V1-07 — the `--global` half: the user-level target, its own recovery plan, the no-op in unregistered repositories and the refusal of closed mode at that scope. The installer contract, the repo scope and `doctor` are M2-40 and M2-55 to M2-58.
+- **Decisions:** D-16 — the installer prints by default and writes only with `--write`; `--global` was deferred to this epic; no native permission rules are written; no agent or CI step starts the `claude` CLI.
+- **Size:** L for each card of the split (at most 400 lines of production code, D-01). The epic is about 700 lines of production code in five cards, and about 1,400 lines of tests. The figures below count production code. The spec card comes first and holds no code. The last card keeps this id and branch; earlier cards take the next free M3 ids in `tasks/v1-plan/todo.md` and branches named at the split.
+  - Card 1 (docs): the spec with its recovery plan, the amendment to `tasks/init-claude/spec.md`, a new record that supersedes ADR-0023 if its decision changes, and the recorded confirmation.
+  - Card 2: `--global` print-only with target resolution and the double-install report (about 180 lines).
+  - Card 3: `--global --write` and `--global --uninstall` on the M2-56 code path, the confirmation, the closed-mode refusal and the hermetic tests (about 270 lines). Uninstall becomes its own card if this passes 400 lines.
+  - Card 4: the no-op in unregistered repositories, the both-levels test and the `doctor` checks (about 210 lines).
+  - Card 5: the operator page, the validation checklist section and the `docs/acceptance.md` rows (Markdown only).
+- **New dependencies:** none
+
+### M3-14 · Add a launcher with process-signal and webhook drivers
+
+- **Goal:** The daemon can start an agent command itself, keep it queued while a hold applies and stop, continue or end exactly the process group it started, and a runner that registers a loopback callback receives signed control commands, so pause, resume and kill are enforced for work that has no hook.
+- **Risk:** high — starts and signals processes and calls external URLs. In the repository's terms: permissions (the daemon runs programs and sends signals with the user's rights), a public interface (a launch request, a registration route, two enforcement modes, a command), secrets handling (per-runner signing secrets) and an outbound request path. Write `tasks/M3-14/spec.md` first. It amends `tasks/control-plane/spec.md`, the subprocess rules of `tasks/collectors/spec.md`, and `tasks/security-baseline/spec.md`. If the decision of ADR-0024 or ADR-0014 changes, a new record supersedes it. The owner approves the spec and the split before code (plan section 7; M3 has no gate task; whether the standing approval reaches M3 is answered at gate M2-68).
+- **Depends on:** M2-17, M2-68
+- **Unblocks:** none
+- **Parallel:** M3-01, M3-09. M3-13 also adds to the `internal/cli` command table, so agree the order. Single-writer files: the `internal/cli` command table, `internal/api/routes.go`, `internal/domain` with golden fixtures and `web/src/types/api.ts`, `internal/ingest` public methods, `docs/acceptance.md`; the migration number only if the spec stores registrations in a new table.
+- **Scope:**
+  - Epic, spec card first: `tasks/M3-14/spec.md` with a threat section. Plan section 5 says the daemon never runs a program on behalf of an agent. This epic changes that rule, so the spec rewrites it in words the owner approves. It fixes who may ask for a launch (default: only the `cli` principal on the local socket, never an ingest principal, a hook or a browser session), what is launched (an argument array from the operator, no shell), where (only a worktree the daemon enumerated for a registered repo), the child's environment and output handling, what happens to children when the daemon stops, and the parent model. This card makes the daemon the parent; finding V4-15 also names a wrapper, `signalbox run -- <cmd>`, that is the parent of its own child. The spec records the choice and what each means for an agent that needs a terminal.
+  - Launch and queue (`internal/launcher`, working name): a `signalbox run` command (working name) sends the launch request to a route served on the local socket only, as M2-45 does for hooks, and prints the task id. The daemon creates the card with stage `queued` and starts the work only when no task, repo or fleet hold covers it. A held task reads "held", without "(advisory)", because the daemon itself withholds the start. Releasing the hold starts it. Stages move through the lifecycle reducer (M1-12), and the exit status gives done or failed. Default: the argument array lives in memory and is stored only redacted, so a queued launch does not survive a daemon restart; it becomes `canceled` with that reason and the operator runs it again. Nothing is launched in simulate mode.
+  - Process ownership, `internal/proc`: a supervised start beside `Run`, with an absolute program path, an argument array, a new process group, null stdin and capped output. The daemon keeps the handle from the start in an in-memory registry keyed by task. No route, flag, file or table accepts or returns a process id or a group id. A signal goes only through the handle of a group this daemon process started, and a target of 1 or less is refused before any call (finding V1-12: PIDs are reused, and 0 and -1 mean a whole group or every process). Only `internal/proc` imports `os/exec`; the source scan of M1-14 stays.
+  - `process_signal` driver, `internal/drivers`: pause sends SIGSTOP to the group, resume SIGCONT and kill SIGTERM (spec line 359). D-12 makes Kill a lock-out for hook sessions; for a launched task Kill ends the process group, the capability label says so, and the spec records this as an extension of D-12 for the owner. The spec also fixes the grace period and the follow-up for a child that ignores SIGTERM. A command is reported enforced only after the call succeeds, and the acknowledgement sets the card's observed state with its own channel, as M2-16 defines. When the child exits, the handle is dropped. After a daemon restart the handle is gone: the task becomes `advisory_only` with a reason, and no signal is sent from any stored value. Add the capability matrix rows of ADR-0024. Unverified: process-handle behaviour outside Linux. Finding V1-12 quotes the Go release note for Linux with pidfd support only, so the spec names the platforms the driver is offered on, and the scheduled macOS job of M2-65 runs these tests first; a workflow edit for that needs an explicit request from the owner.
+  - `webhook` driver: a registration route (ingest class, per task) takes a callback URL and returns a secret once, made with `crypto/rand`. The daemon must keep the secret readable to sign with it, so the spec says where it is stored; it appears in no log line, audit row, stream event or read model. The URL must be `http` with a literal loopback address, checked again on the connected address at dial time. Redirects are not followed, the timeout is short and no proxy setting is honoured. Each control command of M2-16 is sent as a POST with a timestamp and an HMAC-SHA256 signature over timestamp and body. A 2xx answer is the acknowledgement. Anything else is retried with back-off until the command expires, and the command is never reported enforced without a 2xx. A reference verifier with test vectors ships for runner authors; "Reject unsigned callback" in the test name below means that this verifier refuses a missing, wrong or stale signature.
+  - Upsert, UI and documents: `POST /api/v1/tasks/upsert` (M2-06) still rejects `process_signal` from every runner, since only the daemon sets it for a task it launched, and accepts `webhook` only with a valid registration. Replace the reject tests of M2-06 and M2-17 in the same cards and name the old and the new tests in the task notes. Badges and the stop dialog's coverage line come from server-computed capabilities, so the UI adds labels for the two modes in `web/src/ui/status.ts` and nothing else. Add an entry to `tasks/wire-contract-v1/CHANGELOG.md`, a page to `docs/operator/`, and what a signal stop does not guarantee to `docs/never-claim.md`.
+  - Branch: `feat/launcher-drivers`
+- **Out of scope:**
+  - Signalling a process the daemon did not start: no adoption of a running process and no PID field anywhere (spec line 359).
+  - Scheduling beyond "start when no hold applies": priorities, retries, timed starts, resource limits and sandboxing the child.
+  - Holding a new Claude Code session at its start: SessionStart cannot block (finding V4-15). Hook sessions stay on `enforced_hook` (M2-49).
+  - A reply command over any driver (M2-16 has none), and callbacks to a non-loopback host.
+  - Launch requests from the browser UI or from a LAN session (M3-05).
+- **Tests first:**
+  - integration, `internal/proc` and `internal/drivers`, with a helper test binary that reports its state over a pipe (tests wait on the pipe and the injected clock, never on a sleep): `should_signal_only_process_groups_the_daemon_started` (a bystander process keeps running through pause and kill); `should_stop_continue_and_end_every_process_of_the_group_when_pause_resume_and_kill_are_applied`; `should_mark_task_advisory_and_send_no_signal_when_daemon_restarts`; `should_refuse_signal_when_child_has_exited`.
+  - contract, `internal/domain` and the route table: `should_fail_when_any_request_field_route_or_table_accepts_a_process_id`.
+  - integration, `internal/api` with `internal/holds`: `should_hold_queued_task_when_fleet_is_frozen`; `should_start_queued_task_when_hold_is_released`; `should_refuse_launch_when_caller_is_not_the_local_cli_or_worktree_is_not_enumerated`; `should_reject_upsert_when_a_runner_claims_process_signal`; `should_write_audit_row_when_a_process_is_launched_or_signalled`.
+  - integration, `internal/drivers` against a loopback test server: `should_sign_webhook_request_and_reject_unsigned_callback`; `should_refuse_callback_when_host_is_not_a_loopback_literal_or_the_answer_redirects`; `should_retry_until_expiry_and_never_report_enforced_when_callback_does_not_answer_2xx`; `should_reject_request_when_timestamp_is_outside_the_replay_window`; `should_keep_signing_secret_out_of_logs_audit_rows_and_read_model_when_webhook_is_registered`.
+  - check (spec card): the rewritten subprocess rule, the launch principal and the parent model each have the owner's recorded answer.
+- **Acceptance:**
+  - The spec with the rewritten subprocess rule, the split and the owner's approval are recorded before any code.
+  - A launched command runs in its own process group in an enumerated worktree. Pause stops every process of the group, resume continues it and kill ends it. The card's observed state changes only after the daemon has seen the effect.
+  - A process the daemon did not start is never signalled, and no request field, flag, file or table carries a process id.
+  - With the fleet frozen a launched task stays `queued` and reads "held". It starts when the hold is released. Simulate mode starts nothing.
+  - After a daemon restart a launched task is `advisory_only` with the reason and receives no signal.
+  - Every webhook request carries a timestamp and a signature the reference verifier accepts, and the verifier refuses a missing, wrong or stale one. A named or non-loopback host is refused at registration and at dial time, and a redirect is not followed. Without a 2xx the command stays unacknowledged until it expires, and the card never reads enforced.
+  - The signing secret is returned once and appears nowhere else. Every launch, signal and delivery has an audit row with the server-derived actor.
+  - The `os/exec` scan passes, `make gen-check` is clean, the never-claim check passes, the tests are in `docs/acceptance.md` (M3 exit criterion 3) and `make ci` passes.
+- **Verify:** from the repository root: `go test -race ./internal/proc/... ./internal/drivers/...`, `make test-integration`, `make gen-check`, `make release-check`, then `make ci`.
+- **Covers:** RA-078, RA-235, RB-197; deferred from V1 to this epic: RA-227, RA-232, RA-233, RA-234, RB-211
+- **Resolves:** V1-12 — parts 2 and 3: webhook registration, signing, the loopback rule, retry and replay window, and a launcher so that `process_signal` only signals children the daemon started. The poll and acknowledgement contract is M2-16. V4-15 — the launcher: queued work the daemon starts and can therefore hold, with no API that accepts a PID. The V1 wording "held (advisory)" is M2-17.
+- **Decisions:** D-04 — the `webhook` driver, the `process_signal` driver and holding queued work were moved out of V1 into this epic; in V1 both names are reserved and rejected and `queued` is runner-reported. D-12 — Kill is a lock-out for a hook session; ending a process is allowed only for a group the daemon started, an extension that the spec puts to the owner.
+- **Size:** L for each card of the split (at most 400 lines of production code, D-01). The epic is about 1,450 lines of production code in seven cards, and about 2,900 lines of tests. The figures below count production code. The spec card comes first and holds no code. The last card keeps this id and branch; earlier cards take the next free M3 ids in `tasks/v1-plan/todo.md` and branches named at the split.
+  - Card 1 (docs): the spec with its threat section, the amendments to the three area specs, a new record for ADR-0014 or ADR-0024 if its decision changes, and the owner's answers.
+  - Card 2: the supervised start in `internal/proc` with its own process group and the in-memory handle registry (about 250 lines).
+  - Card 3: the launch request, the `signalbox run` command and the queue with hold-aware start (about 280 lines; the command becomes its own card if this passes 400).
+  - Card 4: the `process_signal` driver with acknowledgement, the restart downgrade and the capability rows (about 250 lines).
+  - Card 5: webhook registration with the callback URL rule and the secret (about 210 lines).
+  - Card 6: signed dispatch with retry until expiry, the loopback-only client and the reference verifier (about 270 lines).
+  - Card 7: the upsert rule changes, the UI labels, the operator page, the never-claim rows and the `docs/acceptance.md` rows (about 180 lines).
+- **New dependencies:** none

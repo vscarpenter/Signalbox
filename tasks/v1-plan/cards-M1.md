@@ -1,0 +1,2389 @@
+# Task cards: M1
+
+Part of the plan in `tasks/v1-plan/`. Read `todo.md` first, then `plan.md` for decisions and conventions.
+One card per task, in execution order. Depends on, Unblocks and Covers were generated when the plan was assembled; from now on they are edited by hand with the checklist (`plan.md` section 1).
+
+### M1-01 · Complete the read-model wire types and fixtures
+
+- **Goal:** Every type the UI reads exists in `internal/domain` with a golden fixture, so M1-05 can freeze contract v1 and the store, API and web lanes build against one shape.
+- **Risk:** high — public interface: these types become the frozen v1 wire contract and the generated `web/src/types/api.ts`. Before code, write `tasks/M1-01/spec.md`: it links `tasks/wire-contract-v1/spec.md` and repeats this card's scope, acceptance and verification. The area spec is approved at gate M0-18. The task spec and an independent review (`/qcheck` or the `code-reviewer` subagent) are still required under the standing approval.
+- **Depends on:** M0-21, M0-38
+- **Unblocks:** M1-02, M1-06, M1-12
+- **Parallel:** M1-11, M1-13, M1-14, M1-33; none of them touches the contract.
+  - Single-writer files: `internal/domain`, `internal/domain/testdata/golden/` and `web/src/types/api.ts`. M1-02 starts only after this branch is merged.
+- **Scope:**
+  - `internal/domain`, repo types: repo configuration (opaque repo id, display name, budgets in micro-USD, each policy value with its source, the repo's own required-check list), audit values as `{value, source, checkedAt, reason}` where `value` is true, false or null, and repo health with a reason.
+  - `internal/domain`, agent and proof types: agent identity with nullable fields, session, diff statistics with a basis label and a `truncated` flag, blast radius (`riskLevel` and `summary` are nullable, with a reason), check proof with `source` and the added `unknown` status.
+  - `internal/domain`, escalation: reason enum, urgency, request (tool name, cwd, and the redacted input with `inputTruncated`, true when it was cut at 65536 bytes), server-computed gate (eligible flag, blockers), deadline, expiry outcome (with `answered_in_terminal`), `resolvable`, resolution with its channel, the permission mode at that moment (nullable; M2-48 fills it, so that the UI can say "Claude Code may still ask"; the contract draft has this member on a session only, so this task adds it to the escalation table of the spec if the approved text lacks it), nullable task id; statuses open, resolved and expired only.
+  - `internal/domain`, task card read model: nullable agent, branch and heartbeat; the turn state beside the stage; the `control` object (desired and observed state); the list of open escalation ids; card source; cost provenance; capabilities with a reason per unavailable action; enforcement evidence and the badge value that the daemon derives from it.
+  - `internal/domain`, fleet types: timeline event with scope and nullable task id, freeze state, hold, fleet metrics and repo-day metrics, each figure nullable with a reason.
+  - No untyped member. In the contract draft the tool input is JSON text in a string, and a timeline event names its escalation by id instead of carrying `metadata`, so the generator of M0-22 is not changed. If the approved spec has a raw JSON member after all, this task teaches `internal/tools/gents` one named raw JSON type that maps to `unknown`; every other map and interface value stays unsupported.
+  - Registry entries and golden fixtures in `internal/domain/testdata/golden/` for every type above, written by the Go test with `-update`. Then run `make gen` and commit the regenerated `web/src/types/api.ts`.
+  - Branch: `feat/wire-read-model`
+- **Out of scope:**
+  - Request and response types and their validation (M1-02). Route table and error catalogue (M1-03). Decoders (M1-04). Label maps and the freeze (M1-05).
+  - Tables and queries for these types (M1-06 to M1-08). Composing the card and computing health, conflicts and the effective cap (M1-08).
+  - Filling the fields: sessions and escalations (M1-09), enforcement evidence and cost (M2), `claimedPaths` (M3-02; an empty array in V1). A risk level for a task's changes: V1 rates risk per tool call only (M2-47).
+- **Tests first:**
+  - contract, `internal/domain/golden_test.go`: `should_match_golden_file_when_each_read_model_type_is_marshalled`
+  - unit, `internal/domain`: `should_emit_null_not_omit_when_agent_branch_or_heartbeat_is_absent`
+  - unit: `should_list_open_escalation_ids_as_empty_array_when_task_has_none`
+  - unit: `should_reject_escalation_status_overridden_when_decoding`
+  - unit: `should_carry_source_and_checked_time_when_audit_value_is_null`
+  - contract, `internal/domain/spec_fields_test.go`: `should_fail_when_a_spec_section_3_field_is_neither_present_nor_listed_as_dropped`. The test holds a table of every field of the ten section 3 types. Each row names a Go field, a dropped entry with its reason, or "request type, M1-02" for `SwarmControlAction`.
+  - contract (added): `should_fail_when_a_read_model_field_can_be_omitted`. Reflection over the registered read-model types: absent values are null, never missing.
+  - unit (added): `should_accept_check_status_unknown_and_reject_an_unlisted_status_when_decoding`
+  - unit (added): `should_keep_task_id_null_when_timeline_event_scope_is_fleet`. A fleet freeze needs an event with no task.
+  - contract (added): `should_fail_when_an_enum_value_appears_in_no_golden_file`
+  - unit (added): `should_emit_null_risk_level_with_a_reason_when_risk_was_not_assessed`
+  - unit (added): `should_carry_tool_input_as_json_text_when_escalation_request_is_marshalled`
+  - contract, `internal/tools/gents`, only if the approved spec has a raw JSON member: `should_emit_unknown_when_field_is_the_raw_json_type`; `should_still_fail_when_a_wire_type_uses_a_plain_map`
+- **Acceptance:**
+  - Each type in Scope is in the registry and has one golden file. Running the golden test with `-update` on a clean tree changes no file.
+  - Field names and enum values equal the tables in `tasks/wire-contract-v1/spec.md`; this card does not restate them. A difference found while coding is fixed in the area spec first. One is known: the contract draft never has a null risk level, and this card needs one.
+  - The section 3 table has no unmapped field. Its dropped entries include `activeEscalationId`, replaced by the id list.
+  - The `overridden` status is gone from the enum, and decoding an escalation that carries it returns an error. A null audit value still carries `source` and `checkedAt`.
+  - A task card whose risk nobody assessed carries a null risk level and the reason, never `low`. The risk level of an escalation is always set by the server.
+  - `make gen-check` exits 0, and the fixture test of M0-38 accepts every new golden file.
+  - The diff adds no request type, route, handler or migration. Red and green runs are in `tasks/M1-01/todo.md`.
+- **Verify:**
+  - from the repository root: `go test -race ./internal/domain/...`
+  - `make gen`, then `make gen-check`
+  - `make web-test`
+  - `make ci`
+- **Covers:** RA-056, RA-079, RA-080, RA-083, RA-084, RA-086, RA-091, RA-095, RA-097, RA-098, RA-099, RA-100, RA-101, RA-102, RA-104, RA-105, RA-106, RA-108, RA-109, RA-110, RA-111, RA-112, RA-113, RA-114, RA-115, RA-116, RA-119, RA-120, RA-121, RA-122, RA-130, RA-131
+- **Resolves:** V2-01 (the read-side types; routes are M1-03 and M1-27), V2-11 (the read-model layer; request types are M1-02), V2-20 (reason, request and gate on the escalation), V3-02 (reason apart from kind, several open escalations per task, repo-scoped escalations), V3-09 (audit values with source, time and reason), V4-07 (session, enforcement evidence, cost provenance and expiry outcome are in the first contract, empty until M2)
+- **Decisions:** D-06 (one card per registered repo, worktree and branch; sessions attach; opaque repo id), D-07 (`needs_you` means an open escalation, so the card lists open ids), D-13 (the client holds the reviewed SHA, so the read model shows the pin: the head SHA, or the tool call for a tool-call approval), D-14 (absence is `missing`, never `pass`; audit values carry a source), D-15 (cost is a labelled estimate with its provenance; a null cap never triggers). D-13 to D-15 are answered at gate M2-02, after the freeze: this card relies on their recommended defaults, and a different answer later is a contract change with a changelog entry.
+- **Size:** L (estimate: production code about 310 lines, tests about 500 lines; golden files and `api.ts` are generated and not counted). Split point: the repo, agent, proof and task card types first; the escalation, hold, freeze, timeline and metrics types with their fixtures second, merged before M1-02 starts.
+- **New dependencies:** none
+
+### M1-02 · Complete the request wire types and fixtures
+
+- **Goal:** Every body that a runner, the hook, the CLI or the UI sends has a Go type, a validation function and golden fixtures, so the route table (M1-03) and the decoders (M1-04) can name them.
+- **Risk:** high — public interface: these request and response shapes freeze in M1-05, and a shape that lets a sender set a server-owned field is a permissions defect. Before code, write `tasks/M1-02/spec.md`: it links `tasks/wire-contract-v1/spec.md` (the type tables and the field-ownership table) and repeats this card's scope, acceptance and verification. The area spec is approved at gate M0-18. The task spec and an independent review are still required under the standing approval.
+- **Depends on:** M1-01
+- **Unblocks:** M1-03, M1-04
+- **Parallel:** M1-11, M1-13, M1-14, M1-33; none of them touches the contract.
+  - Single-writer files: `internal/domain`, `internal/domain/testdata/golden/` and `web/src/types/api.ts`. No other contract task runs beside this one.
+- **Scope:**
+  - `internal/domain`, runner requests and responses: task upsert, heartbeat with cumulative counters and no head SHA, check push and escalation open. They hold only runner-writable fields plus a client key: no `actor`, no `timestamp`, no control, health or conflict field.
+  - `internal/domain`, operator requests: resolve an escalation (option id or action, note, reviewed head SHA, idempotency key); apply or release a hold with scope `task`, `repo` or `fleet`; repo registration; repo policy change, which carries the complete set of values; marking a task done; raise budget.
+  - `internal/domain`, delivery and hook types: the control poll response, the command acknowledgement, the Claude hook exchange (the payload kept verbatim as text plus the hook version and the fail mode in; the hook output plus a `pending` marker out). The hook repeats the same exchange while it gets `pending`, so no member tells it to wait on an id. The simulate-only controls: advance the clock, reset, trigger one event.
+  - Validation: one function per request type that returns every invalid field. Hard caps reject and never truncate. The one named exception is the tool input of a Claude Code payload: the contract cuts it at 65536 bytes and sets `inputTruncated`, because the hook must get its answer (M2-48). An escalation has at most five options. A counter comparison accepts equal values and rejects lower ones.
+  - Golden fixtures with one valid and one invalid example per request type, the registry entries, and the regenerated `web/src/types/api.ts`.
+  - Branch: `feat/wire-requests`
+- **Out of scope:**
+  - Route rows (M1-03) and decoders (M1-04). Handlers: M1-17, M1-31, M2-06, M2-07, M2-11, M2-15, M2-16, M2-21, M2-45 and M2-71.
+  - Rules that need stored state or policy: field ownership and counters checked against stored values (M2-06); control characters, links and idempotent opening (M2-07); a pinned kind without a SHA (M2-11); a blank reason on a repo or fleet pause (M2-15).
+  - Typed views of Claude Code payloads (M2-43). This task types no Claude Code field.
+  - A member for the CLI version. Spike S1 records whether a hook process has `AI_AGENT`. If gate M0-42 confirms it before the freeze, the hook exchange gets a nullable CLI version here; if later, M2-45 adds it with a changelog entry.
+- **Tests first:**
+  - unit, `internal/domain/validate_test.go`: `should_reject_escalation_when_it_has_more_than_five_options`
+  - unit: `should_reject_text_field_when_over_its_cap_instead_of_truncating`
+  - unit: `should_reject_action_when_scope_is_agent`
+  - unit: `should_accept_heartbeat_when_counters_equal_previous_values`
+  - unit: `should_list_every_invalid_field_when_validation_fails`
+  - contract, `internal/domain/golden_test.go`: `should_match_golden_file_when_each_request_type_is_marshalled`
+  - unit (added): `should_reject_heartbeat_when_a_counter_is_lower_than_the_previous_value`
+  - unit (added): `should_accept_text_field_when_its_length_equals_the_cap`
+  - contract (added): `should_fail_validation_when_each_invalid_golden_example_is_decoded`
+  - contract (added): `should_fail_when_a_request_type_has_an_actor_or_timestamp_field`
+  - contract (added): `should_fail_when_the_heartbeat_type_has_a_head_sha_field`
+  - unit (added): `should_reject_runner_escalation_when_its_input_is_over_the_cap`. Only the hook path cuts.
+- **Acceptance:**
+  - Every request and response in Scope is in the registry with a valid and an invalid golden file. Each invalid file fails validation with the field list recorded beside it.
+  - Text over a cap is rejected whole. No validation function shortens, strips or defaults a value. Cap values are those of section 3.9 of `tasks/wire-contract-v1/spec.md`, as `tasks/security-baseline/spec.md` confirms or changes them; none is invented here.
+  - Scope `agent` is rejected; `task`, `repo` and `fleet` are accepted. Six options are rejected; five are accepted.
+  - No request type has an `actor` or `timestamp` field, and none embeds the task card read model.
+  - The shapes can carry what later handlers need: the upsert response returns the task id and its ingest credential (M2-06); the hold request states an intent (pause, resume or kill) and the control sequence the operator saw (M2-15); the poll response lists holds, the freeze state and commands with sequence and expiry (M2-16). If a table in the area spec lacks one, fix the table before the freeze.
+  - The hook exchange types hold the payload as text and name no Claude Code payload field. The hook spec (M2-39) and the recordings of M2-42 settle those fields.
+  - No fixture holds a token-shaped value: the ingest credential in the upsert response fixture is a plain placeholder.
+  - `make gen-check` exits 0. Red and green runs are in `tasks/M1-02/todo.md`.
+- **Verify:**
+  - from the repository root: `go test -race ./internal/domain/...`
+  - `make gen`, then `make gen-check`
+  - `make web-test`
+  - `make ci`
+- **Covers:** RA-056, RA-079, RA-080, RA-114, RA-117, RA-125, RA-126, RA-127, RB-160
+- **Resolves:** V2-04 (two action shapes, scope `task` instead of `agent`, no client actor or time, cumulative counters; idempotent execution is M2-10), V2-11 (request types hold only runner-writable fields plus a client key), V3-22 (the five-option limit and hard caps that reject; character and link rules are M2-07)
+- **Decisions:** D-09 (cooperative-agent model: the server sets the actor and the time, so no request type has them), D-13 (the resolve request carries the head SHA the operator reviewed; the default is relied on before its gate M2-02)
+- **Size:** M (estimate: production code about 220 lines, tests about 430 lines; golden files and `api.ts` are generated and not counted). Split point: the runner requests with their validation first; the operator, delivery, hook and simulate-only types second.
+- **New dependencies:** none
+
+### M1-03 · Register the full v1 route table with the error catalogue
+
+- **Goal:** One table lists every v1 route and one catalogue lists every error code, so handlers, middleware, the route document and the UI read the same HTTP contract.
+- **Risk:** high — public interface: paths, access classes, error codes and statuses are what the UI, the CLI, the hook and runners are written against. Before code, write `tasks/M1-03/spec.md`: it links `tasks/wire-contract-v1/spec.md` and `tasks/wire-contract-v1/routes.md` and repeats this card's scope, acceptance and verification. The area spec is approved at gate M0-18. The task spec and an independent review are still required under the standing approval.
+- **Depends on:** M1-02, M0-33
+- **Unblocks:** M1-04, M1-05, M1-27, M1-31
+- **Parallel:** M1-13, M1-14.
+  - Single-writer file: `internal/api/routes.go`. M1-04 adds the decoder column to the same table, so it starts after this branch is merged.
+- **Scope:**
+  - `internal/api/routes.go`: one row per route in `tasks/wire-contract-v1/routes.md`, with method, pattern (`{id}` wildcards), access class (public-meta, operator, ingest or simulate-only), milestone, request type, response type, error codes and body limit.
+  - Registration: only rows that have a handler are put on the `ServeMux`. When this task runs, those are meta, snapshot and stream (M0-33). A listed row without a handler answers the JSON 404 of M0-28.
+  - Later such a route can answer 405, when a registered pattern of another method matches its path. Example: between M1-27 and M2-06, `POST /api/v1/tasks/upsert` stands beside `GET /api/v1/tasks/{id}`. So the 404 test below uses a path that no registered pattern matches.
+  - `internal/api` error catalogue: the one HTTP status and the envelope shape for each code constant of M0-21 and for the codes `routes.md` added since, and one writer per shape, so no handler builds an error body by hand. The wire values stay the code constants of M0-21 in `internal/domain`. If `routes.md` lists a code with no constant, add it there in this branch and regenerate; no other contract task is open at this point.
+  - Route document: a renderer beside the table writes `docs/api/routes.md`. The program that `make gen` runs calls it, and `make gen-check` fails on drift. The document does not say which rows are registered, so handler tasks do not change it.
+  - Branch: `feat/route-table-v1`
+- **Out of scope:**
+  - Handlers: repo registration (M1-17), read endpoints (M1-27), diff (M1-28), metrics (M1-29), simulate-only routes (M1-31), ingest and control (M2-06 to M2-16, M2-21) and the hook endpoint (M2-45).
+  - The decoder named by each row, and decoding itself (M1-04). The refusal of ingest routes and repo registration in simulate mode (M1-31). Enforcing the access class (M2-05); the request floor of M0-29 is unchanged.
+  - The contract version, the changelog and the freeze (M1-05).
+- **Tests first:**
+  - contract, `internal/api/routes_test.go`: `should_fail_when_a_registered_pattern_has_no_table_row`. The catch-alls (`/api/` and `/`) and the UI patterns are exempt by name.
+  - contract: `should_fail_when_a_table_row_lacks_access_class_or_milestone`
+  - contract, `internal/api/errors_test.go`: `should_return_documented_status_and_envelope_when_each_error_code_is_written`. Table-driven, one case per code. The head-SHA case is checked for both failed comparisons.
+  - contract: `should_panic_at_start_when_two_patterns_conflict`. Finding V2-03 records that the standard mux panics at start on conflicting patterns; the test builds the mux from a table with a planted conflict.
+  - contract: `should_match_generated_routes_document_when_table_is_rendered`
+  - contract (added): `should_return_json_404_when_a_listed_route_has_no_handler_yet`
+  - contract (added): `should_fail_when_a_row_names_a_type_missing_from_the_registry`
+  - contract (added): `should_fail_when_a_row_lists_an_error_code_missing_from_the_catalogue`
+  - contract (added): `should_fail_when_a_mutating_row_has_no_body_limit`
+- **Acceptance:**
+  - The table and `tasks/wire-contract-v1/routes.md` list the same routes. A difference is fixed in the area spec first.
+  - A listed route without a handler answers 404 with the JSON envelope, never plain text. Meta, snapshot and stream behave as before: the tests of M0-33 pass unchanged.
+  - Each code has one constant, one status and one passing envelope case. `HEAD_SHA_MISMATCH` is 409 with `expected`, `actual` and a field that says which comparison failed (the SHA sent against the pin, or the fresh HEAD against the pin); the validation code carries the field list; the gate-blocked code carries the blockers.
+  - Code strings and statuses are copied from `routes.md`. `routes.md` fixes one status for a failed validation (M0-11), and no string or status is invented here.
+  - `docs/api/routes.md` is generated and committed. Changing a row without running `make gen` fails `make gen-check`.
+  - The Makefile is unchanged. If `make gen` cannot call the renderer without a recipe change, stop and record a Needs decision note: the Makefile is single-writer and this task is not one of its writers.
+  - Red and green runs are in `tasks/M1-03/todo.md`.
+- **Verify:**
+  - from the repository root: `go test -race ./internal/api/...`
+  - `make gen`, then `make gen-check`
+  - `make ci`
+- **Covers:** none
+- **Resolves:** V2-01 (a listed row for every read and write the UI and the CLI need; handlers follow in later tasks), V2-06 (one envelope and one code table with a test per code), V2-03 (the standard mux with `{id}` patterns, JSON 404 and 405, and a tested conflict panic)
+- **Decisions:** none
+- **Size:** M (estimate: production code about 200 lines, tests about 400 lines; `docs/api/routes.md` is generated and not counted). Split point: the route table with its document first, the error catalogue second.
+- **New dependencies:** none
+
+### M1-04 · Add decoding helpers for operator, ingest and Claude payloads
+
+- **Goal:** Each sender class has one decoder with a stated strictness, so an operator request cannot slip past validation and a new Claude Code field cannot break a hook call.
+- **Risk:** high — public interface: input validation at the API boundary decides what an approve or a stop request means. Before code, write `tasks/M1-04/spec.md`: it links the decoding policy per sender class in `tasks/security-baseline/spec.md` and repeats this card's scope, acceptance and verification. The area spec is approved at gate M0-18. The task spec and an independent review are still required under the standing approval.
+- **Depends on:** M1-02, M1-03
+- **Unblocks:** M1-05, M1-17, M1-31, M2-05, M2-06, M2-43
+- **Parallel:** M1-13, M1-14, M1-33.
+  - Single-writer file: `internal/api/routes.go`. M1-03 writes the table first. This task adds only the decoder column, and M1-05 freezes the table after it.
+- **Scope:**
+  - `internal/api/decode`: three decoders, one per sender class. Each returns a typed error that carries an error code constant and a field list; status mapping stays in `internal/api`.
+  - Operator decoder: `encoding/json/v2` with unknown and duplicate members rejected, a JSON content-type check, a body cap through `http.MaxBytesReader` at the route's limit, then the type's validation function from M1-02.
+  - Ingest decoder: validates known fields with the same validation functions, accepts unknown members and returns their names and count to the caller.
+  - Claude decoder: tolerant. The few fields the area spec lists are typed, `tool_input` and `tool_response` stay raw JSON, and the original body is kept beside the typed view so nothing is lost.
+  - `internal/api/routes.go`: each row names its decoder, with `none` for a row that takes no body. Run `make gen` again if the route document shows the column.
+  - Branch: `feat/decode-helpers`
+- **Out of scope:**
+  - Typed per-event views of Claude Code payloads (M2-43) and the hook endpoint (M2-45). Per-event field lists are unverified until the recordings of M2-42.
+  - Field ownership and the ingest routes (M2-06, M2-07). The first handler that calls a decoder is M1-17.
+  - Access classes (M2-05) and the Host, Origin and `Sec-Fetch-Site` checks (M0-29). The JSONL inbox decoder (M3-07).
+- **Tests first:**
+  - unit, `internal/api/decode/operator_test.go`: `should_reject_operator_request_when_it_has_an_unknown_field`
+  - unit: `should_reject_operator_request_when_a_field_name_is_duplicated`. The fixture sends `reject` and then `approve` under one name.
+  - unit, `internal/api/decode/ingest_test.go`: `should_accept_ingest_request_and_count_field_when_it_is_unknown`
+  - unit, `internal/api/decode/claude_test.go`: `should_keep_tool_input_bytes_unchanged_when_claude_payload_is_decoded`
+  - unit: `should_return_field_list_when_validation_fails`
+  - unit: `should_return_invalid_json_code_when_body_is_not_json`
+  - unit (added): `should_reject_operator_request_when_a_field_name_differs_only_in_case`
+  - unit (added): `should_reject_operator_request_when_data_follows_the_json_value`
+  - unit (added): `should_return_payload_too_large_code_when_body_exceeds_the_route_limit`
+  - unit (added): `should_return_unsupported_media_type_code_when_content_type_is_not_json`
+  - contract (added): `should_decode_claude_payload_when_it_has_unknown_keys_and_lacks_optional_ones`. Hand-written fixtures; recorded ones arrive in M2-42.
+  - contract (added), `internal/api/routes_test.go`: `should_fail_when_a_mutating_route_row_names_no_decoder`
+- **Acceptance:**
+  - The six negative operator cases of finding V2-05 (unknown member, duplicate member, wrong-case member, trailing data, oversized body, wrong content type) each fail with their documented code, and none reaches a validation function.
+  - Finding V2-05 saw `encoding/json/v2`, told to reject unknown members, refuse the first four on Go 1.27.5, where the classic decoder accepted three of them. These tests prove it for the options this package sets. An import check fails if `internal/api/decode` imports the classic `encoding/json`.
+  - A validation failure lists every invalid field. No decoder truncates, repairs or defaults a value.
+  - An ingest body with an unknown member is accepted and the count is returned. A known field with a bad value still fails.
+  - The bytes of `tool_input` and `tool_response` are identical before and after decoding. A Claude payload with unknown keys and missing optional keys decodes without error.
+  - Every row in the route table names a decoder; a row that takes a body never names `none`. Red and green runs are in `tasks/M1-04/todo.md`.
+- **Verify:**
+  - from the repository root: `go test -race ./internal/api/...`
+  - `make gen`, then `make gen-check`
+  - `make ci`
+- **Covers:** RB-159, RB-160, RB-227
+- **Resolves:** V2-05 (one decoding policy per sender class in one package, with the six negative cases), V1-15 (nothing that originates in Claude Code is decoded strictly)
+- **Decisions:** D-09 (decoding rules per sender: strict for the operator, tolerant with a count for runner ingest, tolerant for Claude payloads)
+- **Size:** M (estimate: production code about 190 lines, tests about 380 lines). Split point: the operator and ingest decoders first; the Claude decoder and the decoder column second, both before M1-05.
+- **New dependencies:** none
+
+### M1-05 · Regenerate the TypeScript types and freeze contract v1
+
+- **Goal:** Contract v1 is frozen: the generated files are committed, the meta endpoint reports version 1, and a test fails on any contract change without a changelog entry, so the store, collector, simulator and web lanes can run in parallel.
+- **Risk:** high — public interface: after this merge a change to a wire type, a golden fixture or a route needs an amendment to `tasks/wire-contract-v1/spec.md` and a changelog entry. Before code, write `tasks/M1-05/spec.md`: it links that area spec and repeats this card's scope, acceptance and verification. The area spec is approved at gate M0-18. The task spec and an independent review are still required under the standing approval.
+- **Depends on:** M1-03, M1-04, M0-22
+- **Unblocks:** M1-06, M1-12, M1-49, M1-27, M1-32, M1-34, M2-01
+- **Parallel:** M1-11, M1-13, M1-14.
+  - Single-writer files: `web/src/types/api.ts`, `docs/api/routes.md`, the golden fixtures and `tasks/wire-contract-v1/CHANGELOG.md`. After the freeze one branch at a time changes them, each with its own changelog entry.
+- **Scope:**
+  - Run `make gen` and commit `web/src/types/api.ts` and `docs/api/routes.md`. If M1-01 to M1-04 regenerated as their cards say, the run changes nothing; read any difference line by line.
+  - `GET /api/v1/meta` reports contract version 1 from one constant.
+  - `tasks/wire-contract-v1/CHANGELOG.md`: the first entry records version 1, the freeze rule and a SHA-256 digest of the sorted golden fixture files plus `docs/api/routes.md`. It also says what a later branch does after it merges `develop` in: write the digest again and run `make gen-check`, because two newest entries make neither digest right.
+  - `internal/tools/repocheck`: a test recomputes the digest and compares it with the newest changelog entry. It reads no git history, so it runs the same everywhere.
+  - `web/src/types/labels.ts`: one `Record<Enum, string>` label map per generated enum, with the exhaustiveness test.
+  - Branch: `chore/contract-freeze-v1`
+- **Out of scope:**
+  - Glyphs, colour tokens and the status table (M1-32); it builds on these label maps and does not copy them.
+  - Selectors and server time in the client store (M1-34). The control-plane spec (M2-01).
+  - Any new wire type or route. A gap found here goes back to M1-01 to M1-03 as a fix before the freeze.
+- **Tests first:**
+  - contract, `internal/tools/repocheck`: `should_fail_when_golden_fixture_changes_without_a_changelog_entry`
+  - web type check, `web/src/types/`: `should_fail_to_type_check_when_an_enum_value_has_no_label`
+  - contract, `internal/api`: `should_report_contract_version_1_when_meta_is_read`
+  - check: `make gen-check` exits 0 on the merged tree.
+  - contract (added), `internal/tools/repocheck`: `should_fail_when_route_document_changes_without_a_changelog_entry`
+  - contract (added): `should_pass_when_newest_changelog_digest_matches_fixtures_and_route_document`
+  - web unit (added), `web/src/types/labels.test.ts`: `should_have_a_label_when_each_generated_enum_value_is_looked_up`
+  - check: the first changelog entry names version 1 and holds the digest.
+- **Acceptance:**
+  - `make gen` on the clean branch changes no file, and `make gen-check` exits 0.
+  - `GET /api/v1/meta` returns contract version 1.
+  - Changing one byte of a golden file or of `docs/api/routes.md` fails the `repocheck` test. Adding a changelog entry with the new digest makes it pass. The failure message prints the digest to record.
+  - Removing one label from a map fails `make typecheck`. How the negative case is written under TypeScript 7.1.2 is unverified (finding V2-09 did not test 7.x). Default: a deliberately incomplete map under an expect-error comment. This task settles the form and records it in `tasks/M1-05/todo.md`; the run-time test over the generated value arrays is the fallback.
+  - The changelog states the rule: after the freeze, a contract change needs a spec amendment, a changelog entry and regenerated files in one branch.
+  - `tasks/M1-05/todo.md` says that the contract is frozen and which lanes may start. The orchestrating session copies that to `tasks/v1-plan/todo.md`.
+- **Verify:**
+  - from the repository root: `make gen-check`
+  - `go test -race ./internal/tools/repocheck/... ./internal/api/...`
+  - `make typecheck`, then `make web-test`
+  - `make ci`
+- **Covers:** RA-003, RA-079, RA-081, RB-228
+- **Resolves:** V2-09 (generated types, a drift check and exhaustive enum maps in the UI), V4-13 (the contract freeze as a checked exit criterion; the lanes open after it)
+- **Decisions:** D-01 (gated milestones: one approved area spec covers these tasks, a contract change after the freeze is a spec amendment, and only production code counts toward the 400 lines)
+- **Size:** S (estimate: production code about 110 lines, most of them label maps, tests about 160 lines; `api.ts` and `routes.md` are generated and not counted). Split point: the digest test with the changelog first, the label maps second.
+- **New dependencies:** none
+
+### M1-06 · Add migration 0002 for sessions, checks, escalations, timeline and audit log
+
+- **Goal:** The database has tables for sessions, checks, escalations, timeline events and an audit log that is append-only by trigger, so M1-08 and M1-10 can store what collectors and the operator produce.
+- **Risk:** high — persisted schema: a migration that runs over the repos and tasks a person already has. Before code, write `tasks/M1-06/spec.md`: it links `tasks/store-schema-v1/spec.md` and repeats this card's scope, acceptance and verification. The area spec is approved at gate M0-18. A person confirms its recovery plan; until then the work continues locally and no merge into `main` is suggested. The task spec, an independent review and a recovery test on a disposable copy are still required under the standing approval.
+- **Depends on:** M0-31, M1-01, M1-05
+- **Unblocks:** M1-07, M1-10
+- **Parallel:** M1-12, M1-13, M1-14.
+  - Single-writer: migration numbers in `internal/store/migrations/`. This task owns 0002 and M1-07 owns 0003. Note the next free number in `tasks/M1-06/todo.md`; the orchestrating session copies it to `tasks/v1-plan/todo.md`.
+- **Scope:**
+  - `internal/store/migrations/0002_core.sql`, written with the file tools, not a shell heredoc. Create statements only: nothing from 0001 is altered or dropped.
+  - `sessions`: session id, task, harness, source, parent session, agent id and type, transcript path, cwd, permission mode, model, hook version, CLI version, turn state, first and last event time, end time.
+  - `checks` (foreign key to `tasks`), `escalations` (nullable task for repo-scoped asks; statuses open, resolved and expired; origin, tool call id, input hash, permission mode, nullable gate deadline and expiry outcome) and `timeline_events` (a scope column, a nullable task, and the conflict set that a `lock_conflict` event recorded, which is stored and not on the wire). Each nested value, such as escalation options, is a column, a child table or JSON as the store spec records.
+  - `changed_paths`: the path set of a task. M1-19 writes it through M1-48, and the read model of M1-08 reads it.
+  - `audit_log` with triggers that abort any update or removal of a row. Its columns follow the store spec and include escalation id, pinned SHA, check set, option id, idempotency key, result code, actor and channel.
+  - Repo scope: every table has a repo id column with a foreign key, or a comment in the SQL that says why it is global. Fleet-scope timeline and audit rows are scoped as the store spec says. Times are Unix milliseconds.
+  - Branch: `feat/migration-0002`
+- **Out of scope:**
+  - Queries on these tables (M1-08) and the audit API with redaction (M1-10).
+  - Holds, idempotency keys, commands, spend, merges, settings and repo health (M1-07).
+  - The runner, the backup and the version refusal: they exist from M0-25 and are only exercised here.
+- **Tests first:**
+  - integration, `internal/store/migration_0002_test.go` (temporary database file, never `:memory:`): `should_apply_0002_on_top_of_0001_when_database_has_rows`
+  - integration: `should_abort_when_an_audit_row_is_updated`
+  - integration: `should_abort_when_an_audit_row_is_removed`
+  - integration: `should_reject_check_when_its_task_does_not_exist`
+  - integration: `should_allow_timeline_event_when_task_id_is_null_and_scope_is_repo`
+  - integration: `should_write_backup_when_migrating_a_non_empty_database`
+  - integration (added): `should_show_the_0001_rows_when_the_pre_migration_backup_is_opened`
+  - integration (added): `should_leave_version_at_1_and_no_new_table_when_0002_fails_midway`. The test plants a table that 0002 also creates.
+  - integration (added): `should_allow_escalation_when_task_id_is_null_and_repo_is_set`
+  - integration (added): `should_fail_when_a_table_has_no_repo_column_and_is_not_listed_as_global`
+  - integration (added): `should_have_a_column_when_a_stored_contract_field_is_listed`. The list is the column list of the store spec, derived from the contract, for the entities of this migration.
+- **Acceptance:**
+  - A database at version 1 with repos and tasks ends at `user_version` 2 with the six tables. `quick_check` passes and every 0001 row is unchanged.
+  - The backup file of M0-25 exists with mode 0600 before 0002 changes anything, and opening it shows the 0001 rows.
+  - `UPDATE` and `DELETE` on `audit_log` fail with the trigger's error. The replace path is tested in M1-10: finding V2-18 saw `INSERT OR REPLACE` replace an audit row on SQLite 3.54.1 while `recursive_triggers` was off, and M0-24 turns it on for every connection.
+  - A check for a missing task is rejected by the foreign key. A timeline event with a null task and repo scope is accepted.
+  - Every stored field of the contract for a session, check, escalation or timeline event has a column, so M2-45, M2-46 and M2-48 need no migration.
+  - A failure inside 0002 leaves the version at 1 and none of the six tables.
+  - Data loss: the affected records are the `repos` and `tasks` rows. A failure shows as a rolled-back transaction, a version still at 1 or a failed `quick_check`. Recovery is the restore procedure in the store spec, run once by hand on a temporary copy and recorded in `tasks/M1-06/todo.md`. Going back to an older binary means restoring the backup and losing rows written after it.
+- **Verify:**
+  - from the repository root: `go test -race -tags=integration ./internal/store/...`
+  - `make test-integration`
+  - `make ci`
+- **Covers:** RA-014, RA-069, RA-130, RA-136, RA-137, RA-138, RA-139, RB-168
+- **Resolves:** V2-12 (the core tables with columns and a mandatory repo column), V2-10 (the `sessions` table maps each session to its card), V2-18 (the append-only mechanism: abort triggers; the replace path and the API are M1-10)
+- **Decisions:** D-06 (one card per registered repo, worktree and branch; sessions attach to it; the repo id is opaque)
+- **Size:** M (estimate: production code about 180 lines of SQL, tests about 380 lines). Split point: the SQL file with its apply tests first, the test of the contract columns second. One migration number stays one file.
+- **New dependencies:** none
+
+### M1-07 · Add migration 0003 for holds, idempotency keys, commands, spend, merges and settings
+
+- **Goal:** The database has the tables that holds, idempotent actions, runner commands, spend, merges, settings, repo health and ingest credentials need, so M1-08 and the M2 control tasks add queries without another schema change.
+- **Risk:** high — persisted schema: these tables hold emergency-stop state and the keys that stop an approval from running twice. Before code, write `tasks/M1-07/spec.md`: it links `tasks/store-schema-v1/spec.md` and repeats this card's scope, acceptance and verification. The area spec is approved at gate M0-18. A person confirms its recovery plan; until then the work continues locally and no merge into `main` is suggested. The task spec, an independent review and a recovery test on a disposable copy are still required under the standing approval.
+- **Depends on:** M1-06
+- **Unblocks:** M1-08, M2-01, M2-10
+- **Parallel:** M1-12, M1-15.
+  - Single-writer: migration numbers in `internal/store/migrations/`. This task owns 0003. Afterwards the next free number is 0004; note it in `tasks/M1-07/todo.md`, and the orchestrating session copies it to `tasks/v1-plan/todo.md`.
+- **Scope:**
+  - `internal/store/migrations/0003_control.sql`, written with the file tools. Create statements only.
+  - `holds`: scope (task, repo or fleet), target, reason, stop meaning, who, when and note, as M2-14 uses them.
+  - `idempotency_keys`: key (unique), request hash, stored response and expiry. `control_commands`: sequence number, acknowledgement and expiry, plus the task, type, payload and delivery columns the store spec lists. A command belongs to one task, also when the hold covers a repo or the fleet. The acknowledgement of a standing hold without a live command, by hold id and task, gets the place the store spec gives it.
+  - `spend_events`: task, repo, time, cumulative micro-USD, four cumulative token counts and provenance, with a guard that rejects a lower cumulative value.
+  - `merges` (pull request number, created time, merged time, merging login, nullable task: a merge of a branch without a known worktree is recorded too), `settings` (global; the SQL says why) and `repo_health` (state and reason, one row per repo and source, so a git pass cannot clear a GitHub reason).
+  - `ingest_credentials`: task, client key and the hash of the credential, unique by task and client key. The credential itself is never stored.
+  - Not created: `transcript_chunks` (M3-08) and inbox offsets (M3-07). They arrive as additive migrations with their epics.
+  - Branch: `feat/migration-0003`
+- **Out of scope:**
+  - Queries: repo health, merges and settings (M1-08). The rest arrive with their users: spend (M1-09), ingest credentials (M2-05, M2-06), idempotency keys (M2-10), holds (M2-14), commands (M2-14, M2-16).
+  - Removing expired keys and commands (M2-10 and M2-16, on the scheduler of M2-18). Retention and purge (M2-62).
+  - Any change to the tables of 0001 and 0002.
+- **Tests first:**
+  - integration, `internal/store/migration_0003_test.go` (temporary database file): `should_apply_0003_on_top_of_0002_when_database_has_rows`
+  - integration: `should_reject_second_row_when_idempotency_key_repeats`
+  - integration: `should_reject_spend_event_when_cumulative_value_decreases`
+  - integration: `should_keep_hold_rows_when_database_is_reopened`
+  - integration: `should_fail_when_a_table_for_a_deferred_feature_exists`. The test compares the table list with the list in the store spec.
+  - integration (added): `should_accept_spend_event_when_cumulative_value_equals_the_previous_one`
+  - integration (added): `should_assign_a_higher_sequence_when_each_control_command_is_inserted`
+  - integration (added): `should_write_backup_and_keep_0002_rows_when_0003_is_applied`
+  - integration (added): `should_leave_version_at_2_and_no_new_table_when_0003_fails_midway`
+  - integration (added): `should_accept_merge_when_its_task_is_null`
+  - integration (added): `should_keep_git_and_github_health_apart_when_both_are_written_for_one_repo`
+  - integration (added): `should_reject_second_credential_when_task_and_client_key_repeat`
+  - integration (added): `should_accept_lower_spend_value_when_a_new_session_starts_its_counters_again`
+- **Acceptance:**
+  - A database at version 2 with rows ends at `user_version` 3. `quick_check` passes, earlier rows are unchanged and the backup of M0-25 was written first.
+  - The table list equals the store spec's list. There is no `transcript_chunks` table and no inbox-offset table.
+  - A second row with the same idempotency key fails on the unique key. Replay and the key-reused code are M2-10.
+  - A merge row without a task is accepted. One repo holds a git and a GitHub health row side by side. A credential row holds a hash and no credential.
+  - A spend row with a lower cumulative cost or token count than the newest row for the same key is rejected; an equal row is accepted. The key and the mechanism follow `tasks/store-schema-v1/spec.md` (M0-13). The task alone cannot be the key, because counters start again with a new session on the same card. Default mechanism: a trigger that aborts the insert; the test proves it on the pinned driver.
+  - Hold rows are read back after the database file is closed and opened again. The repo-column scan of M1-06 passes for the new tables.
+  - Data loss: the affected records are the rows of 0001 and 0002. Detection and recovery are the same as in M1-06; the restore is run again on a temporary copy and recorded in `tasks/M1-07/todo.md`.
+- **Verify:**
+  - from the repository root: `go test -race -tags=integration ./internal/store/...`
+  - `make test-integration`
+  - `make ci`
+- **Covers:** RA-003, RA-143, RB-168
+- **Resolves:** V2-12 (the state the spec persists but never listed: holds, idempotency keys, the command queue with sequence and acknowledgement, time-stamped spend and merge records, settings and per-repo collector health)
+- **Decisions:** D-04 (the twelve section 9 items are deferred to M3, so their tables are not created)
+- **Size:** M (estimate: production code about 170 lines of SQL, tests about 380 lines). Split point: the SQL file with its apply tests first, the spend guard second, as a trigger in the next migration.
+- **New dependencies:** none
+
+### M1-12 · Implement the lifecycle reducer
+
+- **Goal:** One pure, table-driven `Reduce(state, event)` decides every stage and turn-state change, so hooks, collectors and the simulator report events and none of them sets a stage.
+- **Risk:** routine — a pure function over the wire types in `internal/domain`; no I/O, schema, route or dependency. The table it implements is `tasks/wire-contract-v1/lifecycle.md`, approved at gate M0-18. A difference between the code and that table is a defect here or a contract change for the owner, never a local choice.
+- **Depends on:** M1-01, M1-05, M0-03
+- **Unblocks:** M1-08, M1-48, M1-18, M1-30, M2-18, M2-46
+- **Parallel:** M1-06, M1-07, M1-13, M1-14. Single-writer files: none. It reads `internal/domain` and `lifecycle.md` and changes neither.
+- **Scope:**
+  - `internal/lifecycle`: `Reduce(state, event)` returns the next stage, the turn state and a list of effects. One table holds a cell for every pair of event and stage: a next stage or an explicit "ignored". The cell values come from `lifecycle.md`.
+  - Events: session start, session end, prompt submitted, turn stopped, stop failure, interrupt; pull request opened, merged, closed unmerged (sent by the poller only); worktree removed; operator marks done; runner-reported queued, working and failed; tool activity (from PreToolUse, PostToolUse and PostToolBatch); accepted runner heartbeat.
+  - Stage rules the table must show (D-07): pull request opened gives `in_review`; merged or operator marks done gives `done`; closed unmerged or worktree removed gives `canceled`; runner-reported queued gives `queued`, working moves a queued card to `working`, and failed gives `failed`. A turn event never changes the stage. The rows for a card whose worktree comes back after it was canceled, and for a branch switch inside one worktree, are those of `lifecycle.md`.
+  - Turn state is separate from stage, with the enum of `internal/domain`: `running`, `idle`, `waiting_background`, `none` (no session). Prompt submitted starts a turn. Tool activity sets it to running too, because a turn can continue without a prompt: after a usage limit, after another tool's Stop hook blocked the stop, or when the daemon started in mid-turn. An accepted heartbeat sets the turn of that runner's session to running; `lifecycle.md` says what ends it. Turn stopped ends it, or sets waiting when the event reports background tasks or scheduled wake-ups. Stop failure and interrupt end it. A new prompt or a session end closes a turn that never reported its end; that row also covers Claude Code before 2.1.335, which the review says sends no Interrupt event. A session start after `/clear` or a resume keeps the card and its stage. A session start with source `compact` arrives in mid-turn and leaves the turn state unchanged.
+  - `needs_you` is never the target of an event row. State carries the number of open escalations, and one exported predicate derives `needs_you` from it. The stored stage keeps its own value meanwhile; the read model shows `needs_you` (M1-08).
+  - Effects are data that `ApplyLifecycle` writes (M1-48), the only caller outside tests: a stage-change timeline entry, and `completedAt` when the stage becomes `done`, `failed` or `canceled`. The event carries its time, stamped by the caller from `internal/clock`.
+  - `Column(stage)`: total over the seven stages onto the five board columns. `done`, `failed` and `canceled` map to Done; `failed` and `canceled` carry a badge. A test writes the mapping to `internal/lifecycle/testdata/columns.json` with an `-update` flag, so that a test can compare the TypeScript table of M1-34 with it (M1-46).
+  - Branch: `feat/lifecycle-reducer`
+- **Out of scope:**
+  - Senders of events, all through `ApplyLifecycle`: the worktree collector (M1-18), the pull request poller (M1-23), the simulator (M1-30), the policy scheduler with the 60 s awaiting-input rule and the stale and offline flags (M2-18), runner ingest (M2-06), hook events (M2-46).
+  - Reading the state and writing the effects in one transaction: M1-48. Opening and resolving escalations: M2-08.
+  - Kill, pause and freeze: holds and control state (M2-14, M2-15). They are not lifecycle events.
+  - The operator route and the control that send "marks done": M2-71.
+  - Edits to `internal/domain` or `lifecycle.md`. The turn-state enum is in `internal/domain` since M1-01.
+- **Tests first:** all unit tier, table-driven, in `internal/lifecycle/reduce_test.go`.
+  - T1 `should_have_an_entry_when_any_event_meets_any_stage`: every pair has a cell; none falls through to a default.
+  - T2 `should_move_to_done_only_when_pull_request_is_merged_or_operator_marks_done`
+  - T3 `should_move_to_canceled_when_pull_request_closes_unmerged_or_worktree_is_removed`
+  - T4 `should_keep_stage_and_change_turn_state_when_turn_stops`; T5 `should_return_turn_to_running_when_prompt_follows_a_stop`
+  - T6 `should_end_turn_and_keep_stage_when_interrupt_or_stop_failure_arrives`
+  - T7 `should_report_waiting_on_background_work_when_stop_lists_background_tasks`
+  - T8 `should_close_previous_turn_when_prompt_arrives_without_a_stop`; T9 `should_set_no_session_and_keep_stage_when_session_ends_mid_turn`
+  - T10 `should_keep_stage_when_session_starts_again_after_clear`
+  - T11 `should_derive_needs_you_only_when_an_escalation_is_open`
+  - T12 `should_return_completed_time_from_the_event_when_stage_becomes_terminal`; T13 `should_return_no_effect_when_event_is_ignored`
+  - T14 `should_return_error_and_unchanged_state_when_stage_or_event_is_unknown`
+  - T15 `should_map_failed_and_canceled_to_done_column_with_badge`: also checks that every stage maps to exactly one column.
+  - T16 `should_match_documented_table_when_go_table_is_rendered`: reads the transition table from `tasks/wire-contract-v1/lifecycle.md` and compares it cell by cell with the Go table.
+  - T17 `should_set_turn_running_when_tool_activity_arrives_without_a_prompt`: from idle and from no session.
+  - T18 `should_leave_turn_unchanged_when_session_starts_after_compaction`
+  - T19 `should_move_queued_card_to_working_when_runner_reports_working`: a terminal stage ignores the event.
+  - T20 `should_set_turn_running_when_a_runner_heartbeat_is_accepted`
+  - T21 `should_match_the_column_file_when_every_stage_is_mapped`
+- **Acceptance:**
+  - Every event and stage pair has a cell, and the Go table equals the documented table; the failing test names the differing cell (T1, T16).
+  - `done` is reached only by pull request merged or operator marks done; `canceled` only by pull request closed unmerged or worktree removed; `failed` only by the runner-reported event (T2, T3).
+  - Turn events never change the stage. The turn cases of finding V3-01 pass: plain turn, turn with no tool calls, interrupt, API error, stop with background work, session closed mid-turn, missing turn end, restart after `/clear` (T4 to T10). A turn that continues without a prompt shows as running, and a compaction changes nothing (T17, T18).
+  - `needs_you` follows the open-escalation count and nothing else (T11). Terminal stages carry `completedAt` from the event time (T12).
+  - A runner can move its queued card to `working`, and its heartbeats keep the turn running (T19, T20). `columns.json` holds each of the seven stages once (T21).
+  - An unknown stage or event returns an error and the state unchanged; `Reduce` never panics (T14).
+  - The package imports no I/O package and does not call `time.Now`; the M0-03 scan stays green.
+- **Verify:** from the repository root:
+  - `go test -race ./internal/lifecycle/`
+  - `go list -f '{{join .Imports " "}}' ./internal/lifecycle/` lists no `os`, `net`, `database/sql`, `internal/store` or `internal/ingest`.
+  - `make test` and `make ci`
+- **Covers:** RA-083, RA-176, RB-109
+- **Resolves:** V3-01 (the reducer, turn state apart from stage, the total column mapping; the table is M0-12 and the hook events are M2-46).
+- **Decisions:** D-07, default (a): `needs_you` means at least one open escalation; done is pull request merged or operator marks done; failed and canceled sit in Done with a badge.
+- **Size:** M (estimate: production code about 190 lines, tests about 380 lines). Split point: the reducer with its table first; `Column(stage)` and its golden file second.
+- **New dependencies:** none
+
+### M1-08 · Implement the repo-scoped store queries and the card read model
+
+- **Goal:** The store reads and writes sessions, checks, escalations, timeline, repo health, merges and settings behind a mandatory repo scope, and one read model composes the task card with its derived values, so the API, the stream and the simulator show the same card.
+- **Risk:** high — persisted data access and the repo isolation rule: one query without a scope shows a repository's rows in another. Before code, write `tasks/M1-08/spec.md`: it links `tasks/store-schema-v1/spec.md` and repeats this card's scope, acceptance and verification. The area spec is approved at gate M0-18. The task spec and an independent review are still required under the standing approval.
+- **Depends on:** M1-07, M1-12
+- **Unblocks:** M1-09, M1-49, M1-17, M1-27, M2-14, M2-62
+- **Parallel:** M1-11, M1-14, M1-16.
+  - `internal/store` is also written by M1-10, which adds only the audit files; keep to separate files. No single-writer file of plan section 8 is touched.
+- **Scope:**
+  - `internal/store`: read and write queries for `sessions`, `checks`, `escalations`, `changed_paths`, `timeline_events`, `repo_health` (per source), `merges` and `settings`. Every method hangs off the repo-scoped handle of M0-31 or the explicit `AllRepos()` handle. `settings` is global and says why.
+  - Writes: upserts use `ON CONFLICT` and never `REPLACE`. All of them go through the single writer handle. A repeated merge keeps one row.
+  - Timeline paging: keyset on created time and id, newest first, with an opaque cursor. One more read returns the conflict set of a task's last `lock_conflict` event (M1-21).
+  - `internal/store/readmodel`: composes the card from the task row, its latest session, its checks and its open escalation ids.
+  - Derived values, computed on read and never stored: health by precedence (budget, loop, offline, stale, healthy), the conflict list, the effective cap (the task cap, else the repo task cap; null never triggers), and the sensitive paths touched (the stored path set against the protected globs, matched with patterns that `glob.Compile` of M0-04 returned).
+  - The stage on the wire is `needs_you` while the predicate of M1-12 holds, and the stored stage otherwise. No row ever stores `needs_you`.
+  - Branch: `feat/store-read-model`
+- **Out of scope:**
+  - Ingest methods that call the write queries (M1-09). The audit store (M1-10). HTTP read endpoints (M1-27). Retention and purge (M2-62).
+  - Queries for holds, idempotency keys, commands and spend (M2-10, M2-14 and later).
+  - The detectors that set health flags (M2-18 and the budget and loop tasks).
+  - The full overlap rule with its ignore list, renames and timeline event (M1-21). Here the conflict list is an exact shared-path comparison and the sensitive paths are a plain glob match, each behind one function that M1-21 replaces. The composed card on the stream (M1-49).
+- **Tests first:**
+  - integration, `internal/store/scope_test.go`: `should_never_return_another_repo_rows_when_any_scoped_query_runs`. Table-driven over every scoped query, with a count check so a new method cannot skip it.
+  - integration, `internal/store/readmodel`: `should_compose_card_with_null_agent_when_task_has_no_session`
+  - integration: `should_list_open_escalation_ids_when_task_has_open_and_resolved_ones`
+  - integration, `internal/store`: `should_page_timeline_without_gaps_when_rows_share_a_timestamp`
+  - unit, `internal/store/readmodel`: `should_apply_health_precedence_when_several_flags_are_set`
+  - integration: `should_compute_conflict_list_without_storing_it`. It also scans the schema for a column that holds conflict ids.
+  - integration (added): `should_return_empty_arrays_not_null_when_task_has_no_checks_or_escalations`
+  - unit (added): `should_fall_back_to_repo_task_cap_when_task_cap_is_null`
+  - integration (added): `should_keep_one_merge_row_when_the_same_merge_is_written_twice`
+  - integration (added): `should_return_each_row_once_when_rows_are_inserted_between_two_page_reads`
+  - integration: `should_show_needs_you_when_an_escalation_is_open`
+  - integration: `should_return_to_the_stored_stage_when_the_last_escalation_closes`
+  - integration (added): `should_list_sensitive_paths_when_a_changed_path_matches_a_protected_glob`
+- **Acceptance:**
+  - No exported query on a repo-owned table can be called without a repo scope: the call does not compile. The cross-repo test covers every scoped query.
+  - A card for a task with no session has a null agent and empty, non-null check and escalation arrays.
+  - Paging a timeline whose rows share one timestamp returns every row exactly once, also when rows are added between two reads.
+  - With budget, loop, offline and stale all set, the health is the budget state; with none set it is healthy. With both caps null the effective cap is null.
+  - A card with two open escalations reads `needs_you` until the second one closes, and then shows its stored stage again.
+  - No table or column stores the conflict list, the health state, the effective cap, the sensitive paths touched or `needs_you`.
+  - No SQL string in the non-test files of `internal/store` contains `REPLACE` (source scan). The import test of M0-32 still passes.
+  - Red and green runs are in `tasks/M1-08/todo.md`.
+- **Verify:**
+  - from the repository root: `go test -race -tags=integration ./internal/store/...`
+  - `make test-integration`
+  - `make ci`
+- **Covers:** RA-014, RA-015, RA-086, RA-121, RA-124
+- **Resolves:** V2-12 (isolation as a store API whose queries all take a repo scope; derived values are not stored), V2-11 (the card is a read model that the daemon assembles from stored rows)
+- **Decisions:** D-06 (one card per registered repo, worktree and branch; the latest attached session supplies the agent), D-07 (`needs_you` follows from the open escalation list; overlaps only warn; health is derived by precedence)
+- **Size:** L (estimate: production code about 330 lines, tests about 650 lines). Split point: the store queries with the isolation and paging tests first; `internal/store/readmodel` with the card composition and the derived values second.
+- **New dependencies:** none
+
+### M1-09 · Add the ingest methods for sessions, checks, escalations, timeline and repo health
+
+- **Goal:** Collectors and the simulator can write sessions, checks, escalations, timeline events, merges and repo health through the one ingest service, so every new entity is validated and redacted before it is stored or streamed.
+- **Risk:** high — the write path for persisted data and the place redaction runs: a method that skips the redactor stores a secret and sends it to the stream. Before code, write `tasks/M1-09/spec.md`: it links `tasks/store-schema-v1/spec.md` and the redaction guarantee in `tasks/security-baseline/spec.md`, and repeats this card's scope, acceptance and verification. Both area specs are approved at gate M0-18. The task spec and an independent review are still required under the standing approval.
+- **Depends on:** M1-08, M0-32
+- **Unblocks:** M1-48, M1-49, M1-18, M1-23, M1-30, M2-06
+- **Parallel:** M1-10, M1-16.
+  - Single-writer: the public method set of `internal/ingest` (writers M0-32, M1-09, M1-48, M1-49, M2-06, M2-07, M2-14 and M2-54, one at a time).
+- **Scope:**
+  - `internal/ingest`: `UpsertSession`, `UpsertChecks`, `OpenEscalation`, `RecordTimeline`, `RecordMerge` and `SetRepoHealth`, built like `UpsertRepo`, `UpsertTask` and `Heartbeat` of M0-32.
+  - Order inside each method: validate, redact, then write through the commit-and-publish function of M0-32, which publishes the stored row after the commit.
+  - Validation: the repo is registered, the task belongs to the repo, enum values are known, and a commit SHA is a 40 or 64 hex object id.
+  - Redaction: every field that the table of text classes in `tasks/security-baseline/spec.md` marks as free text goes through the `Redactor` of M0-27, and structured input through its JSON walker. Typed fields (ids, SHAs, branch names, enums, numbers, times) are validated and never filtered. This card lists no field of its own.
+  - `OpenEscalation` writes the escalation and its `escalation_opened` timeline event in the same transaction. `UpsertChecks` writes a `check_updated` timeline event in its transaction when the status of a check changes. `SetRepoHealth` takes the source (git or GitHub), changes only the row of that source, and publishes only when the state or the reason changes.
+  - `RecordMerge` accepts a merge without a task. `RecordTimeline` takes the conflict set of a `lock_conflict` event, stores it and never publishes it (M1-21).
+  - `Heartbeat` (M0-32) appends a spend event with the cumulative cost and the four token classes when they change.
+  - The service stamps the source and the time from `internal/clock`; callers cannot set them.
+  - Branch: `feat/ingest-core-entities`
+- **Out of scope:**
+  - HTTP ingest routes and field ownership (M2-06). Full validation of agent-authored cards (M2-07). Escalation lifecycle, waiters and expiry (M2-08).
+  - Callers: the worktree collector (M1-18), the pull request poller (M1-23) and the simulator (M1-30).
+  - Task fields per source and every stage change: M1-48. The composed card that follows a changed row on the stream: M1-49.
+  - Timeline events for conflicts (M1-21), re-pins (M2-13), pauses (M2-14) and budget alerts (M2-20).
+  - Audit rows (M1-10); they do not pass through ingest. Adding the new entities to the snapshot and the stream (M1-49).
+- **Tests first:**
+  - integration, `internal/ingest` (temporary database file, in-process broker): `should_publish_check_event_when_checks_are_upserted`
+  - integration: `should_redact_prompt_text_when_escalation_is_opened`. The secret is assembled at run time.
+  - integration: `should_write_escalation_and_timeline_event_in_one_transaction_when_opened`
+  - integration: `should_publish_nothing_when_transaction_rolls_back`
+  - integration: `should_reject_check_when_commit_sha_is_not_a_valid_object_id`
+  - integration: `should_publish_repo_health_event_when_health_changes`
+  - integration (added): `should_keep_commit_sha_and_ids_unchanged_when_text_fields_are_redacted`
+  - integration (added): `should_redact_request_input_when_escalation_carries_a_tool_request`
+  - integration (added): `should_publish_nothing_when_repo_health_is_set_to_the_same_value`
+  - integration (added): `should_reject_escalation_when_its_task_belongs_to_another_repo`
+  - integration: `should_append_spend_event_with_four_token_classes_when_heartbeat_counters_rise`
+  - integration: `should_keep_github_reason_when_the_git_pass_clears_its_own`
+  - integration (added): `should_record_check_updated_event_when_a_check_status_changes`. A repeat of the same status adds none.
+  - integration (added): `should_record_merge_when_no_task_matches`
+- **Acceptance:**
+  - Each of the six methods publishes the stored row it changed: the test compares the published value with a fresh read. The affected cards follow with M1-49.
+  - A planted secret in an escalation title, prompt, option label or request input is stored and published as `[REDACTED]`. The commit SHA, the ids and the enum values in the same call are unchanged.
+  - An invalid object id, an unknown repo or a task from another repo returns a typed error. Nothing is written and nothing is published.
+  - A fault between the escalation write and the timeline write leaves neither row. A rolled-back transaction publishes nothing.
+  - A heartbeat with unchanged counters adds no spend event; one with a higher counter adds one event that holds the cost and all four token classes.
+  - Clearing the git reason of a repo leaves its GitHub reason in place.
+  - The import test of M0-32 passes: the store is written only through the commit-and-publish function. No HTTP route is added.
+  - Red and green runs are in `tasks/M1-09/todo.md`.
+- **Verify:**
+  - from the repository root: `go test -race -tags=integration ./internal/ingest/...`
+  - `make test-integration`
+  - `make ci`
+- **Covers:** RA-145, RB-109, RB-161, RB-162, RB-231
+- **Resolves:** V1-22 (redaction runs before the first stored byte of each new entity), V2-02 (the stream carries only persisted, redacted rows, because publishing follows the commit)
+- **Decisions:** D-09 (cooperative-agent model; one explicit redaction pattern list; the server sets the source and the time)
+- **Size:** M (estimate: production code about 240 lines, tests about 480 lines). Split point: sessions, checks, escalations and timeline first; merges, repo health and the spend event second.
+- **New dependencies:** none
+
+### M1-48 · Add field-scoped task updates and the lifecycle call to ingest
+
+- **Goal:** Collectors, the simulator, runners and hooks can each change their own part of a task at the same time, and no write undoes another's or sets a stage directly.
+- **Risk:** high — the write path for persisted task data that every collector, runner and hook handler shares; a wrong update loses the stage or the pull request facts of a card. Before code, write `tasks/M1-48/spec.md`: it links `tasks/store-schema-v1/spec.md` and `tasks/wire-contract-v1/spec.md`, and repeats this card's scope, acceptance and verification. Both area specs are approved at gate M0-18.
+- **Depends on:** M1-09, M1-12
+- **Unblocks:** M1-49, M1-18, M1-30, M2-06, M2-71, M2-46
+- **Parallel:** M1-10, M1-14, M1-16.
+  - Single-writer: the public method set of `internal/ingest` (writers M0-32, M1-09, M1-48, M1-49, M2-06, M2-07, M2-14 and M2-54, one at a time).
+- **Scope:**
+  - `internal/ingest`: one method per group of task facts. Git facts: HEAD, branch, worktree path, and the git author name and email. Change facts: the path set and the statistics with their basis label. Pull request facts: number, link, head SHA, draft state, author. Task health flags.
+  - Each method updates only the columns of its group, as the ownership table of the wire contract assigns them. A field that the caller could not read stays as it is; it is not cleared.
+  - `ApplyLifecycle(taskID, event)`: in one transaction it reads the stored stage and turn state, calls `lifecycle.Reduce` of M1-12, and writes the stage, the turn state, the completion time and the stage-change timeline event. After the commit it publishes.
+  - An event that the reducer ignores writes nothing and publishes nothing.
+  - All methods validate, redact free text and write through the commit-and-publish function of M0-32.
+  - A source test fails when a package other than `internal/ingest` writes a stage.
+  - Branch: `feat/ingest-task-facts`
+- **Out of scope:**
+  - The callers: worktrees (M1-18), change statistics (M1-19), pull requests (M1-23), merge identity (M1-26), the simulator (M1-30), runner ingest (M2-06), health policies (M2-18) and hook events (M2-46).
+  - The composed card on the stream (M1-49). Here the stored row is published as in M0-32.
+  - The transition table itself (M1-12).
+- **Tests first:**
+  - integration, `internal/ingest` (temporary database file, in-process broker): `should_keep_pull_request_fields_when_git_pass_writes_later`
+  - integration, with `-race`: `should_apply_both_events_when_git_and_github_passes_race`
+  - integration, with `-race`: `should_keep_merged_when_a_turn_event_races_the_poller`
+  - integration: `should_write_stage_turn_state_completion_time_and_event_together_when_an_event_applies`
+  - integration: `should_write_and_publish_nothing_when_the_reducer_ignores_the_event`
+  - unit, source scan: `should_fail_when_a_package_outside_ingest_writes_a_stage`
+- **Acceptance:**
+  - Two methods of different groups called in either order leave the same row.
+  - After any mix of concurrent lifecycle events, the stored stage equals the result of applying them in commit order, and there is one stage-change timeline event per stage change.
+  - A fault between the stage write and the timeline write leaves neither.
+  - An unknown task returns a typed error, and nothing is written or published.
+  - The race tests are ordinary tests that join their goroutines. They do not use `testing/synctest`, because the writers wait on a mutex.
+  - Red and green runs are in `tasks/M1-48/todo.md`.
+- **Verify:**
+  - from the repository root: `go test -race -tags=integration ./internal/ingest/...`
+  - `make test-integration`
+  - `make ci`
+- **Covers:** RB-109, RB-161
+- **Resolves:** V2-11 (a source changes only the fields it owns), V3-01 (every stage change goes through the one transition table)
+- **Decisions:** D-06 (one card per repo, worktree and branch, which several sources write), D-07 (lifecycle rules)
+- **Size:** M (estimate: about 230 lines of production code, about 450 lines of tests). Split point: the methods for task facts first, `ApplyLifecycle` second.
+- **New dependencies:** none
+
+### M1-49 · Publish the composed task card and the M1 entities on the stream
+
+- **Goal:** The board shows the same card from the stream as from the snapshot, with its derived values, whatever change caused the event.
+- **Risk:** high — public interface: it fixes what the snapshot and the stream carry. Before code, write `tasks/M1-49/spec.md`: it links `tasks/wire-contract-v1/spec.md` and its `stream.md`, and repeats this card's scope, acceptance and verification. The area spec is approved at gate M0-18.
+- **Depends on:** M1-05, M1-08, M1-09, M1-48, M0-33
+- **Unblocks:** M1-21, M1-29, M1-31, M1-46, M2-06, M2-10
+- **Parallel:** M1-10, M1-14, M1-16.
+  - Single-writer: the public method set of `internal/ingest` (writers M0-32, M1-09, M1-48, M1-49, M2-06, M2-07, M2-14 and M2-54, one at a time).
+- **Scope:**
+  - The commit-and-publish function of M0-32 takes the ids of the tasks a write affects. After the commit, and still inside the ordering mutex, it publishes the changed row and then each affected card, built by the read model of M1-08.
+  - The table "stored change, entities published again" in `stream.md` says which cards a change affects: a task, session, check or escalation affects its own card; a conflict set affects every task in it; a hold or a repo policy affects the tasks in its scope.
+  - A task event always carries the composed card, never the stored row. M0-32 and M1-48 published the row; this task replaces that.
+  - Extend the snapshot of M0-33 and the stream with repo, check, escalation, timeline and repo-health entities.
+  - Heartbeat cards stay coalesced as in M0-32: the newest card wins.
+  - Branch: `feat/stream-composed-cards`
+- **Out of scope:**
+  - The writers of conflict sets (M1-21), holds (M2-14) and repo policy (M2-21). They name the affected tasks when they commit.
+  - The `metrics` event (M1-29). The read endpoints (M1-27). The client store (M1-34).
+- **Tests first:**
+  - integration, `internal/ingest` and `internal/api`: `should_send_the_same_card_as_the_snapshot_endpoint_when_a_heartbeat_arrives`
+  - integration: `should_publish_card_with_needs_you_when_escalation_opens`
+  - integration: `should_publish_the_card_when_a_check_or_session_changes`
+  - integration: `should_stream_repo_health_event_when_health_changes`
+  - integration: `should_include_repos_checks_and_escalations_in_snapshot_when_stream_opens`
+  - integration, with `-race`: `should_never_publish_an_older_card_after_a_newer_one_when_two_writes_race`
+- **Acceptance:**
+  - For each kind of change in the table that exists in M1, the card in the stream event equals the card in a fresh snapshot, compared field by field.
+  - A reader that connects at any moment holds the same state as a fresh snapshot after the writes stop.
+  - A planted secret in an escalation prompt appears in no snapshot and no event.
+  - A failed read after the commit is logged and ends the affected streams, so that clients reconnect and load a snapshot. It never publishes a partial card.
+  - The payloads match the golden fixtures of the frozen contract, and `make gen-check` passes.
+  - Red and green runs are in `tasks/M1-49/todo.md`.
+- **Verify:**
+  - from the repository root: `go test -race -tags=integration ./internal/ingest/... ./internal/api/...`
+  - `make gen-check`
+  - `make ci`
+- **Covers:** RA-204, RB-162, RB-174
+- **Resolves:** V2-02 (snapshot first, then whole entities that a client can store as they are), V2-11 (the card on the wire is the read model, not the stored row)
+- **Decisions:** D-07 (`needs_you` follows from an open escalation, so opening one publishes the card)
+- **Size:** M (estimate: about 220 lines of production code, about 450 lines of tests). Split point: composed task cards first, the added snapshot and stream entities second.
+- **New dependencies:** none
+
+### M1-10 · Implement the append-only audit log store
+
+- **Goal:** `store.Audit()` can append and page audit entries and nothing else, with text redacted and the actor, channel and time set by the server, so every later action and refusal leaves a record the API cannot edit.
+- **Risk:** high — persisted audit data and secrets handling: audit rows pass through no ingest method, so `Append` is their only redaction point. Before code, write `tasks/M1-10/spec.md`: it links `tasks/store-schema-v1/spec.md` and, for redaction, `tasks/security-baseline/spec.md`, and repeats this card's scope, acceptance and verification. Both area specs are approved at gate M0-18. The task spec and an independent review are still required under the standing approval.
+- **Depends on:** M1-06, M0-27
+- **Unblocks:** M1-17, M2-05, M2-10, M2-62
+- **Parallel:** M1-08, M1-11.
+  - `internal/store` is shared with M1-08; this task adds only `internal/store/audit.go` and its test file.
+- **Scope:**
+  - `internal/store`: an `Audit()` handle with `Append` and paged reads (by repo, newest first; fleet-scope rows through the explicit all-repos read). It has no update, removal or upsert method.
+  - Server-set fields: `Append` stamps the time from `internal/clock` and ignores a time on the entry. Actor and channel come from a typed principal that server code passes, not from text in the entry. System actions use fixed names such as `system:budget-breaker`.
+  - Entry content: what was asked, the outcome (done, refused with its result code, or a system action), the note, the reason, old and new values, and the SHA when one was involved.
+  - Redaction inside `Append`: every text field passes through the `Redactor` of M0-27 before the insert. Ids, enum values, the actor, the channel and SHAs are typed columns and are stored unchanged.
+  - Transactions: `Append` runs on the transaction of the commit-and-publish function of M0-32, so M1-17 and M2-10 write an action and its audit row together.
+  - `tasks/store-schema-v1/spec.md`: add the sentence that the log is append-only by trigger and is not tamper-evident.
+  - Branch: `feat/audit-store`
+- **Out of scope:**
+  - Callers: repo registration (M1-17), idempotent actions (M2-10), resolving escalations (M2-11), control actions (M2-15), policy and budget routes (M2-21) and purge (M2-62).
+  - Deriving the principal from a session or the socket (M2-03 to M2-05).
+  - The `audit_log` table and its triggers (M1-06). Log redaction (M1-11). Retention, which never removes audit rows (M2-62).
+- **Tests first:**
+  - integration, `internal/store/audit_test.go` (temporary database file): `should_append_entry_with_server_time_when_caller_passes_another_time`
+  - unit: `should_expose_no_update_or_removal_method_when_api_is_inspected`. Reflection over the handle's method set.
+  - integration: `should_record_refused_action_when_append_is_called_with_refusal_outcome`
+  - integration: `should_return_entries_newest_first_when_paged_by_repo`
+  - integration: `should_abort_when_sql_tries_to_replace_an_audit_row`
+  - integration: `should_store_redacted_text_when_note_reason_or_request_contains_a_secret`. The secret is assembled at run time.
+  - integration: `should_keep_sha_and_ids_unchanged_when_entry_text_is_redacted`
+  - integration (added): `should_fail_update_removal_and_replace_when_run_on_every_pooled_connection`. It includes a writer connection opened after a reconnect.
+  - integration (added): `should_not_return_another_repo_entries_when_paged_by_repo`
+  - integration (added): `should_leave_no_audit_row_when_the_callers_transaction_rolls_back`
+- **Acceptance:**
+  - The exported method set of the `Audit()` handle is `Append` plus the read methods.
+  - An appended row holds the clock's time even when the entry carried another, and the actor and channel of the principal passed in.
+  - A refusal is stored with its outcome and result code, the same way as a completed action.
+  - Text with a planted secret is stored as `[REDACTED]`. The SHA, the ids, the actor and the channel of the same row equal the input byte for byte.
+  - `UPDATE`, `DELETE` and `INSERT OR REPLACE` on `audit_log` fail on every pooled connection, including a writer connection that was reopened. Finding V2-18 saw the replace succeed on SQLite 3.54.1 while `recursive_triggers` was off, and saw it blocked once the setting was on.
+  - Reads are paged, newest first and repo-scoped. A rolled-back caller transaction leaves no row.
+  - The import test of M0-32 is not loosened. A caller outside `internal/ingest`, as M1-17 and M2-10 will be, reaches `Append` only inside the commit-and-publish function, and the test passes for such a caller.
+  - Red and green runs are in `tasks/M1-10/todo.md`.
+- **Verify:**
+  - from the repository root: `go test -race -tags=integration ./internal/store/...`
+  - `make test-integration`
+  - `make ci`
+- **Covers:** RA-069, RA-139
+- **Resolves:** V2-18 (the server sets actor and time; the append-only mechanism is proven against update, removal and replace; the spec says the log is not tamper-evident), V1-21 (redaction is field-aware: text is filtered, SHAs and ids never are)
+- **Decisions:** D-09 (the server sets the actor; one explicit redaction pattern list serves every sink)
+- **Size:** M (estimate: production code about 190 lines, tests about 380 lines). Split point: `Append` with redaction and the append-only proof first, the paged reads second.
+- **New dependencies:** none
+
+### M1-11 · Add redacted structured logging
+
+- **Goal:** Every log line the daemon writes passes through the one redactor before it reaches stderr or the log file, so a secret in a message, an attribute, an error or a panic value never lands in a log.
+- **Risk:** high — secrets handling: the log is a sink for tokens, and its file sits in the data directory. Write `tasks/M1-11/spec.md` before code. It links `tasks/security-baseline/spec.md` (written by M0-14, approved at gate M0-18) and repeats this card's scope, acceptance and verification. An independent review runs before the branch is merged into `develop`.
+- **Depends on:** M0-23, M0-27, M0-28, M0-35
+- **Unblocks:** M1-20
+- **Parallel:** M1-01, M1-06, M1-13. Single-writer files: none. Replacing log calls edits packages that other lanes own (`internal/api`, the `serve` wiring), so merge `develop` in before review.
+- **Scope:**
+  - `internal/logx`: a `log/slog` handler that wraps an inner handler. It passes the message and every attribute through `redact.Redactor` (M0-27): strings, errors, `fmt.Stringer` and `slog.LogValuer` values, groups, and attributes added with `Logger.With`. Numbers, booleans, times and durations pass unchanged.
+  - Two sinks get the same redacted record: stderr and one log file. The constructor takes the redactor, the level, the stderr writer and the file path, so `logx` imports only `internal/redact`. `serve` passes a path inside the directory from `internal/datadir` (M0-23); in simulate mode that is the throwaway directory.
+  - The log file is opened for append with mode 0600 and then set to 0600 explicitly, because the mode given at open applies only when the file is created: an older file with wider bits would otherwise keep them. Its name and line format come from the data-directory layout in `tasks/store-schema-v1/spec.md`; if that spec names none, fix them in `tasks/M1-11/spec.md` first.
+  - Rotation: when the next line would take the file past a size cap, the file is renamed to one older file, which replaces the previous older one, and a new 0600 file is opened. The cap is a constant that `tasks/M1-11/spec.md` fixes.
+  - Request bodies: the default level is info, and nothing logs a body at info or above. One helper is the only way to log a body. It emits nothing unless the level is debug, and then it emits the redacted, length-capped text. This task adds no flag or environment variable; `serve` passes info.
+  - Replace direct logging in the packages that exist when the branch starts: the recovery middleware and server errors in `internal/api` (including `http.Server.ErrorLog`, bridged with `slog.NewLogLogger`), and the start-up and shutdown messages of `serve`. Command output written to the `stdout` and `stderr` writers that `internal/cli.Run` receives is not logging and stays as it is.
+  - Source scan test: parse every non-test Go file outside `internal/logx` and `cmd/`, and fail on an output function of the standard `log` package (such as `log.Printf`), on the built-in `print` and `println`, and on a direct use of `os.Stdout` or `os.Stderr`. Skip `web/node_modules`.
+  - Branch: `feat/redacted-logging`
+- **Out of scope:**
+  - The pattern list, the `[REDACTED]` marker and the corpus: `internal/redact` (M0-27). Redaction before a store write: `internal/ingest` (M0-32, M1-09). Audit text: M1-10.
+  - More than one older log file, and compression. Retention and purge of stored data are M2-62.
+  - A debug switch for operators (flag or setting): not in V1.
+  - Output of `signalbox hook`: it follows its own output table (M2-44).
+- **Tests first:** secrets are assembled at run time from a prefix and a generated tail; no token-shaped literal is committed.
+  - T1 `should_redact_secret_when_it_appears_in_a_log_attribute` (unit, `internal/logx/handler_test.go`): table over a string, a group, a `With` attribute, a `Stringer` and a `LogValuer`.
+  - T2 `should_redact_secret_when_it_appears_inside_an_error_message` (unit): a wrapped error, and the message text.
+  - T3 `should_keep_sha_uuid_and_task_id_unchanged_when_logged_as_attributes` (unit): a 40-hex SHA, a UUID, `task-17`, `feature/task-123`.
+  - T4 `should_create_log_file_with_mode_0600_when_logging_starts` (integration, `internal/logx/file_test.go`): in `t.TempDir()`, for a new file and for an existing 0644 file. The test does not change the process umask.
+  - T5 `should_write_the_same_redacted_line_to_stderr_and_file_when_a_record_is_logged` (integration).
+  - T6 `should_return_error_when_log_file_cannot_be_opened` (integration): the path is a directory.
+  - T7 `should_omit_request_body_when_level_is_info` (unit): the same call at debug emits the redacted body.
+  - T8 `should_redact_panic_value_when_recovery_middleware_logs_it` (unit, `internal/api`): the panic value holds a secret; M0-28's `should_return_internal_error_envelope_when_handler_panics` stays green.
+  - T9 `should_fail_when_a_package_logs_without_logx` (unit, `internal/logx/scan_test.go`): the scan finds each planted form (`log.Printf`, `println`, `os.Stdout`, `os.Stderr`) in a `testdata` tree and none in the module.
+  - T10 `should_rotate_to_one_older_file_when_the_size_cap_is_reached` (integration): the cap is lowered for the test. After two rotations there are two files, both 0600, and no line is lost between the newest two.
+- **Acceptance:**
+  - A corpus secret placed in a message, an attribute, an error or a panic value appears as `[REDACTED]` on both sinks, and the raw value appears on neither (T1, T2, T5, T8).
+  - A SHA, a UUID and a task id come out byte for byte (T3).
+  - The log file has mode 0600 whether it is new or already existed with wider bits, and no file is created outside the test's temporary directory (T4). M0-35's `should_not_create_default_data_directory_when_simulate_runs` still passes.
+  - A log file that cannot be opened makes construction return an error; `serve` then exits 1 and names the path (T6).
+  - No request body appears at info level (T7).
+  - The scan passes on the tree and fails on the planted fixture (T9).
+  - The log never takes more than two files of the size cap (T10).
+- **Verify:** from the repository root:
+  - `go test -race ./internal/logx/ ./internal/api/` then `go test -race -tags=integration ./internal/logx/`
+  - `make test`, `make test-nocgo` and `make ci`
+  - `grep -rnE 'log\.Print|\bprintln\(|os\.Std(out|err)' --include='*.go' internal | grep -v -e '^internal/logx/' -e '_test\.go'` prints no code line.
+- **Covers:** RA-144
+- **Resolves:** V1-21 (the log sink: logs and panic values go through the one redactor, and typed values stay intact), V2-19 (log file mode 0600; no token in a log).
+- **Decisions:** D-09, default (a): an explicit, anchored pattern list and no entropy rule. The log promises only what that list catches.
+- **Size:** M (estimate: production code about 190 lines, tests about 380 lines). Split point: the handler with its two sinks and the rotation first; the replaced log calls and the source scan second.
+- **New dependencies:** none
+
+### M1-13 · Build the hermetic git fixture helper
+
+- **Goal:** Tests can build small real git repositories that come out the same on every run and ignore the developer's git configuration, so parser and collector tests prove behaviour against real git output.
+- **Risk:** routine — a test helper. It runs git only inside directories under `t.TempDir()`, no product code imports it, and it adds no interface, schema or dependency.
+- **Depends on:** M0-03, M0-05
+- **Unblocks:** M1-15
+- **Parallel:** M1-01, M1-11, M1-14. Single-writer files: none. It needs no owner gate, so it can start before gate M0-18.
+- **Scope:**
+  - `internal/testutil/gitfix`: `New(t)` creates a repository under `t.TempDir()` and returns a handle. Helpers: commit files, create a branch, add a linked worktree, detach HEAD, change files without committing, add a remote-tracking ref without a network, and run one git command in the fixture with the same environment and return its raw bytes. Later fixtures use the last one to plant configuration and odd refs (M1-15, M1-16, M1-18).
+  - Every git call gets an environment built from nothing, not inherited: `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`, `GIT_TERMINAL_PROMPT=0`, a fixed author and committer identity, fixed author and committer dates, a temporary `HOME`, `PATH` and a fixed locale.
+  - Name the first branch explicitly when the repository is created. The review does not cover git's default branch name with user configuration off, so the helper must not rely on it.
+  - Tests compare ids between two builds, never against a literal id, so a git upgrade cannot break them. If git is not on `PATH` the helper fails the test with a clear message; it never skips.
+  - Every path parameter is relative to the fixture root and no helper takes an absolute path, so the helpers themselves cannot write outside the temporary directory. The raw git helper passes its arguments unchanged and runs with the fixture as its working directory.
+  - Integration tests in `internal/gitparse` feed real output to the M0-05 parsers: `worktree list --porcelain -z`, the name lists of `diff-files --name-only -z` and `diff-index --cached --name-only -z HEAD`, and `diff-tree -r -M --numstat -z`. `-M` makes the plumbing command print one record for a rename; without it git 2.56.1 prints a full delete and a full add (run for finding C6-07). Take the flags from the command list in `tasks/collectors/spec.md` (M0-15) and record what you ran in `tasks/M1-13/todo.md`.
+  - This package is the one test-side exception to "only `internal/proc` starts processes". It imports `os/exec` itself, and the M1-14 scan exempts `internal/testutil/`.
+  - Branch: `test/git-fixture-helper`
+- **Out of scope:**
+  - Planted hostile configuration and marker programs: M1-15, built on this helper.
+  - The fake `gh`: `internal/testutil/fakegh` (M1-22).
+  - Running git in product code: `internal/collectors/gitrun` (M1-16).
+  - Parser changes. If real output disagrees with a parser, save the bytes as a fixture and write the failing parser test. Fix the parser here only if the diff stays in size S; otherwise record a `fix/` follow-up in `tasks/M1-13/todo.md`.
+- **Tests first:** all integration tier (build tag `integration`).
+  - T1 `should_create_repository_with_fixed_commit_ids_when_built_twice` (`internal/testutil/gitfix/gitfix_test.go`).
+  - T2 `should_ignore_user_and_system_git_config_when_fixture_runs`: the parent environment points at a planted global configuration with another identity; fixture commits still carry the fixed identity.
+  - T3 `should_resolve_remote_tracking_ref_when_no_remote_url_is_configured`: `refs/remotes/origin/<name>` resolves to the commit the helper named.
+  - T4 `should_leave_no_file_outside_temp_dir_when_fixture_is_removed`: the temporary `HOME` and the parent of the fixture root are unchanged.
+  - T5 `should_fail_the_test_when_git_is_not_on_path`: checked with a stub `testing.TB`.
+  - T6 `should_parse_real_worktree_list_output_when_fixture_has_three_worktrees` (`internal/gitparse/realgit_test.go`): one worktree is detached and one is prunable.
+  - T7 `should_parse_real_numstat_output_when_fixture_has_rename_and_binary_file` (same file): the rename shows under both names and the binary file has no line counts.
+  - T8 `should_keep_name_bytes_when_file_name_has_a_space_and_a_non_ascii_byte` (same file): real `-z` name lists.
+  - T9 `should_return_only_paths_when_real_diff_index_and_diff_files_output_is_parsed` (same file): one modified, one staged new and one renamed file; no status letter appears among the names.
+- **Acceptance:**
+  - Two builds of one fixture give the same commit ids (T1).
+  - No value from a user or system git configuration reaches a fixture (T2).
+  - The M0-05 parsers return the expected structures from real git output for worktree lists, name lists and numstat records (T6 to T9).
+  - After the test ends, nothing exists outside `t.TempDir()` (T4). A missing git fails loudly and never skips (T5).
+  - No unit-tier test starts git: `make test-unit` passes with these tests excluded by the build tag.
+- **Verify:** from the repository root:
+  - `go test -race -tags=integration ./internal/testutil/gitfix/ ./internal/gitparse/`
+  - `go vet -tags=integration ./internal/testutil/... ./internal/gitparse/`
+  - `make test-unit`, `make test-integration` and `make test`. Run `make ci` only if M0-19 has landed, because this task may run before gate M0-18.
+- **Covers:** RB-242
+- **Resolves:** V4-06 (the hermetic git fixture builder), V3-06 (real-git checks of the record shapes the parsers must handle).
+- **Decisions:** none
+- **Size:** S; the letter rates the effort, because this task adds no production code (estimate: helper about 130 lines, tests about 220 lines). Split point: the helper with its own tests first, the parser tests on real output second. The review measured a hermetic two-worktree fixture with 14 git calls at 56 to 61 ms on git 2.56.1. The tests still belong in the integration tier, because they start a subprocess.
+- **New dependencies:** none
+
+### M1-14 · Implement the subprocess wrapper
+
+- **Goal:** One package starts every external program with a required deadline, bounded output, a scrubbed environment and a kill that reaches the whole process group, so a hung or hostile `git` or `gh` cannot stall a collector, read the daemon's environment or outlive its call.
+- **Risk:** high — starts external programs on the user's machine with the daemon's rights. Write `tasks/M1-14/spec.md` before code. It links `tasks/collectors/spec.md` (the subprocess wrapper contract and ADR-0014, written by M0-15, approved at gate M0-18) and repeats this card's scope, acceptance and verification. An independent review runs before the branch is merged into `develop`.
+- **Depends on:** M0-18
+- **Unblocks:** M1-15, M1-22
+- **Parallel:** M1-01, M1-11, M1-13. Single-writer files: none.
+- **Scope:**
+  - `internal/proc`: `Run(ctx, Spec)` returns a result with the exit code, stdout, stderr and a truncation flag. `Spec` holds an absolute tool path, an argument array, a working directory, a deadline and the output caps. Nothing goes through a shell and no string is split into arguments.
+  - Tool paths: a resolver finds each tool once at start-up and keeps the absolute path. `Run` refuses a relative path. A missing tool is a typed error, because `gh` may be absent (M1-22).
+  - Deadline and kill: `Run` refuses a `Spec` without a deadline. The child runs in its own process group (linux and darwin, the build targets). On deadline or cancel the group is killed, and a `WaitDelay` of about 2 s bounds the wait on the output pipes. Finding V2-24: `CommandContext` alone kills only the direct child and leaves `WaitDelay` unset, so a grandchild that holds stdout open would block the caller.
+  - I/O: stdin is the null device. Stdout and stderr go through capped readers. Past the cap the result keeps the bytes up to the cap and sets the truncation flag, and the group is killed.
+  - Environment: built from an allow-list and never inherited: `PATH`, `HOME`, a fixed locale, `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0`, `GH_PROMPT_DISABLED=1`, `GH_NO_UPDATE_NOTIFIER=1`, `GH_TELEMETRY=false`. The full list is the one in `tasks/collectors/spec.md`, and adding a name is a spec change. For a shadow git directory (candidate A of M1-15) the spec also lists `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE`; their values come from the `Spec`, never from the parent. No token variable is on it: Signalbox holds no GitHub token (plan section 9).
+  - A global limit on running children, with a wait that gives up when the caller's deadline passes. A back-off helper that only computes the next delay from a failure count, with a cap and a reset. It never sleeps; callers schedule with `internal/clock`.
+  - Source scan test: fail when a non-test Go file outside `internal/proc` and `internal/testutil/` imports `os/exec`. Test files are exempt, because two existing ones start the built binary (`cmd/signalbox/binary_integration_test.go`, `internal/cli/process_integration_test.go`).
+  - Branch: `feat/subprocess-wrapper`
+- **Out of scope:**
+  - Git flags, the subcommand allow-list and the path policy: `internal/collectors/gitrun` (M1-16). `gh` flags and the capability probe: `internal/collectors/ghrun` (M1-22).
+  - One pass per repo at a time, cadence and repo health: M1-20 for git, M1-25 for `gh`.
+  - Running the planted vectors through this wrapper: M1-15.
+  - The hook command's own process handling: M2-44.
+- **Tests first:** fake tools are the test binary run again in a helper mode; no shell scripts and no sleep on the real clock.
+  - T1 `should_refuse_to_run_when_spec_has_no_deadline` (unit, `internal/proc/proc_test.go`): also a relative tool path and an empty argument array; no process starts.
+  - T2 `should_return_tool_absent_error_when_tool_is_not_installed` (unit).
+  - T3 `should_kill_process_group_when_deadline_passes` (integration, `internal/proc/run_test.go`): the child starts a grandchild; after `Run` returns neither process exists.
+  - T4 `should_return_within_deadline_plus_wait_delay_when_grandchild_holds_stdout_open` (integration).
+  - T5 `should_return_truncated_flag_when_output_exceeds_cap` (integration): stdout and stderr each.
+  - T6 `should_pass_only_allow_listed_variables_when_parent_environment_has_secrets` (integration): the parent sets `GH_TOKEN`, `GITHUB_TOKEN` and other secret-like names to values assembled at run time; the child's dump holds none of them.
+  - T7 `should_give_end_of_input_when_child_reads_stdin` (integration).
+  - T8 `should_end_child_by_sigpipe_when_its_reader_closes` (integration): the follow-up recorded in `tasks/M0-01/todo.md`. The test process asks for SIGPIPE, as `main` does; a child that keeps writing to a pipe whose reader has closed ends by that signal.
+  - T9 `should_limit_concurrent_processes_when_many_are_requested`; T10 `should_give_up_waiting_for_a_slot_when_deadline_passes` (unit, `testing/synctest`).
+  - T11 `should_grow_delay_to_the_cap_and_reset_when_a_call_succeeds` (unit).
+  - T12 `should_fail_when_another_package_imports_os_exec` (unit, `internal/proc/scan_test.go`): a planted `testdata` tree fails; the module passes.
+- **Acceptance:**
+  - A child that never exits, with a grandchild holding stdout, makes `Run` return a timeout error within the deadline plus `WaitDelay`; no process of the group remains (T3, T4).
+  - Output past the cap returns the truncation flag, and memory use stays bounded by the cap (T5).
+  - No variable outside the allow-list reaches a child (T6). Errors and results never contain environment values.
+  - A child starts with the default SIGPIPE action, although the `signalbox` binary asks for the signal (T8).
+  - A missing deadline, a relative path or an empty argument array is refused before any process starts (T1). A missing tool or a failed start returns a typed error; nothing panics (T2).
+  - Never more children run than the limit, and a waiter past its deadline starts nothing (T9, T10).
+  - Outside test files, `os/exec` is imported only under `internal/proc` and `internal/testutil/` (T12).
+- **Verify:** from the repository root:
+  - `go test -race ./internal/proc/` then `go test -race -tags=integration ./internal/proc/`
+  - `grep -rl '"os/exec"' --include='*.go' . | grep -v '_test\.go'` lists only files under `internal/proc/` and `internal/testutil/`.
+  - `make test`, `make test-nocgo` and `make ci`
+- **Covers:** RA-027, RA-211, RB-164
+- **Resolves:** V2-24
+- **Decisions:** D-08, default (A) with (D) as the fallback. The wrapper is the same under either strategy.
+- **Size:** M (estimate: production code about 210 lines, tests about 430 lines). Split point: `Run` with the deadline, the group kill, the capped output and the environment first; the limit on running children and the back-off helper second.
+- **New dependencies:** none
+
+### M1-15 · Prove the git execution strategy against planted vectors
+
+- **Goal:** ADR-0014 names the git execution strategy on evidence: the richest candidate under which git runs no program the repository configured and creates no lock file in the user's repository. The fixtures stay as a regression suite.
+- **Risk:** routine — test code and a decision record. Git runs only in temporary repositories built by `gitfix`, through `internal/proc`. The marker programs only append a line to a file under the test's temporary directory. No product package changes.
+- **Depends on:** M1-13, M1-14
+- **Unblocks:** M1-16
+- **Parallel:** M1-06, M1-12. Single-writer file: ADR-0014 in `docs/adr/` (written by M0-15); this task fills only its result section and sets its Status line.
+- **Scope:**
+  - Question: which candidate from `tasks/collectors/spec.md` can supply the collector's data while git starts no repository-configured program and takes no lock in the user's repository? Candidates: (A) a shadow git directory per worktree; (D) names-only plumbing run in place.
+  - Fixtures: a test support package, suggested `internal/testutil/gitvectors`, built on `gitfix`. Each vector has a program that appends its vector name to a marker file if git runs it. Whether a submodule can be added from a local path under the hermetic configuration is unverified; record how that fixture was built.
+  - Vectors, one fixture each: `core.fsmonitor` at local scope, at worktree scope and in a submodule; a `post-index-change` hook; `diff.external`; a textconv driver; clean and smudge filters selected through `.gitattributes`, through `info/attributes` and through a file named by `include.path`; a promisor remote with `core.sshCommand`; `log.showSignature` with `gpg.program`.
+  - Smallest experiment: for each candidate and each vector, run that candidate's whole collector command set through `proc.Run`. Record per run: markers fired, lock files that appeared under the repository's git directories, whether the real index bytes changed, wall time, and the disk use of the shadow directory.
+  - Candidate (A) as the review ran it: its own configuration, a private index (`GIT_INDEX_FILE`), `objects/info/alternates` pointing at the real object store, `GIT_WORK_TREE`, HEAD set with `update-ref --no-deref`, and the tree loaded with `read-tree`. It needs `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE` on the `proc` allow-list; if they are missing, that is a change to the collectors spec, not a local bypass.
+  - Candidate (D): `diff-files --name-only -z`, `ls-files --others --exclude-standard -z`, `diff-index --cached --name-only -z HEAD`, `diff-tree -r -M --numstat -z <merge-base> HEAD`, `diff-tree -r -p <merge-base> HEAD -- <path>` for the patch of one committed file, `cat-file --batch`, `rev-parse`, `symbolic-ref`, `merge-base`, `for-each-ref` and `worktree list`, all with the fixed flags of the collectors spec. `diff-files --numstat` is excluded: it ran clean filters in the review.
+  - Outcome 1, (A) fires no marker and leaves no lock file on any vector: ADR-0014 selects (A) and says where the shadow directories live and what removes them. M1-16 builds the shadow directory, M1-19 labels statistics as including uncommitted work, and M1-28 serves patches.
+  - Outcome 2, (A) fails either test and (D) passes: ADR-0014 selects (D) and lists what V1 loses: line counts and patches of uncommitted work. M1-19 labels statistics as committed only. M1-28 serves the patch of a committed file if the patch command fired no marker, and answers `available: false` for an uncommitted one. If only the patch command fires a marker, (D) stands without it and the ADR lists committed patches as lost too.
+  - Outcome 3, (D) also fails: no strategy is selected. Write a Needs decision note with the vector and the command in `tasks/M1-15/todo.md`. M1-16 does not start, and D-08 goes back to the owner.
+  - Branch: `test/git-strategy-spike`
+- **Out of scope:**
+  - The product git runner, its typed methods and the path policy: M1-16, which ports the chosen candidate and keeps this suite.
+  - Edits to `tasks/collectors/spec.md`, and any product code.
+  - Options (B) and (C) of D-08: not candidates unless outcome 3 occurs and the owner asks.
+- **Tests first:** a spike, so these are its checks; all integration tier, in `internal/testutil/gitvectors/strategy_test.go`.
+  - T1 `should_fire_marker_when_a_plain_status_command_runs_on_the_fsmonitor_vector`: the control that proves the fixtures work. It runs plain `git status --porcelain` in the fixture's own environment, not through a candidate. Run it first and see the marker.
+  - T2 `should_fire_no_marker_when_chosen_strategy_runs_every_collector_command_on_every_vector`: under (D) the set includes the patch command, and the result table shows it in a row of its own.
+  - T3 `should_leave_no_lock_file_in_user_repository_when_collection_runs_during_a_held_index_lock`: the test holds `index.lock`; collection finishes without an error and without waiting for the lock.
+  - T4 `should_leave_real_index_unchanged_when_chosen_strategy_runs`
+  - C1: the ADR-0014 result table has one row per vector and candidate with markers, lock files, index change, time and disk use, and names the git version used.
+  - C2: each vector row names the plain command that fired its marker, or says "not shown live". The review showed live controls on git 2.56.1 for local fsmonitor, the hook, the clean and smudge filters, the `info/attributes` filter, `diff.external`, the promisor remote and `gpg.program`. Worktree-scope and submodule fsmonitor, textconv and the `include.path` filter are unverified until this spike runs them.
+- **Acceptance:**
+  - Under the chosen strategy the suite passes on every vector: no marker, no new lock file, real index unchanged (T2 to T4).
+  - The control fires its marker (T1). A vector that cannot be shown live is reported in the ADR as unproven, not as safe (C2).
+  - ADR-0014 holds the result table, the measurements, the chosen strategy and, for (D), the losses (C1). It lists every repository-configured program that never runs, because M1-16 copies that list into the README. Under (A) it also lists the repository-local settings the shadow directory does not see: `info/exclude`, sparse checkout, locally configured LFS and local `core.autocrlf`.
+  - No file is created outside the tests' temporary directories.
+  - On outcome 3 the Needs decision note exists and M1-16 has not started.
+- **Verify:** from the repository root:
+  - `go test -race -tags=integration ./internal/testutil/gitvectors/`
+  - `make test-integration` and `make ci`
+  - `ls docs/adr/0014-*.md`, then read the result section: it is filled and names one strategy or outcome 3.
+- **Covers:** none
+- **Resolves:** V3-04 (the strategy choice and the planted-vector regression test; the runner itself is M1-16).
+- **Decisions:** D-08, default (A) with (D) as the fallback. This spike turns the default into a recorded result.
+- **Size:** M; the letter rates the effort, because this task adds no production code (estimate: about 550 lines of test code: fixtures 250, two candidate runners 140, assertions 160). Split point: the fixtures with the control T1 first, the two candidate runners with the result table second.
+- **New dependencies:** none
+
+### M1-16 · Implement the git runner with the allow-list and path policy
+
+- **Goal:** `internal/collectors/gitrun` is the only code that starts git: typed methods with fixed safe flags, validated refs and a path policy, so no repository-configured program runs and no path sent by a client chooses where git runs.
+- **Risk:** high — runs git inside the user's repositories with the daemon's rights; one wrong flag can execute a program an agent planted or take the index lock. Write `tasks/M1-16/spec.md` before code. It links `tasks/collectors/spec.md` (allowed subcommands, fixed flags, argument rules, path policy; approved at gate M0-18) and the ADR-0014 result from M1-15, and repeats this card's scope, acceptance and verification. An independent review runs before the branch is merged into `develop`.
+- **Depends on:** M1-15, M0-44
+- **Unblocks:** M1-17, M2-11
+- **Parallel:** M1-08, M1-09, M1-32. Single-writer file: `README.md` (written by M0-44; M2-66 edits it later).
+- **Scope:**
+  - `internal/collectors/gitrun`: one exported typed method per allowed subcommand in the collectors spec, and no method that takes a raw argument list. Calls go through `proc.Run` with the git path resolved at start-up; output is parsed by `internal/gitparse`.
+  - Version check: at start-up run `git version` once through `proc`. Below 2.45.0, or when the answer cannot be read, start no other git command: every method returns a typed "git too old" error with the found and the needed version. `--no-lazy-fetch` first appears in git 2.45.0 (its release notes), and an older git exits 129 on an option it does not know.
+  - Fixed arguments on every call: `--no-pager --no-optional-locks --no-lazy-fetch -c core.fsmonitor=false -c core.hooksPath=/dev/null -c safe.bareRepository=explicit`. Diff calls add `--no-ext-diff --no-textconv --ignore-submodules=all`. No `status`, `log`, `show` or patch-form `diff` runs in place in the user's repository (finding V3-04). The one patch command is `diff-tree -r -p` between two commits, if ADR-0014 allows it.
+  - Argument rules: `--end-of-options` before every revision, `--` before every path, `-z` output, `--literal-pathspecs`. `rev-parse` resolves with `--verify --end-of-options`; without `--verify` git 2.56.1 prints the terminator as a first line. A branch name is checked with `git check-ref-format --branch`, which takes no terminator. The name is valid only when the command exits 0 and prints exactly the input: for `@{-1}` it exits 0 and prints another name. The name is then resolved once to an object id; only ids go to later commands.
+  - Flags the parsers rely on: `-z` always, two trees or `--no-commit-id` for `diff-tree`, and `-M` where a rename should be one record.
+  - Capped or failed run: a method that returns a list also reports that the output was capped, or returns an error. Output cut exactly between two records parses as a shorter, valid list, so without this signal a short list would be taken for a whole one.
+  - Path policy: methods take a repo id and a worktree id, never a path. A registry holds the worktrees the daemon enumerated for registered repos, and an unknown id is refused before any process starts. Two narrow entries feed it: a registration probe for the path the operator gave to `repo add` (M1-17), and the worktree list for a registered repo id (M1-18). File reads go through `os.Root` opened at the worktree root.
+  - Strategy: apply the one ADR-0014 names. Under (A) the shadow directory lives where ADR-0014 says, never inside the user's repository, and is refreshed when HEAD changes; add one test per repository-local setting ADR-0014 lists as unseen (finding V3-04 says these need tests). Under (D) only the plumbing commands of ADR-0014 run in place. The package reports whether uncommitted line counts, uncommitted patches and committed patches are available, so M1-19 and M1-28 can label and degrade.
+  - It never fetches: no method contacts a remote, and `--no-lazy-fetch` stops a promisor fetch.
+  - Regression: the M1-15 suite runs against every exported method. A scan test fails when non-test code outside `gitrun` runs the git tool through `proc`.
+  - `README.md`: a short section "What Signalbox runs in your repository", taken from ADR-0014. It names the git commands, the programs that never run (fsmonitor, hooks, external diff, textconv, filters, signing) and the repository-local settings Signalbox does not see under the chosen strategy.
+  - Branch: `feat/git-runner`
+- **Out of scope:**
+  - Registration logic and the repo record: M1-17. The worktree and change passes: M1-18, M1-19. Scheduling and repo health: M1-20.
+  - The diff routes and their byte and file caps: M1-28. A fresh HEAD read for a pinned approval: M2-11.
+  - The `gh` runner: M1-22. The subprocess mechanics: M1-14.
+  - Computing uncommitted line counts in Go under (D): not in V1; ADR-0014 lists the loss.
+  - Turning the version error into a repo health reason: M1-20. The git prerequisite in the user guide: M0-44 and M2-66. The installer's own git call in the CLI process: M2-55.
+- **Tests first:** integration tests use `gitfix` and the M1-15 vector fixtures.
+  - T1 `should_fire_no_marker_when_every_exported_method_runs_on_every_planted_vector` (integration, `internal/collectors/gitrun/vectors_test.go`): a reflection check fails when an exported method is missing from the suite.
+  - T2 `should_carry_the_fixed_flags_when_any_method_builds_its_arguments` (unit): fixed flags first, diff flags on diff methods, `--end-of-options` before revisions and `--` before paths.
+  - T3 `should_refuse_when_worktree_id_is_not_enumerated_for_a_registered_repo` (unit): a fake runner records zero calls.
+  - T4 `should_treat_branch_named_like_an_option_as_data_when_resolving_refs` (integration): a fixture ref `refs/heads/--output=<path>` gives a validation error and no file at the path.
+  - T5 `should_reject_ref_when_check_ref_format_fails` (integration, table): `--output=x`, `-h`, `@{-1}`, a dash-leading name, and names with a space, a quote, a newline and a non-ASCII byte each give a validation error or a correctly decoded value.
+  - T6 `should_refuse_path_when_it_escapes_the_worktree_root` (integration): `..` segments, an absolute path and a symlink that points outside.
+  - T7 `should_run_nothing_when_a_worktree_holds_a_planted_bare_repository` (integration): finding V2-07's vector, with `core.worktree` and `core.fsmonitor` set. In the review git 2.56.1 exited 128 and ran nothing once `safe.bareRepository=explicit` was passed.
+  - T8 `should_finish_without_error_when_another_process_holds_the_index_lock` (integration).
+  - T9 `should_return_typed_error_when_git_times_out_or_exits_nonzero` (unit, fake runner): the error names the method and the exit code and carries no output text.
+  - T10 `should_fail_when_a_git_call_site_exists_outside_gitrun` (unit): the scan fails on a planted `testdata` tree and passes on the module.
+  - T11 `should_refuse_every_method_when_git_is_older_than_the_floor` (unit, fake runner, table): 2.43.0, 2.44.0 and an answer that is not a version are refused and only `git version` was started; 2.45.0 passes.
+  - T12 `should_report_capped_output_when_the_cut_falls_between_two_records` (unit, fake runner).
+  - Check: the README section names every vector class of M1-15.
+- **Acceptance:**
+  - The planted-vector suite passes for every exported method, and a new method without a suite entry fails the test run (T1).
+  - Every call carries the fixed flags and follows the argument rules (T2). No name that looks like an option is read as one, and no file is created (T4, T5).
+  - An unknown repo or worktree id is refused before a process starts (T3). No file outside a worktree root is read (T6). A planted bare repository runs nothing (T7).
+  - A held `index.lock` neither fails nor blocks a call, and the runner creates no lock file in the user's repository (T8).
+  - A timeout or a non-zero exit returns a typed error; nothing panics (T9).
+  - No method returns a capped list as a complete one (T12).
+  - Non-test code starts git only in `gitrun` (T10).
+  - With a git older than 2.45.0 nothing but `git version` runs, and the error names both versions (T11).
+  - The README section names the git commands, every vector class of M1-15 and the unseen settings of ADR-0014.
+- **Verify:** from the repository root:
+  - `go test -race ./internal/collectors/gitrun/`
+  - `go test -race -tags=integration ./internal/collectors/gitrun/ ./internal/testutil/gitvectors/`
+  - `grep -n 'What Signalbox runs in your repository' README.md` prints one heading.
+  - `make test` and `make ci`
+- **Covers:** RA-027, RA-054, RA-210, RA-211, RB-172
+- **Resolves:** V3-04 (one git package, the subcommand allow-list, fixed flags, the call-site test), V3-05 (argument and ref rules), V2-07 (path policy, `safe.bareRepository=explicit`, `os.Root`).
+- **Decisions:** D-08: the strategy recorded in ADR-0014 by M1-15; default (A), fallback (D).
+- **Size:** L (estimate under (D): production code about 300 lines, tests about 600 lines; the README is not counted). Split point: under (A), or past 400 lines, keep here the core, the version check, the flags, ref validation, the registry, the probe and worktree-list methods, the vector suite and the scan. The change and diff methods, the shadow directory and the `os.Root` file read come second and get an id from the orchestrating session; they land before M1-19 and M1-28.
+- **New dependencies:** none
+
+### M1-17 · Register repositories through the daemon and the CLI
+
+- **Goal:** `signalbox repo add <path>` registers a repository through the running daemon, which stores one opaque id per canonical git common directory with its default branch and pinned GitHub identity, so collectors know where they may run git and the poller knows which repository to ask about.
+- **Risk:** high — public interface (one route, two commands and their exit codes) and persisted repo records and audit entries. Write `tasks/M1-17/spec.md` before code. It links `tasks/collectors/spec.md` and `tasks/wire-contract-v1/spec.md` with `routes.md` and `lifecycle.md` (the identity rules), all approved at gate M0-18, and repeats this card's scope, acceptance and verification. An independent review runs before the branch is merged into `develop`. Registration only adds rows and a repeat changes nothing, so there is no data-loss path.
+- **Depends on:** M1-04, M1-08, M1-10, M1-16
+- **Unblocks:** M1-18, M1-44, M2-04, M2-07, M2-57
+- **Parallel:** M1-32, M1-34. Single-writer files: the `internal/cli` command table and `internal/api/routes.go` (one handler task at a time). Say so in `tasks/M1-17/todo.md` and merge `develop` in before review.
+- **Scope:**
+  - Route `POST /api/v1/repos`, operator class: register the handler for the row M1-03 listed. Decode with the strict operator decoder of `internal/api/decode` (M1-04). Errors use the catalogue codes and the JSON envelope. Until M2-03 and M2-05 the operator class is protected only by the request checks of M0-29.
+  - Registration, in the daemon: probe the path through the `gitrun` registration probe (M1-16). Identity is the canonical absolute git common directory with symlinks resolved, so a linked worktree, a subdirectory and a symlinked path all name one repo. Create an opaque repo id. Derive the display name by the rule in `lifecycle.md`.
+  - Verified in the review on git 2.56.1: from a linked worktree `rev-parse --path-format=absolute --git-common-dir` returns the main repository's git directory, and `remote get-url origin` exits 2 when there is no origin. `remote get-url` has not been run against the planted vectors; like every `gitrun` method it must pass the M1-16 suite.
+  - Default branch: found by the rule in `tasks/collectors/spec.md` and checked with `check-ref-format --branch` before it is stored (finding V3-05). If the spec has no fallback for a repository without a remote default, record a Needs decision.
+  - GitHub identity: parse host, owner and name from the origin URL, drop any user or password part, and store the three values or null. The URL forms to accept and the hosts that count as GitHub follow the collectors spec. The review names no forms; https, scp-like and `ssh://`, each with an optional `.git`, are the candidates. The raw URL is neither stored nor logged.
+  - Refuse a path that is not a repository, and a bare-repository layout. Finding V2-07: git commands still work inside a linked worktree of a bare repository, so the probe must detect that layout itself. The `bare` entry of the worktree list is the candidate signal; the review saw it only with an explicit git directory, and T7 proves it from inside the worktree. The same common directory returns the existing repo and adds no row.
+  - Writes: the repo row with source `api`, validated and redacted as `internal/ingest.UpsertRepo` (M0-32) does it, and one audit entry through `store.Audit().Append` (M1-10), with what was asked and the outcome. Both go into one transaction of the commit-and-publish function of M0-32. A refusal writes the audit entry alone. The server sets actor, channel and time.
+  - CLI: `repo add <path>` and `repo list` join the command table. `repo add` makes the path absolute against its own working directory and posts it. `repo list` prints one line per repo from the repo summaries in `GET /api/v1/snapshot` (M0-33); `GET /api/v1/repos` is M1-27's and lands later.
+  - Finding the daemon: both commands take `--data-dir`, then `SIGNALBOX_HOME`, then the default directory, and read the address from the runtime file of that directory with the resolver of `internal/datadir` (M0-23). There is no address flag, so M2-04 can move them to the socket without a change to their flags. With no runtime file there, no daemon runs there: the command fails and dials nothing, so no test can reach port 4310. The commands use loopback TCP until then, never open the database, and exit 1 with a "daemon not running" message that names the data directory and `signalbox serve` when they cannot connect.
+  - Branch: `feat/repo-registration`
+- **Out of scope:**
+  - `GET /api/v1/repos` and `GET /api/v1/repos/{id}`: M1-27. `signalbox status`: M1-44.
+  - Enumerating worktrees and creating cards: M1-18. Starting collection for the new repo: M1-20.
+  - Passing `-R` on every `gh` call: M1-22. The health reason for an origin that no longer matches the pinned identity (finding V3-16): M1-20. The refusal of this route in simulate mode: M1-31.
+  - The operator session and capability classes: M2-03, M2-05. Moving the CLI to the Unix socket: M2-04. `init-claude --repo` registering through this path: M2-57.
+  - Removing or renaming a registered repository: not in V1. Editing its policy: M2-21.
+  - New columns: the `repos` columns come from migration 0001 (M0-31). If one is missing, stop; a migration is its own high-risk task.
+- **Tests first:** integration tests use `gitfix` repositories, an in-process daemon on an ephemeral port and a temporary data directory.
+  - T1 `should_return_same_repo_id_when_two_worktree_paths_of_one_repository_are_added` (integration, `internal/api/repos_test.go`).
+  - T2 `should_return_same_repo_id_when_path_is_a_symlink_or_a_subdirectory`; T3 `should_create_two_repo_ids_when_two_clones_share_one_origin` (integration).
+  - T4 `should_pin_github_owner_and_name_when_origin_is_a_github_url` (unit table for the URL parser, plus one integration case).
+  - T5 `should_drop_credentials_when_origin_url_carries_a_user_or_password` (unit): the secret is assembled at run time.
+  - T6 `should_store_null_github_identity_when_origin_is_absent` (integration).
+  - T7 `should_refuse_when_path_is_a_bare_repository` (integration): the bare repository itself and a linked worktree of one; T8 `should_refuse_when_path_is_not_a_git_repository`. Both answer with the JSON envelope and write no row.
+  - T9 `should_reject_default_branch_when_its_name_fails_ref_validation` (integration).
+  - T10 `should_reject_body_when_it_has_an_unknown_field` (integration): the validation code with a field list.
+  - T11 `should_write_audit_entry_when_repo_is_registered` (integration): server-set actor and channel; a refusal also leaves one entry. With a planted fault in the audit write there is no repo row.
+  - T12 `should_exit_1_with_daemon_not_running_message_when_cli_cannot_connect` (integration, built binary): `--data-dir` names an empty temporary directory; exit code 1, the message with that directory on stderr, nothing on stdout, and nothing is dialled.
+  - T13 `should_print_one_line_per_repo_when_repo_list_runs` (integration, built binary).
+- **Acceptance:**
+  - Any path inside one repository, including a linked worktree and a symlink, returns the same repo id and one row; two clones of one origin get two ids (T1 to T3).
+  - A GitHub origin stores host, owner and name without credentials; a repository with no origin stores null (T4 to T6).
+  - A bare layout, a non-repository, an invalid default branch name and a malformed body are refused with the documented code, and no row is written (T7 to T10).
+  - Every accepted registration and every refusal leaves one audit entry whose actor the caller could not set, and no repo row exists without its entry (T11).
+  - With no daemon, both commands exit 1, name the data directory and create no data directory or database (T12). Neither command has an address flag. `repo list` shows what was registered (T13).
+  - `make gen-check` reports no drift in `docs/api/routes.md`.
+- **Verify:** from the repository root:
+  - `go test -race ./internal/api/... ./internal/cli/...`
+  - `go test -race -tags=integration ./internal/api/... ./internal/cli/... ./cmd/signalbox/`
+  - `make gen-check`, `make test` and `make ci`
+- **Covers:** RA-035, RA-049, RA-051, RA-101, RB-181
+- **Resolves:** V2-13 (identity by common directory, opaque id, GitHub identity or null), V3-05 (validation at registration), V3-16 (host, owner and name pinned at `repo add`), V2-01 (the CLI calls the daemon; the registration route).
+- **Decisions:** D-06, default (a): an opaque repo id from the canonical git common directory. M2-57 registers through this same path.
+- **Size:** M (estimate: production code about 230 lines, tests about 450 lines). Split point: the route with registration, identity and the audit entry first; the two commands second.
+- **New dependencies:** none
+
+### M1-18 · Enumerate worktrees and resolve task identity
+
+- **Goal:** One collection pass gives each registered repo one card per worktree and branch, with its HEAD, without any agent or hook; and one resolver maps a working directory to its repo, worktree and branch for later hook events.
+- **Risk:** high — creates and cancels persisted task records from what git reports in the user's repositories, under the identity contract (D-06). A wrong key duplicates or merges cards, and a misread list could cancel live cards. Write `tasks/M1-18/spec.md` before code. It links `tasks/collectors/spec.md` (approved at gate M0-18) and the identity rules in `tasks/wire-contract-v1/lifecycle.md`, and repeats this card's scope, acceptance and verification. An independent review runs before the branch is merged into `develop`.
+- **Depends on:** M1-17, M0-05, M1-12, M1-09, M1-48
+- **Unblocks:** M1-19, M1-23, M2-45
+- **Parallel:** M1-22, M1-32. Single-writer files: none. It calls existing `internal/ingest` methods and adds none.
+- **Scope:**
+  - `internal/collectors`, the worktree pass for one repo id: call the `gitrun` worktree-list method (`worktree list --porcelain -z`), parse with `internal/gitparse`, skip bare and prunable entries, record a detached HEAD with a null branch, and take the HEAD id from the list, checked by the `gitparse` validator (40 hex; the M0-05 validator also accepts 64). The pass is a function; M1-20 schedules it.
+  - Hand the enumerated worktrees to the `gitrun` registry. This is the only source of places where git may run (finding V2-07).
+  - Identity: one card per registered repo, canonical worktree path and branch. A detached worktree is keyed by its path alone. The branch in the key is the exact ref name; it is a typed field, so redaction never changes it. The server creates the task id, and the same key always gives the same id.
+  - A new card is written through `internal/ingest.UpsertTask` with source `git`, a null agent, the harness value for unmanaged worktrees from `internal/domain`, and `advisory_only`. The title and the first stage follow `lifecycle.md`; the review's default for an unmanaged worktree is `working` until the poller reports an open pull request (M1-23).
+  - A repeated pass writes HEAD, branch and worktree path only, through the git-facts method of M1-48. Title, agent, harness and turn state that a runner or a session set stay as they are, and so do the pull request fields.
+  - A worktree on the repo's stored default branch gets no card here; its card appears when a session attaches (M2-45). The resolver still knows it.
+  - Removal: a card whose worktree is missing from a complete, successful list (a prunable entry counts as missing) gets the worktree-removed event through `ApplyLifecycle` (M1-48). The pass never writes a stage itself. A failed, timed-out or truncated list changes no card.
+  - Edge cases of the list; `tasks/M1-18/spec.md` states the result of each. A HEAD of all zeros passes the validator but names no commit (a branch without a commit, or a damaged worktree), so it is never stored as a HEAD id. A record can have neither a branch nor `detached`. A locked worktree whose directory is gone is not marked prunable, so it counts as listed and its card stays.
+  - A listed branch name that fails ref validation creates no card and is reported in the pass result (finding V3-05).
+  - Resolver: from an absolute, symlink-resolved working directory to repo id, worktree and branch, by longest path-prefix match against the enumerated worktrees. It never runs git in the given directory. Outside every registered repo it answers "not registered".
+  - Branch: `feat/worktree-collector`
+- **Out of scope:**
+  - Changed paths, merge base and diff statistics: M1-19. Cadence, single flight, back-off and repo health entries: M1-20.
+  - Pull request state and the move to `in_review`: M1-23. Overlaps: M1-21.
+  - Sessions, the default-branch card and hook use of the resolver: M2-45. Stale and offline flags apply only to cards with a session: M2-18.
+  - Runner upserts that attach to a card this pass made, and the ingest credential they get: M2-06, by the match key that M2-01 fixes.
+  - What happens when a canceled card's worktree and branch reappear, or when a worktree switches branch: send the event and follow the row of `lifecycle.md` (M0-12, M1-12). If it has no row, record a Needs decision; do not invent one.
+- **Tests first:** integration tests use `gitfix`, the real `gitrun` and a temporary store.
+  - T1 `should_create_one_card_per_worktree_when_repo_has_three_worktrees` (integration, `internal/collectors/worktrees_test.go`): each card has source `git`, a null agent, the unmanaged harness value and `advisory_only`.
+  - T2 `should_set_null_branch_when_worktree_is_detached` (integration).
+  - T3 `should_skip_bare_and_prunable_entries_when_listing` (integration).
+  - T4 `should_not_create_card_when_worktree_is_the_default_branch_and_has_no_session` (integration).
+  - T5 `should_keep_card_id_when_the_same_worktree_and_branch_are_seen_again` (integration): two passes, the same ids, no second row; one branch has a name that looks like a token.
+  - T6 `should_cancel_card_when_its_worktree_is_removed` (integration): stage `canceled`, `completedAt` set, one timeline entry.
+  - T7 `should_cancel_no_card_when_worktree_list_fails_or_times_out` (unit, fake `gitrun`).
+  - T8 `should_create_no_card_when_listed_branch_fails_ref_validation` (integration): a detached worktree whose HEAD is pointed with `symbolic-ref` at a ref made with `update-ref`, short name starting with a dash. The review built this on git 2.56.1 and the worktree list reported the branch.
+  - T9 `should_resolve_nested_cwd_to_its_worktree_when_path_is_inside_one` (unit, table): a worktree nested in another, a sibling whose name shares a prefix, and a path outside every repo.
+  - T10 `should_keep_runner_and_session_fields_when_the_collector_pass_repeats` (integration): between two passes the test sets title, agent, harness, turn state and pull request number the way their own sources do.
+  - T11 `should_store_no_head_id_when_worktree_head_is_all_zeros` (integration): a worktree on a branch without a commit.
+  - T12 `should_keep_card_when_a_locked_worktree_directory_is_gone` (integration).
+  - T13 `should_return_the_documented_result_when_entry_has_neither_branch_nor_detached` (unit, fake `gitrun`).
+- **Acceptance:**
+  - A repository with three linked worktrees on branches shows three cards with branch and HEAD; the default-branch worktree shows none (T1, T4).
+  - A detached worktree gets a card with a null branch; bare and prunable entries get none (T2, T3).
+  - Repeated passes never duplicate a card or change its id (T5), and change no field that the collector does not own (T10).
+  - A removed worktree cancels its card through the reducer, with the timeline entry (T6). A failed list cancels nothing (T7); this is the guard against losing cards to a git error.
+  - A listed branch name is used only after `gitrun` has validated it, and an invalid one creates no card (T8).
+  - The three edge cases of the list give the results the task spec states (T11 to T13).
+  - The resolver returns the innermost worktree, or "not registered", and starts no process (T9).
+- **Verify:** from the repository root:
+  - `go test -race ./internal/collectors/`
+  - `go test -race -tags=integration ./internal/collectors/`
+  - `make test` and `make ci`
+- **Covers:** RA-054, RA-065, RA-074, RA-105, RA-156, RA-166, RA-209, RA-210, RA-212, RB-166, RB-172, RB-181
+- **Resolves:** V2-10 (task identity and the cwd resolver; sessions attach in M2-45), V3-06 (the worktree list: bare, prunable and detached entries), V3-01 (the unmanaged-worktree card shape; removal goes through the reducer).
+- **Decisions:** D-06, default (a): one card per registered repo, worktree and branch; the default-branch worktree shows only with a session. D-07, default (a): unmanaged worktrees are read-only, and a removed worktree's card is `canceled`.
+- **Size:** M (estimate: production code about 210 lines, tests about 430 lines). Split point: the worktree pass with the card writes first, the resolver second.
+- **New dependencies:** none
+
+### M1-19 · Collect changed paths and diff statistics
+
+- **Goal:** Each card carries its changed and untracked paths and the insertions, deletions and files changed against its merge base, labelled with what the numbers include, so the board and the proof tab never claim more than git reported.
+- **Risk:** high — runs git in the user's repositories on every pass and produces the diff statistics the operator relies on as proof. A wrong base, a silent cap or a failed call shown as zero would mislead a merge decision. Write `tasks/M1-19/spec.md` before code. It links `tasks/collectors/spec.md` (command set and caps; approved at gate M0-18) and the ADR-0014 result, and repeats this card's scope, acceptance and verification. An independent review runs before the branch is merged into `develop`.
+- **Depends on:** M1-18
+- **Unblocks:** M1-20, M1-21, M1-28, M2-12
+- **Parallel:** M1-22, M1-36. Single-writer files: none.
+- **Scope:**
+  - `internal/collectors`, the change pass for each enumerated worktree that has a card. Every git call is a typed `gitrun` method; this task adds no flag and no call site.
+  - Path set: changed tracked paths plus untracked paths that are not ignored, repo-relative, slash-separated, with the exact bytes of the `-z` output. A rename counts under both names. Under (D) the sources are `diff-files --name-only -z`, `diff-index --cached --name-only -z HEAD`, `ls-files --others --exclude-standard -z` and the committed names of `diff-tree -r --name-only -z`, without `-M`, so a rename lists the old and the new name; a file that was only touched is still listed (finding V3-04). Under (A) the source is status in the shadow directory.
+  - Repeated paths: in a merge conflict `diff-files` prints a path twice (with `--numstat` first as 0 and 0) and `ls-files` prints it once per stage. The path set holds each path once.
+  - Cap: the path count has a cap from the collectors spec. At the cap, stop reading, set `truncated`, and report every count as a lower bound.
+  - Base: resolve `refs/remotes/origin/<default>` first, then `refs/heads/<default>`, each to an object id, then take the merge base with HEAD. The daemon never fetches, so a stale remote-tracking ref is used as it is. The resolver is exported: M1-28 takes its base from it, so the file list and the card cannot disagree.
+  - Statistics: insertions, deletions and files changed against the merge base, with one basis label from `internal/domain`. Under (A): including uncommitted work. Under (D): committed only, from `diff-tree -r -M --numstat -z <merge-base> HEAD`. With `-M` a pure rename counts as one file with no changed line, as in `git diff --numstat`; without it git counts a full delete and a full add. With no base ref or no merge base: unknown. A binary file counts as a changed file with no line counts. `diff-files --numstat` is never used: it ran clean filters in the review.
+  - The path list always includes uncommitted and untracked paths, whatever the label on the numbers.
+  - Unknown base: return a note for the repo (`no base ref` or `no merge base`); the scheduler records it as the repo health reason (M1-20). A failed git call returns an error and leaves the card's last values in place; it never writes zeros. A line count above the largest int is refused by the parser as malformed and counts as a failed call.
+  - Store the path set and update the card through the change-facts method of M1-48, and only when the path set, the numbers, the label or `truncated` differ from the stored card, so an idle worktree causes no store write and no stream event.
+  - Branch: `feat/diff-collector`
+- **Out of scope:**
+  - Overlaps, the `lock_conflict` timeline event and `sensitivePathsTouched`: M1-21.
+  - Per-file patches and the diff routes: M1-28. Rendering: the proof tab (M1-39) and the worktree tab (M1-41).
+  - Cadence, back-off and the repo health entry: M1-20.
+  - Line counts for uncommitted work under (D): not computed in V1; ADR-0014 lists the loss.
+  - A flush of statistics when a turn stops: none; the scheduled pass is the only source.
+  - What a shallow clone and a changed submodule pointer show: the collectors spec decides it (M0-15), and T12 and T13 test it. Every diff runs with `--ignore-submodules=all`, which hides a changed pointer.
+- **Tests first:** integration tests use `gitfix` and the real `gitrun`; expected numbers come from the fixture's own hermetic `git diff --numstat`.
+  - T1 `should_match_git_numstat_when_branch_has_committed_changes_and_a_rename` (integration, `internal/collectors/changes_test.go`): the fixture renames a file, so the test fails without `-M`; the label matches the ADR-0014 strategy.
+  - T2 `should_list_uncommitted_edit_in_path_set_when_file_is_modified_but_not_committed` (integration).
+  - T3 `should_include_untracked_file_in_path_set_when_it_is_not_ignored` (integration): an ignored file is absent, and each file of an untracked directory is listed. In the review plain status collapsed such a directory to one entry. `ls-files --others --exclude-standard -z` lists each file (run on git 2.56.1 on 2026-12-26).
+  - T4 `should_report_rename_under_both_names_when_a_file_is_renamed`; T5 `should_count_binary_file_without_line_counts_when_numstat_reports_dashes` (integration).
+  - T6 `should_keep_exact_name_bytes_when_path_has_a_space_or_a_non_ascii_byte` (integration).
+  - T7 `should_use_local_default_branch_when_remote_tracking_ref_is_absent` (integration): with both refs present the remote-tracking ref wins.
+  - T8 `should_label_statistics_unknown_when_no_base_ref_exists` (integration): also when HEAD and the base share no merge base; the note is returned.
+  - T9 `should_set_truncated_when_path_count_exceeds_cap` (unit, fake `gitrun` output).
+  - T10 `should_keep_last_values_when_a_git_call_fails` (unit, fake `gitrun`): also when a line count is too large to parse.
+  - T11 `should_not_publish_event_when_nothing_changed` (integration): the second pass makes no ingest call.
+  - T12 `should_show_the_documented_result_when_clone_is_shallow` (integration).
+  - T13 `should_show_the_documented_result_when_a_submodule_pointer_changed` (integration).
+  - T14 `should_list_path_once_when_it_is_in_a_merge_conflict` (integration).
+- **Acceptance:**
+  - For committed changes the three numbers equal git's own numstat, and the label is the one the chosen strategy allows (T1).
+  - The path set holds only paths, never a status letter. Uncommitted and untracked paths appear in it under either strategy; renames and names with spaces or non-ASCII bytes are exact (T2 to T6). A path in a merge conflict appears once (T14).
+  - The base is the remote-tracking default branch, else the local one. With neither, or with no merge base, the label is unknown and no number is shown as zero (T7, T8). A shallow clone and a changed submodule pointer give the result the collectors spec states (T12, T13).
+  - Past the cap `truncated` is set and counts read as lower bounds (T9).
+  - A failed call changes nothing on the card (T10). An unchanged worktree causes no write and no event (T11).
+- **Verify:** from the repository root:
+  - `go test -race ./internal/collectors/`
+  - `go test -race -tags=integration ./internal/collectors/`
+  - `make test` and `make ci`
+- **Covers:** RA-008, RA-065, RA-074, RA-108, RA-175, RA-209, RA-210, RA-213, RA-214, RB-100, RB-105, RB-172, RB-181
+- **Resolves:** V3-06 (the path set with a cap, base resolution, labelled statistics, the `unknown` case).
+- **Decisions:** D-08: the label follows the ADR-0014 result. (A) gives numbers that include uncommitted work; (D) gives committed-only numbers.
+- **Size:** M (estimate: production code about 210 lines, tests about 430 lines). Split point: the path set with its cap first; the base resolver and the statistics second.
+- **New dependencies:** none
+
+### M1-20 · Schedule git collection with isolation per repo
+
+- **Goal:** The daemon collects every registered repo on a schedule, each in its own supervised goroutine, so a slow, failing or panicking repository gets a health reason and delays nothing else.
+- **Risk:** high — long-running scheduling of subprocesses against the user's repositories inside the daemon. A fault here can stall collection without a sign, flood a repository with git processes or take the daemon down. Write `tasks/M1-20/spec.md` before code. It links `tasks/collectors/spec.md` (cadences and caps; approved at gate M0-18) and repeats this card's scope, acceptance and verification. An independent review runs before the branch is merged into `develop`.
+- **Depends on:** M1-19, M1-11, M0-35
+- **Unblocks:** M1-25, M1-46, M2-46
+- **Parallel:** M1-21, M1-23. Single-writer files: none. Starting the scheduler edits the service wiring of `serve` (M0-35), not the command table.
+- **Scope:**
+  - `internal/collectors`, the git scheduler: one goroutine per registered repo, started for stored repos when the daemon starts and for a new repo when it is registered, so `repo add` needs no restart. After a start the first pass of every stored repo begins at once, not after one interval. Each tick runs the worktree pass (M1-18) and then the change pass (M1-19) for that repo.
+  - Simulate mode: `serve --simulate` neither builds nor starts this scheduler, so no git process ever runs for a simulated repo.
+  - Cadence on `internal/clock`: every 5 s while the repo is active and every 30 to 60 s when idle. Active means that a change was seen within the recent-change window or that the repo has a live session. The scheduler has two inputs per repo: a live-session signal, and a refresh request that starts the next pass at once. M2-46 sends both; until then recent change alone decides. The window and the idle interval come from the collectors spec and sit in one options struct with defaults, so tests can shorten them. This task adds no flag, environment variable or settings key.
+  - Single flight: a tick that falls due while the repo's previous pass still runs is skipped, not queued. The global process limit of `internal/proc` still applies.
+  - Failure: a pass error (timeout, non-zero exit, parse error) sets that repo's health entry through `ingest.SetRepoHealth` (M1-09) with source git and a reason, then delays the next pass with the `proc` back-off helper. The next successful pass clears the git entry only, never a GitHub reason, and resets the delay. The "git too old" error of M1-16 is such a reason and names both versions. The entry is written when the reason changes, not on every failed tick.
+  - A pass that succeeds with a note from M1-19 (`no base ref`, `no merge base`) sets the health reason and keeps the normal cadence.
+  - A pass whose origin URL no longer gives the host, owner and name pinned at registration (the parser of M1-17) sets a health reason, keeps the pin and keeps the normal cadence (finding V3-16).
+  - Supervision: each goroutine recovers its own panics (a `recover` covers only its own goroutine), logs through `internal/logx` (M1-11) with the repo id, sets the health entry and restarts after back-off. No error or panic stops the daemon or another repo.
+  - Shutdown: when `serve` cancels the context, no new pass starts, a running git child is killed by `proc` through its context, and `Stop` returns once every goroutine has ended, before the store closes.
+  - Branch: `feat/git-scheduler`
+- **Out of scope:**
+  - The GitHub polling schedule, rate reserve and local-only mode: M1-25, which follows the same isolation pattern.
+  - The health banner in the UI: M1-43. The end-to-end check with real git and a failing second repo (AC-M1-2): M1-46.
+  - Sending the live-session signal and the refresh request: M2-46. Configuration keys for the cadence (finding V3-08): not in V1; the defaults of the options struct apply.
+  - The refusal of `POST /api/v1/repos` in simulate mode: M1-31.
+  - The policy tick for stale and offline flags: M2-18.
+- **Tests first:** unit tier with `testing/synctest`, the manual clock, fake passes and a fake ingest, in `internal/collectors/scheduler_test.go`, unless marked. No real sleep.
+  - T1 `should_keep_collecting_second_repo_when_first_repo_times_out`
+  - T2 `should_set_repo_health_with_reason_when_git_fails`: one write while the same failure repeats.
+  - T3 `should_clear_repo_health_when_next_pass_succeeds`
+  - T4 `should_back_off_after_repeated_failures_and_reset_after_success`
+  - T5 `should_not_start_second_pass_when_first_is_still_running`
+  - T6 `should_slow_to_idle_cadence_when_repo_has_no_recent_change`; T7 `should_return_to_fast_cadence_when_a_change_is_seen`
+  - T8 `should_recover_and_report_when_collector_panics`: the panicking repo restarts and the other repo keeps its cadence.
+  - T9 `should_start_collecting_a_repo_when_it_is_registered_after_start`
+  - T10 `should_start_no_pass_and_end_every_goroutine_when_shutdown_begins`: the `synctest` bubble ends with no goroutine left.
+  - T11 `should_start_no_collector_when_daemon_runs_in_simulate_mode` (integration, in-process daemon): the `proc` fake records zero calls and no repo gets a health entry.
+  - T12 `should_set_repo_health_when_origin_no_longer_matches_the_pinned_identity`; T13 `should_report_both_versions_in_repo_health_when_git_is_too_old`
+  - T14 `should_start_collecting_stored_repos_when_the_daemon_starts`: the first pass runs without the clock moving.
+  - T15 `should_keep_card_ids_when_the_daemon_restarts` (integration, a temporary database that is closed and opened again, real git through `gitfix`).
+  - T16 `should_keep_fast_cadence_when_a_session_is_live`; T17 `should_run_a_pass_at_once_when_a_refresh_is_requested`: a request during a running pass starts no second one.
+  - T18 `should_leave_the_github_reason_when_a_git_pass_recovers`
+- **Acceptance:**
+  - With two repos, a timeout, an error or a panic in one never changes the other's cadence and never ends the process (T1, T8).
+  - A failing repo shows a health entry with a reason, and the next success clears it (T2, T3) without touching the GitHub reason (T18). An unusable git version and an origin that no longer matches the pin are such reasons (T12, T13). Repeated failures space out up to the cap (T4).
+  - One repo never has two passes running (T5).
+  - Measured on the manual clock, passes run every 5 s when active and at the idle interval otherwise (T6, T7).
+  - A repo registered while the daemon runs is collected without a restart (T9). Stored repos are collected at once after a restart, on the same cards (T14, T15).
+  - In simulate mode no scheduler goroutine and no git process starts (T11).
+  - A live session keeps the fast cadence, and a refresh request starts a pass without breaking single flight (T16, T17).
+  - After shutdown no scheduler goroutine remains and every pass context is cancelled (T10); `proc` then kills a running child, which M1-14 proves.
+  - The scheduler takes time only from `internal/clock`; the M0-03 scan for `time.Now` and `time.Sleep` stays green.
+- **Verify:** from the repository root:
+  - `go test -race ./internal/collectors/`
+  - `go test -race -tags=integration ./internal/collectors/` (the M1-18 and M1-19 tests stay green with the scheduler wired in)
+  - `make test` and `make ci`
+- **Covers:** RA-026, RA-054, RA-065, RA-209, RA-210, RB-163, RB-164, RB-165, RB-172
+- **Resolves:** V3-08 (git cadence, single flight, timeout to repo health, back-off; the GitHub side is M1-25).
+- **Decisions:** none
+- **Size:** M (estimate: production code about 230 lines, tests about 460 lines). Split point: the loop with cadence, single flight, failure and supervision first; the live-session signal, the refresh request and the origin check second.
+- **New dependencies:** none
+
+### M1-21 · Detect overlaps and protected-path matches
+
+- **Goal:** Two tasks that change the same file in one repo are flagged on both cards, and each card lists the protected paths it touches, so conflicting and sensitive edits are visible before review.
+- **Risk:** routine — a pure evaluator over the path sets M1-19 collects; no new interface, schema or dependency, and writes go only through existing ingest methods. Notes and the red and green runs go in `tasks/M1-21/todo.md`.
+- **Depends on:** M1-19, M0-04, M1-49
+- **Unblocks:** M1-30, M1-46, M2-21, M2-27, M2-52, M3-02
+- **Parallel:** M1-20, M1-23. No single-writer file. Keep the wiring in its own file so it does not touch the scheduler files of M1-20. Add no public method to `internal/ingest`.
+- **Scope:**
+  - `internal/policy/overlap`: a pure function over the tasks of one repo. Input per task: id, stage, default-branch flag and the changed-path set from M1-19 (paths that differ from the merge base in commits, the index, the working tree or untracked files). Output per task: the conflicting task ids and the shared paths. A set that M1-19 marked `truncated` is compared as it stands, so its result is a lower bound.
+  - Rule: same repo, both stages non-terminal (not `done`, `failed` or `canceled`), neither task is the default-branch worktree, and the two sets share an exact repo-relative path. A rename counts under its old and its new name. Uncommitted edits count. The rule needs names only, so it holds under either git strategy from M1-15. V1 warns only: an overlap opens no escalation and applies no hold.
+  - Ignore list: paths on the repo's ignore list are removed before the comparison. The default is the lockfile names of the overlap definition in `tasks/wire-contract-v1/lifecycle.md`, or of the list it links. Keep them as one named constant: it is the only source until M2-21 makes the list editable.
+  - `sensitivePathsTouched`: a function that returns the task's changed paths that match the repo's `protectedGlobs`, using `internal/glob` (`Compile`, `Match`, `CleanRel`). The read model (M1-08) calls it on read; the result is not stored. A pattern that does not compile is skipped and logged through `internal/logx`; it never stops the pass. Match only with a `Pattern` that `Compile` returned, because a zero one matches every path. `claimedPaths` stays an empty array.
+  - Timeline, wired in `internal/collectors`: after each change pass, evaluate the repo and record one `lock_conflict` timeline event per task whose conflict set changed, through `ingest.RecordTimeline`. The write names every task of the old and the new set as affected, so that M1-49 publishes each of their cards again after the commit. Compare with the set that the task's last `lock_conflict` event recorded, not with memory, so an unchanged pass or a restart records nothing. The contract drops the `metadata` map of spec line 288, so the set sits in a column of `timeline_events` that is not on the wire. The store spec (M0-13) names the column and migration 0002 (M1-06) creates it.
+  - Cards: the read model (M1-08) keeps its conflict list behind one function. Make it call this evaluator, so the card, the badge and the timeline agree. The other task's row does not change when a conflict appears; its card is published again because the write above names it (the table in `tasks/wire-contract-v1/stream.md`).
+  - Branch: `feat/overlap-detection`
+- **Out of scope:**
+  - The conflict badge (M1-36) and the overlap warnings in the Worktree tab (M1-41)
+  - AC-M1-2 with three worktrees and an in-process daemon (M1-46)
+  - Editing the ignore list and validating globs on save (M2-21)
+  - Protected-path changes that bypassed the gate (M2-52)
+  - Explicit claims, `claimedPaths` and `POST /api/v1/locks/check` (M3-02)
+  - A risk level for the changes of a task. V1 rates risk per tool call only (M2-47), so the risk level of the card stays null with a reason (M1-01) and M1-39 shows "not assessed".
+  - Case-insensitive volumes: matching is byte-exact here, for overlaps and for `sensitivePathsTouched`. The review left the point unverified (V3-19). M2-47 settles it for the gate only, so record it as a gap (plan section 10).
+- **Tests first:**
+  - integration, `internal/collectors` with `gitfix`: `should_flag_both_tasks_when_two_worktrees_change_the_same_file` (one of the two edits is uncommitted)
+  - unit, `internal/policy/overlap`: `should_not_flag_when_the_only_shared_path_is_a_lockfile`
+  - unit, `internal/policy/overlap`: `should_not_flag_when_one_task_is_terminal`
+  - unit, `internal/policy/overlap`: `should_not_flag_when_one_task_is_the_default_branch_worktree`
+  - unit, `internal/policy/overlap`: `should_not_flag_when_tasks_are_in_different_repos`
+  - unit, `internal/policy/overlap`: `should_flag_when_a_rename_source_matches_another_task_path`
+  - unit, `internal/collectors`: `should_record_one_timeline_event_when_conflict_set_changes_once` (a second pass with the same sets records nothing)
+  - integration, `internal/collectors`: `should_not_repeat_timeline_event_when_daemon_restarts_with_unchanged_sets`
+  - integration, `internal/collectors`: `should_publish_both_cards_when_a_conflict_appears_or_clears`
+  - unit, `internal/policy/overlap`: `should_list_sensitive_paths_when_changes_match_protected_globs` (the three spec examples at depth zero, one and three)
+  - unit, `internal/policy/overlap`: `should_keep_matching_other_globs_when_one_pattern_does_not_compile`
+- **Acceptance:**
+  - Each named test fails first on its assertion and then passes; both runs are in `tasks/M1-21/todo.md`.
+  - Over the API both cards list each other in `conflictingTaskIds`, and both cards arrive on the stream with the new list when the conflict appears and when it clears (the publish test).
+  - The conflict list is computed, not stored: the M1-08 test `should_compute_conflict_list_without_storing_it` stays green.
+  - A conflict that appears and then clears records exactly two `lock_conflict` events per task.
+  - An overlap creates no escalation and no hold (asserted in the first integration test).
+  - `internal/policy/overlap` imports no store, ingest, process or network package (`go list -deps` shows none).
+- **Verify:**
+  - from the repository root: `go test -race ./internal/policy/overlap/...`
+  - from the repository root: `go test -race -tags=integration ./internal/collectors/...`
+  - from the repository root: `make test`, then `make ci`
+- **Covers:** RA-004, RA-109, RA-124, RA-209, RA-215, RA-216, RB-082, RB-094, RB-107, RB-172, RB-182, RB-225, RB-242
+- **Resolves:** V3-07 (the overlap rule in code and its timeline event; the definition is written in M0-12), V3-19 (first caller of the matcher from M0-04; pattern validation on save is M2-21)
+- **Decisions:** D-07 (default a: overlaps warn only and count uncommitted edits)
+- **Size:** M (production code about 190 lines, tests about 400 lines). Split point: the evaluator first, the timeline and card wiring second.
+- **New dependencies:** none
+
+### M1-22 · Build the fake `gh` helper and the `gh` runner
+
+- **Goal:** One package starts `gh` with fixed, safe arguments and tells callers whether GitHub data is available, and every test replaces `gh` with a fake that holds no credential.
+- **Risk:** high — starts an external tool that holds the user's GitHub credentials. Write `tasks/M1-22/spec.md` first: it links `tasks/collectors/spec.md`, approved at gate M0-18, and repeats this card's scope, acceptance and verification. An independent review (`/qcheck` or the `code-reviewer` subagent) runs, and its blocking findings are closed, before the branch is merged into `develop`.
+- **Depends on:** M1-14
+- **Unblocks:** M1-23
+- **Parallel:** M1-18, M1-19. No single-writer file.
+- **Scope:**
+  - `internal/collectors/ghrun`: the only package that starts `gh`, always through `proc.Run` (argument array, absolute path, deadline, null stdin, capped output, allow-listed environment). One typed method per command in the collectors spec. No generic run method and no method that writes to GitHub.
+  - Arguments: values go in `--flag=value` form. The repository always comes from the identity pinned at `repo add` (M1-17). Every `gh pr` call carries `-R [HOST/]OWNER/REPO`. `gh api` refuses `-R` (run on gh 2.106.0), so a `gh api` call carries `--hostname=<host>` and takes owner and name from the pinned identity. Pull request numbers are positive integers only. Nothing is inferred from the working directory or `GH_REPO`, and the `{owner}`, `{repo}` and `{branch}` placeholders of `gh api` are never used: the review found they resolve from the current directory.
+  - Output: decide on the parsed JSON, not on the exit code alone. Truncated or invalid output is a typed error, never a partial result. `gh pr checks` is not used: with `--json` on a pull request without checks, or without required checks, it prints an error and no JSON (source of gh 2.106.0, `pkg/cmd/pr/checks/checks.go`), so a healthy repo would look broken. Checks come from `gh pr list --json=...,statusCheckRollup` and the required set from one GraphQL query (M1-24). A null or empty rollup is an empty list, not an error.
+  - Capability probe for the pinned host: `absent` (no `gh` on PATH), `unauthenticated` or `ready`. The command is `gh auth status --active --no-refresh --hostname=<host> --json=hosts`. With `--json` it exits 0 when logged out and prints `{"hosts":{}}` (run on gh 2.106.0 with an empty `GH_CONFIG_DIR`). Without `--no-refresh` it can renew the user's credential (its help text), so the flag is always there. Empty `hosts`, or state `error` or `refresh_expired`, gives `unauthenticated`; state `timeout` is a failed call. The result carries the `login` of the active account, which M1-26 reads. The probe looks `gh` up again each time, so M1-25 can resume when `gh` appears.
+  - Credentials: `ghrun` never reads, passes or stores a token. `GH_TOKEN` and `GITHUB_TOKEN` are not on the environment allow-list, so `gh` uses its own credential store.
+  - `internal/testutil/fakegh`: an executable named `gh` on a temporary PATH. It returns canned JSON per scenario, records each call (arguments and environment variable names), fails a `gh pr` call without `-R` and a `gh api` call without `--hostname`, and runs with `GH_TOKEN` and `GITHUB_TOKEN` cleared and `GH_CONFIG_DIR` in a temporary directory. The canned JSON is written by hand from the field lists in the collectors spec; it is not a recording. The scenarios include a pull request with no checks and one with no required checks. Its files are not test files, so the clock scan of M0-03 covers them: take the time from `internal/clock`.
+  - Branch: `feat/gh-runner`
+- **Out of scope:**
+  - Pull request polling and merges (M1-23), check mapping (M1-24), the schedule, the rate reserve and health (M1-25)
+  - Storing the active login as the operator setting (M1-26)
+  - Any write to GitHub, and any GitHub API call made with a token Signalbox holds (cut from V1)
+  - Comparing the fake with real `gh`: the owner's trial at gate M1-47 is the only such check
+- **Tests first:**
+  - integration, `internal/collectors/ghrun` with `fakegh`: `should_report_absent_when_gh_is_not_on_path`
+  - integration, `internal/collectors/ghrun`: `should_report_unauthenticated_when_auth_status_fails` (empty `hosts`, state `error`, state `refresh_expired`; state `timeout` gives a call error instead)
+  - integration, `internal/collectors/ghrun`: `should_pass_no_refresh_when_probe_runs`
+  - integration, `internal/collectors/ghrun`: `should_add_repo_flag_from_pinned_identity_when_any_command_runs` (a table over every exported repository method: `-R` on `gh pr` calls, `--hostname` with the pinned owner and name on `gh api` calls; one row pins an Enterprise host)
+  - unit, `internal/collectors/ghrun`: `should_reject_pull_request_number_when_it_is_not_an_integer` (text, zero, a negative value, a value that starts with a dash)
+  - integration, `internal/collectors/ghrun`: `should_parse_output_when_exit_code_is_non_zero_but_json_is_valid`
+  - integration, `internal/collectors/ghrun`: `should_return_empty_list_when_pull_request_has_no_checks` (also no required checks)
+  - integration, `internal/testutil/fakegh`: `should_run_with_cleared_token_variables_when_tests_use_fake_gh`
+  - integration, `internal/collectors/ghrun`: `should_not_forward_token_variables_when_daemon_environment_has_them`
+  - unit, `internal/collectors/ghrun`: `should_return_typed_error_when_output_is_truncated_or_not_json`
+  - integration, `internal/collectors/ghrun`: `should_return_timeout_error_when_gh_exceeds_its_deadline`
+  - unit, `internal/collectors/ghrun` (source scan): `should_fail_when_a_gh_call_site_exists_outside_ghrun`
+- **Acceptance:**
+  - Each named test fails first on its assertion and then passes; both runs are in `tasks/M1-22/todo.md`.
+  - The fake's call log shows the pinned identity on every repository call (`-R` or `--hostname`), `--no-refresh` on every probe, and no token variable in any call's environment.
+  - The suite passes with a PATH that holds only the fake and with `GH_CONFIG_DIR` under `t.TempDir()`: no test reaches the network or the user's `gh` configuration.
+  - A `gh` that hangs is killed at its deadline and the caller gets an error (the `proc` contract from M1-14).
+  - The `os/exec` source scan from M1-14 and the clock scan from M0-03 still pass.
+- **Verify:**
+  - from the repository root: `go test -race -tags=integration ./internal/collectors/ghrun/... ./internal/testutil/fakegh/...`
+  - from the repository root: `make test`, then `make ci`
+- **Covers:** RA-027, RA-054, RA-144, RA-217, RA-223, RB-173
+- **Resolves:** V3-05 (the `gh` argument rules; the git half is M1-16), V3-16 (the pinned identity on every call, asserted by the fake), V4-06 (the hermetic `gh` fixture), V2-19 (no GitHub token is read, passed or stored)
+- **Decisions:** D-14 (default a, confirmed only at gate M2-02: GitHub check data comes from `gh`, and an unavailable `gh` never yields a pass)
+- **Size:** M (production code about 220 lines, tests about 450 lines, the fake included). Split point: the runner core with the probe first, the list and query methods second.
+- **New dependencies:** none
+
+### M1-23 · Poll pull requests and record merges
+
+- **Goal:** Each task shows its pull request, moves to review, done or canceled from GitHub's state alone, and every merge is recorded once so the metrics have facts to count.
+- **Risk:** high — persists pull request facts that drive the lifecycle and the proof. Write `tasks/M1-23/spec.md` first: it links `tasks/collectors/spec.md`, approved at gate M0-18, and repeats this card's scope, acceptance and verification. An independent review (`/qcheck` or the `code-reviewer` subagent) runs, and its blocking findings are closed, before the branch is merged into `develop`.
+- **Depends on:** M1-22, M1-18, M1-09
+- **Unblocks:** M1-24, M1-26, M1-29, M2-13
+- **Parallel:** M1-20, M1-21. No single-writer file. Call the existing `internal/ingest` methods (M1-09, M1-48); add none.
+- **Scope:**
+  - `internal/collectors`, GitHub side: a pull request pass that runs once per repo with a pinned GitHub identity (host, owner, name). A repo with a null identity is skipped. The pass is a function that the scheduler of M1-25 calls; this task adds no timer.
+  - Listing: list the open pull requests with one call per repo through `ghrun`, never one per branch. The review found that `gh pr list --head` cannot filter by owner, so match in Go on head branch and head owner against the branches of the known worktrees. The stored branch is the exact ref name, which ingest never filters (M0-32). Detached worktrees are skipped.
+  - Merged pull requests: in the same pass, list the recently merged pull requests of the repo with one more call, capped by the collectors spec. This finds merges from other branches, from before registration and from the time the daemon was stopped. The pass returns the period the listing covers and whether the cap was reached; M1-26 needs both.
+  - State changes: an attached pull request that is in neither list is read by its number, so that a close without a merge is seen. Commands and JSON fields are those in `tasks/collectors/spec.md`; the review confirmed the list fields `createdAt`, `mergedAt` and `mergedBy` and a `--state` filter with `open`, `closed`, `merged` and `all`.
+  - Attach to the task through the pull-request method of M1-48: number, link, head SHA, draft state and author login. It changes no field of another source. A link is stored only when its host, owner and name equal the pinned identity; otherwise it is dropped and logged. Finding V2-13 also asks for a match on the head commit: do not require equality with the local HEAD, because unpushed work is a normal state (M2-13), and write the rule in `tasks/M1-23/spec.md`.
+  - Lifecycle: send pull request opened, merged or closed to `ingest.ApplyLifecycle` (M1-48), which reduces and writes in one transaction. Opened gives `in_review`, merged gives `done`, closed unmerged gives `canceled`. The pass never sets a stage itself.
+  - Merges: `ingest.RecordMerge` with number, created time, merged time, merging login and task id, once per repo and pull request number. The task id is null when no worktree matches (`merges` allows it, M1-07).
+  - Branch: `feat/pr-poller`
+- **Out of scope:**
+  - Check proofs (M1-24)
+  - The timer, the rate reserve and local-only health (M1-25)
+  - The personal-login flag computed from the stored author (M1-26)
+  - Metrics over the recorded merges (M1-29)
+  - Opening `merge_review` escalations (M2-13). Signalbox never merges in V1.
+- **Tests first:**
+  - integration, `internal/collectors` with `fakegh` and `gitfix`: `should_attach_pull_request_when_branch_matches_a_worktree` (one row has a branch name that the redactor would take for a token)
+  - integration, `internal/collectors`: `should_move_card_to_done_when_pull_request_is_merged`
+  - integration, `internal/collectors`: `should_move_card_to_canceled_when_pull_request_closes_unmerged`
+  - unit, `internal/collectors`: `should_ignore_pull_request_link_when_it_points_at_another_repository`
+  - integration, `internal/collectors`: `should_record_merge_once_when_poll_repeats`
+  - integration, `internal/collectors`: `should_record_merge_without_a_task_when_no_worktree_matches`
+  - integration, `internal/collectors`: `should_record_merges_made_while_the_daemon_was_stopped` (a reopened temporary database)
+  - integration, `internal/collectors`: `should_leave_stage_unchanged_when_gh_is_unavailable` (absent, unauthenticated, timeout; attached facts are kept)
+  - integration, `internal/collectors`: `should_not_attach_pull_request_when_same_branch_name_comes_from_a_fork`
+  - unit, `internal/collectors`: `should_skip_repo_when_github_identity_is_null`
+  - integration, `internal/collectors`: `should_keep_stage_and_report_error_when_gh_output_is_malformed`
+  - integration, `internal/collectors`: `should_make_one_open_and_one_merged_list_call_when_several_worktrees_have_branches`
+- **Acceptance:**
+  - Each named test fails first on its assertion and then passes; both runs are in `tasks/M1-23/todo.md`.
+  - Every stage change goes through `ApplyLifecycle`; the completed time on a merged card comes from the reducer (asserted in the merged test).
+  - A repeated poll writes no second merge row and publishes no event when nothing changed.
+  - After a stop during which a pull request was merged from an unknown branch, the next pass records that merge with a null task.
+  - The fake's call log holds only read commands, each with `-R`.
+  - Recovery: the task writes nothing to the user's repository or to GitHub. `tasks/M1-23/spec.md` names the affected records (task stage, pull request fields, `merges` rows) and says how a wrong match is detected and corrected; the independent review checks it.
+- **Verify:**
+  - from the repository root: `go test -race -tags=integration ./internal/collectors/...`
+  - from the repository root: `make test`, then `make ci`
+- **Covers:** RA-054, RA-065, RA-074, RA-176, RA-209, RA-218, RB-122, RB-123, RB-166, RB-173
+- **Resolves:** V2-13 (the poller names the repository and matches on head owner; registration is M1-17), V3-01 (pull request state reaches the stage only through the reducer), V3-18 (every merge of the repo becomes a stored fact, with or without a task; the formulas are M1-29)
+- **Decisions:** D-07 (default a: done means the pull request merged; canceled sits in Done with a badge)
+- **Size:** M (production code about 240 lines, tests about 480 lines). Split point: attach and lifecycle first, merge records second.
+- **New dependencies:** none
+
+### M1-24 · Map check runs to check proofs
+
+- **Goal:** Every GitHub check state becomes exactly one Signalbox status, and missing CI is an explicit `missing` row, so nothing absent or unobserved can read as a pass.
+- **Risk:** high — decides what counts as proof before approval. Write `tasks/M1-24/spec.md` first: it links `tasks/collectors/spec.md`, approved at gate M0-18, and repeats this card's scope, acceptance and verification. An independent review (`/qcheck` or the `code-reviewer` subagent) runs, and its blocking findings are closed, before the branch is merged into `develop`.
+- **Depends on:** M1-23
+- **Unblocks:** M1-25, M1-30, M2-12
+- **Parallel:** M1-26, M1-27. No single-writer file. M1-26 also extends the M1-23 poll: keep each change in its own file and merge `develop` in before review. Call `ingest.UpsertChecks`; add no ingest method.
+- **Scope:**
+  - A pure mapping package under `internal/collectors` (name it in the task spec) with one Go table copied from the check mapping table in `tasks/collectors/spec.md`. Each GitHub check or status state maps to `pass`, `fail`, `running`, `missing`, `skipped` or `unknown`. Two rows the review fixed: `cancelled` gives `fail` and `stale` gives `missing`. A state the table does not know gives `unknown`, never `pass`.
+  - Source: `gh pr list --json=...,statusCheckRollup`, in the list call of M1-23. `gh pr checks` is not used (M1-22).
+  - Inputs: the six `CheckStatusState`, nine `CheckConclusionState` and five `StatusState` values of GitHub's GraphQL schema (docs.github.com, `schema.docs.graphql`), 20 in all. `STARTUP_FAILURE` gives `fail`. Never read the `bucket` field of `gh`: it puts `STALE` and `STARTUP_FAILURE` in `pending` (source of gh 2.106.0, `aggregate.go`), so a workflow that failed to start would read `running` for ever.
+  - Store every mapped proof with `source` `github` through `ingest.UpsertChecks`. Its category (build, test, lint or other) follows the name rule in `tasks/collectors/spec.md`, in the values of the contract's category enum.
+  - Required: a check is required when GitHub lists it as required or the repo's own list names it. The review found that the `statusCheckRollup` field returns no required flag, so the required set comes from one GraphQL query with `isRequired(pullRequestNumber:)`. The repo's own list is empty in V1 and no route changes it (plan section 9); the code reads it all the same.
+  - Synthetic rows, each `required` with status `missing`: the pull request has no check runs; a required check has no run; `gh` is absent, unauthenticated or failing. The row carries the source that the wire contract gives to a row the server made (`signalbox` in the draft of M0-10). Unavailable `gh` gives `missing` and not `unknown`; the collectors spec records why. Absence never maps to `pass`. A row stored as `pass` before a `gh` outage must not keep reading `pass` (spec line 351); say in the task spec whether it is rewritten or dropped.
+  - Commit: each proof carries the commit it ran on. Use the pull request head SHA read in the same answer. One pure function says whether a proof counts for a given head; a pass for an older commit never counts.
+  - Blocking column: the table records per status whether a required check blocks. `fail`, `running`, `missing` and `unknown` do; `pass` does not; a skipped required check is shown as neutral and does not block. M1 only displays this; the gate reads it in M2-12.
+  - Branch: `feat/check-mapping`
+- **Out of scope:**
+  - Gate evaluation, `requireCiForMerge` and override (M2-12)
+  - Runner-reported checks with source `runner` (M2-07)
+  - The Proof tab, the no-CI banner and status styling (M1-39)
+  - Whether a required check that never reported appears in `gh` output. The review could not verify it; the owner records it at gate M1-47. Until then the synthetic row covers both cases.
+- **Tests first:**
+  - unit, mapping package: `should_map_every_github_state_to_exactly_one_status` (a table over the 20 GraphQL values; `STARTUP_FAILURE` gives `fail`, `STALE` gives `missing`)
+  - unit, mapping package: `should_map_to_unknown_when_state_is_not_in_the_table`
+  - unit, mapping package: `should_set_category_by_the_name_rule_when_a_check_is_mapped`
+  - unit, mapping package: `should_add_missing_ci_row_when_pull_request_has_no_check_runs`
+  - unit, mapping package: `should_add_missing_row_when_a_required_check_never_reported`
+  - integration, `internal/collectors` with `fakegh`: `should_mark_checks_missing_when_gh_is_unavailable` (absent, unauthenticated, timeout; a row stored as `pass` before no longer reads `pass`)
+  - unit, mapping package: `should_ignore_passing_check_when_its_commit_is_not_the_current_head`
+  - unit, mapping package: `should_not_block_when_required_check_is_skipped`
+  - unit, mapping package: `should_mark_check_required_when_only_the_repo_list_names_it`
+  - integration, `internal/collectors`: `should_read_fields_when_gh_exits_non_zero_with_valid_json`
+  - integration, `internal/collectors`: `should_store_source_github_and_head_commit_when_checks_are_upserted`
+- **Acceptance:**
+  - Each named test fails first on its assertion and then passes; both runs are in `tasks/M1-24/todo.md`.
+  - The first test walks all 20 input values and fails if one maps to no status or to two.
+  - In each of the five no-CI situations (`gh` absent, unauthenticated, timed out, no check runs, required check absent) the stored rows hold a required `missing` row and no `pass` for that check.
+  - Proofs mapped from GitHub carry `source` `github` and a commit that is a valid object id, or null when no head is known.
+  - `tasks/M1-24/todo.md` lists the never-reported question as open, with gate M1-47 as the place that settles it.
+- **Verify:**
+  - from the repository root: `go test -race -tags=integration ./internal/collectors/...`
+  - from the repository root: `make test`, then `make ci`
+- **Covers:** RA-008, RA-009, RA-065, RA-074, RA-099, RA-112, RA-113, RA-209, RA-219, RA-224, RB-096, RB-121, RB-173, RB-183
+- **Resolves:** V3-15 (the state mapping, the required set and the synthetic `missing` row; the `source` and `unknown` fields are M1-01 and the gate is M2-12)
+- **Decisions:** D-14 (default a, confirmed only at gate M2-02: required means GitHub-required plus the repo's list; absence is `missing`; a skipped required check is neutral)
+- **Size:** M (production code about 210 lines, tests about 440 lines). Split point: the pure mapping table first, the required set and storage second.
+- **New dependencies:** none
+
+### M1-25 · Schedule GitHub polling with a rate reserve and offline fallback
+
+- **Goal:** GitHub polling runs on a schedule that protects the operator's rate limit, and a missing or failing `gh` puts one repo into local-only mode with a stated reason while git data keeps flowing.
+- **Risk:** high — scheduled calls to an external service with the user's credentials. Write `tasks/M1-25/spec.md` first: it links `tasks/collectors/spec.md`, approved at gate M0-18, and repeats this card's scope, acceptance and verification. An independent review (`/qcheck` or the `code-reviewer` subagent) runs, and its blocking findings are closed, before the branch is merged into `develop`.
+- **Depends on:** M1-20, M1-24
+- **Unblocks:** M1-46, M3-09
+- **Parallel:** M1-26, M1-28. No single-writer file. Call `ingest.SetRepoHealth`; add no ingest method.
+- **Scope:**
+  - `internal/collectors`, GitHub side: one supervised goroutine per repo with a pinned GitHub identity. It has panic recovery, the injected clock, a 60 s default interval, single flight per repo and a clean stop on shutdown. The interval, the reserve and the back-off sit in one options struct with the defaults of the collectors spec, which `serve` passes in and tests can change; this task adds no flag, environment variable or settings key. The first pass of every stored repo starts at once when the daemon starts. Each tick runs the capability probe, the pull request pass (M1-23) and the check pass (M1-24), within the call budget per tick that the collectors spec sets.
+  - Simulate mode: `serve --simulate` does not build or start this scheduler, so no repo of the simulator reaches `gh`.
+  - Rate reserve: stop polling while the remaining budget is below the reserve, and resume after the reset time. The budget belongs to the `gh` account, so the stop covers every repo on that host. Read the budget once per tick and host with `gh api rate_limit --hostname=<host>`, fields `remaining` and `reset` of `resources.graphql`: `gh pr list` uses GraphQL, which allows 5,000 points an hour, shared with the operator's own use. The call does not count against the REST limit (docs.github.com, "Rate limit" REST page).
+  - Retry-after: GitHub sends it as a response header, which `gh` prints only for `gh api --include`. Read it from those calls and wait at least that long before the next call for that host. When `gh pr list` fails with a rate-limit error, wait until `reset`, or a fixed 60 s when `remaining` is above zero.
+  - `ghrun` returns the budget and the retry-after value as typed values. The owner compares the field names with one real answer at gate M1-47.
+  - Fallback: when the probe says `absent` or `unauthenticated`, or calls keep failing or time out, set the GitHub entry of the repo health to local-only mode with the reason, through `ingest.SetRepoHealth` with source GitHub. Keep probing with back-off. When `gh` is `ready` again, clear that entry and resume. The git entry is a row of its own (M1-07), so neither this scheduler nor M1-20 clears the reason of the other. A pull request without checks is a good answer, not a failure.
+  - Audit values: branch protection, merge queue and bots stay null with source `not_checked`. This task adds no audit query.
+  - Branch: `feat/gh-scheduler`
+- **Out of scope:**
+  - The branch-protection, merge-queue and bot audit (M3-09)
+  - The repo health banner (M1-43) and AC-M1-3 (M1-46)
+  - The `gh event listen` push channel: the review noted it as a preview; V1 does not use it
+  - A setting for the interval, the reserve or the back-off: fixed defaults in V1
+- **Tests first:**
+  - unit, `internal/collectors` with `testing/synctest` and the manual clock: `should_stop_polling_when_rate_budget_is_below_reserve`
+  - unit, `internal/collectors`: `should_wait_when_retry_after_is_returned` (also a rate-limit error of `gh pr list`: until `reset`, or 60 s when budget remains)
+  - integration, `internal/collectors` with `fakegh`: `should_set_local_only_health_when_gh_is_unauthenticated` (also absent and timeout, each with its own reason)
+  - integration, `internal/collectors` with `fakegh` and `gitfix`: `should_keep_git_collection_running_when_github_polling_fails`
+  - unit, `internal/collectors`: `should_resume_polling_when_gh_becomes_ready` (the health entry is cleared)
+  - unit, `internal/collectors`: `should_not_start_second_poll_when_first_is_still_running`
+  - unit, `internal/collectors`: `should_keep_polling_second_repo_when_first_repo_poll_panics`
+  - unit, `internal/collectors`: `should_keep_local_only_state_when_git_collection_recovers`
+  - unit, `internal/collectors`: `should_leave_audit_values_null_with_source_not_checked_when_repo_is_polled`
+  - integration, `internal/collectors` with `fakegh`: `should_not_enter_local_only_mode_when_pull_request_has_no_checks`
+  - integration, `internal/collectors` with a reopened temporary database: `should_poll_stored_repos_when_the_daemon_starts`
+  - integration, `internal/cli` with `fakegh`: `should_start_no_poller_when_daemon_runs_in_simulate_mode` (the fake records no call)
+- **Acceptance:**
+  - Each named test fails first on its assertion and then passes; both runs are in `tasks/M1-25/todo.md`.
+  - No test sleeps on the real clock; scheduler tests advance the manual clock.
+  - With the budget below the reserve the fake records no call until the reset time has passed.
+  - After a restart every stored repo is polled at once, and in simulate mode no `gh` process starts.
+  - A repo in local-only mode still gets fresh git data, and its checks read `missing` (M1-24).
+  - A panic or a timeout in one repo's poll never stops the daemon or another repo's poll.
+  - After shutdown no poll goroutine is left running (asserted inside the `synctest` bubble).
+- **Verify:**
+  - from the repository root: `go test -race -tags=integration ./internal/collectors/... ./internal/cli/...`
+  - from the repository root: `make test`, then `make ci`
+- **Covers:** RA-026, RA-054, RA-065, RA-102, RA-209, RA-223, RB-163, RB-164, RB-165, RB-173
+- **Resolves:** V3-08 (the GitHub half: interval, reserve, retry-after and fallback; the git half is M1-20)
+- **Decisions:** D-04 (default a: the branch-protection, merge-queue and bot audit is deferred to M3-09), D-14 (default a, confirmed only at gate M2-02: audit values are true, false or unknown with a source; an unavailable `gh` reads `missing`)
+- **Size:** M (production code about 200 lines, tests about 430 lines). Split point: the schedule with its isolation first, the rate reserve and the fallback second.
+- **New dependencies:** none
+
+### M1-26 · Record operator identity and the personal-login flag
+
+- **Goal:** Signalbox knows which GitHub logins are the operator's own and marks pull requests and merges made under them as true, false or unknown, so the personal-login guardrail rests on observed data.
+- **Risk:** high — persists identity settings and drives a guardrail claim. Write `tasks/M1-26/spec.md` first: it links `tasks/collectors/spec.md`, approved at gate M0-18, and repeats this card's scope, acceptance and verification. An independent review (`/qcheck` or the `code-reviewer` subagent) runs, and its blocking findings are closed, before the branch is merged into `develop`.
+- **Depends on:** M1-23
+- **Unblocks:** M1-43
+- **Parallel:** M1-24, M1-28. No single-writer file; add no public method to `internal/ingest`. M1-24 also extends the M1-23 poll: keep each change in its own file and merge `develop` in before review.
+- **Scope:**
+  - Operator logins: one global setting that holds one or more GitHub logins, in the `settings` table (M1-07, queries from M1-08). Seed it once from the account `gh` reports as active for a pinned host, read from the `login` in the probe result of M1-22 (`gh auth status --active --no-refresh --json=hosts`); no other package starts `gh`. A stored value is never overwritten or cleared when `gh` goes away.
+  - Settings write path: the settings query of M1-08, through the commit-and-publish function of M0-32.
+  - Git author identity: the daemon reads the author name and email of a worktree through a typed `gitrun` method during the worktree pass. Its command must be on the allow-list of the collectors spec and pass the planted-vector suite. Store them as git facts of the task (M1-48). The hook reads nothing.
+  - `githubActor` is the pull request author that M1-23 stores through M1-48. `isPersonalAccount` is true when that author or the merging login is an operator login, false when it is another login, null when the login or the setting is unknown.
+  - These identity values are members of the agent identity on the card. A card without a session has a null agent (M1-18), so its values are stored now and shown once a session attaches (M2-45). Add no wire field for them after the freeze.
+  - Repo values: `personalLoginMergesDetected` is an audit value `{value, source, checkedAt, reason}` computed from the recorded merges. It is null with a reason until M1-23 has finished its first complete listing, or when no operator login is known. After that the reason states the period looked at, because older merges may not have been listed. The per-repo identity policy is `warn`, a fixed value in V1 that Guardrails shows once (M1-43).
+  - Branch: `feat/operator-identity`
+- **Out of scope:**
+  - Showing the personal-login marker on a card that has no session: the repo value and the Guardrails alert (M1-43) cover that case
+  - A route, command or form to confirm or edit the operator logins: none is planned in V1
+  - Bot detection from merge history and every other audit value (M3-09)
+  - The Guardrails view and the card marker (M1-43, M1-36); `tokenScopeSummary`, always null in V1
+  - Reading the identity when a hook session starts (M2-45 reuses this reader)
+- **Tests first:**
+  - unit, `internal/collectors`: `should_flag_personal_account_when_pull_request_author_is_an_operator_login`
+  - unit, `internal/collectors`: `should_leave_flag_null_when_author_is_unknown`
+  - unit, `internal/collectors`: `should_set_flag_false_when_author_is_another_login`
+  - unit, `internal/collectors`: `should_detect_personal_login_merge_when_merging_login_is_an_operator_login`
+  - integration, `internal/collectors` with `gitfix`: `should_read_git_author_identity_through_gitrun_when_worktree_is_enumerated`
+  - integration, `internal/collectors` with `fakegh`: `should_seed_operator_login_when_gh_reports_one`
+  - integration, `internal/collectors`: `should_keep_setting_when_gh_becomes_unavailable`
+  - integration, `internal/collectors`: `should_leave_setting_empty_and_flags_null_when_gh_is_absent`
+  - integration, `internal/collectors`: `should_seed_login_of_the_pinned_host_when_gh_has_several_accounts` (one row uses an Enterprise host)
+  - unit, `internal/collectors`: `should_report_unknown_merge_flag_when_no_operator_login_is_set`
+  - unit, `internal/collectors`: `should_report_unknown_merge_flag_when_no_complete_listing_exists` (the first complete listing gives false, with the period in the reason)
+  - integration, `internal/collectors` with `fakegh`: `should_store_pull_request_author_as_github_actor_when_poll_reads_it`
+- **Acceptance:**
+  - Each named test fails first on its assertion and then passes; both runs are in `tasks/M1-26/todo.md`.
+  - The flag and the audit value are never false when the truth is unknown: unknown is null with a reason. A false merge value names the period it covers.
+  - The setting survives a daemon restart and a `gh` outage (the keep-setting test reopens a temporary database).
+  - The new `gitrun` method fires no marker on any planted vector (the M1-16 suite).
+  - Only logins are stored: no token and no content of the `gh` configuration.
+  - Recovery: the setting is the only row here that cannot be derived again. `tasks/M1-26/spec.md` says how the operator inspects it and how a wrong seed is corrected in V1; the independent review checks it.
+- **Verify:**
+  - from the repository root: `go test -race -tags=integration ./internal/collectors/...`
+  - from the repository root: `make test`, then `make ci`
+- **Covers:** RA-102, RA-104, RA-106, RA-107, RA-156, RA-157, RA-221, RB-091, RB-120, RB-173
+- **Resolves:** V3-20 (the operator-logins setting, the nullable flag and the `warn` policy value), V1-25 (the daemon, not the hook, reads the git identity), V3-09 (only the personal-login merge value; the other audit values stay `not_checked` until M3-09)
+- **Decisions:** D-07 (default a: the identity policy is `warn`, shown once per repo)
+- **Size:** M (production code about 210 lines, tests about 430 lines). Split point: the operator setting with the two flags first, the git author identity second.
+- **New dependencies:** none
+
+### M1-27 · Serve the task, repo, escalation and timeline read endpoints
+
+- **Goal:** The UI and the CLI can read every M1 entity over HTTP, with each list limited to one repo on request, so the read-only views have real data.
+- **Risk:** high — public interface (HTTP contract). Write `tasks/M1-27/spec.md` first: it links `tasks/wire-contract-v1/spec.md` with `routes.md`, approved at gate M0-18, and repeats this card's scope, acceptance and verification. An independent review (`/qcheck` or the `code-reviewer` subagent) runs, and its blocking findings are closed, before the branch is merged into `develop`.
+- **Depends on:** M1-05, M1-08, M1-03
+- **Unblocks:** M1-28, M1-29, M1-31, M1-41, M1-44, M2-14
+- **Parallel:** M1-24, M1-26. Single-writer files: `internal/api/routes.go` (one handler task at a time; M1-28 and M1-29 wait for this merge); `internal/domain`, the golden fixtures and `web/src/types/api.ts` are frozen and change only with an entry in `tasks/wire-contract-v1/CHANGELOG.md`.
+- **Scope:**
+  - `internal/api`: register handlers for seven rows that already exist in the route table (M1-03): `GET /api/v1/tasks`, `GET /api/v1/tasks/{id}`, `GET /api/v1/repos`, `GET /api/v1/repos/{id}`, `GET /api/v1/escalations`, `GET /api/v1/tasks/{id}/timeline` and `GET /api/v1/control/state`. Types, access class, error codes and limits are the row's; change none.
+  - Lists: each accepts the repo filter named in `routes.md` and reads through the repo-scoped store API and `internal/store/readmodel` (M1-08). No handler builds SQL.
+  - One task and its timeline: the card read model with its checks and its open escalation ids, an empty array when there are none. The timeline is newest first, with keyset paging on the opaque cursor of the store query; a bad cursor or limit answers the validation code.
+  - Control state: in M1 it reports no fleet freeze and an empty hold list. Hold rows and their queries arrive with M2-14.
+  - Errors: every failure uses the envelope with a code from the catalogue. An unknown id answers the not-found code as JSON.
+  - Branch: `feat/read-endpoints`
+- **Out of scope:**
+  - Diff endpoints (M1-28); metrics and the `metrics` event (M1-29)
+  - The snapshot and the stream: they carry these entities from M1-49
+  - Repo registration (M1-17) and the simulate-only routes (M1-31)
+  - The operator session and every write route (M2)
+  - Hold and freeze state from real rows (M2-14)
+  - The `signalbox status` command (M1-44)
+- **Tests first:**
+  - integration, `internal/api` (in-process server, temporary database): `should_return_only_one_repo_tasks_when_repo_filter_is_set` (the same check for escalations and repos)
+  - integration, `internal/api`: `should_return_not_found_envelope_when_task_id_is_unknown`
+  - integration, `internal/api`: `should_page_timeline_newest_first_when_cursor_is_passed` (rows that share a timestamp appear exactly once)
+  - integration, `internal/api`: `should_include_checks_and_open_escalation_ids_when_one_task_is_read`
+  - integration, `internal/api`: `should_report_no_holds_when_control_state_is_read_in_m1`
+  - integration, `internal/api`: `should_return_validation_envelope_when_cursor_or_limit_is_invalid`
+  - integration, `internal/api`: `should_never_return_another_repo_rows_when_repo_filter_names_an_unknown_repo`
+  - contract, `internal/api`: `should_match_registered_response_type_when_each_new_route_answers` (JSON content type, null instead of absent, no null arrays)
+- **Acceptance:**
+  - Each named test fails first on its assertion and then passes; both runs are in `tasks/M1-27/todo.md`.
+  - The route-table tests of M1-03 pass with the seven rows registered, and `make gen-check` shows no drift.
+  - The request checks of M0-29 apply to each new route; the security suite covers them.
+  - No golden fixture and no route row changed. If one had to, the changelog entry exists and the `repocheck` test of M1-05 passes.
+  - This task changes neither the snapshot nor the stream: the tests of M0-33 pass unchanged.
+- **Verify:**
+  - from the repository root: `go test -race -tags=integration ./internal/api/...`
+  - from the repository root: `make gen-check`, `make test`, then `make ci`
+- **Covers:** RA-015, RB-108
+- **Resolves:** V2-01 (the reads for tasks, repos, escalations, timeline and control state; meta, snapshot and stream were M0-33, the added stream entities are M1-49, diff is M1-28, metrics is M1-29)
+- **Decisions:** none
+- **Size:** M (production code about 190 lines, tests about 380 lines). Split point: the list and item endpoints first, the timeline and the control state second.
+- **New dependencies:** none
+
+### M1-28 · Serve the pinned diff endpoints
+
+- **Goal:** The drawer can load a task's file list and one file's patch on demand, each tied to explicit base and head SHAs, so the operator knows exactly which commit was read.
+- **Risk:** high — public interface and file access inside the user's worktrees. Write `tasks/M1-28/spec.md` first: it links `tasks/collectors/spec.md` and `tasks/wire-contract-v1/spec.md`, both approved at gate M0-18, and repeats this card's scope, acceptance and verification. An independent review (`/qcheck` or the `code-reviewer` subagent) runs, and its blocking findings are closed, before the branch is merged into `develop`.
+- **Depends on:** M1-19, M1-27
+- **Unblocks:** M1-40, M2-69
+- **Parallel:** M1-25, M1-30. Single-writer files: `internal/api/routes.go` (one handler task at a time; start after M1-27 merges and not beside M1-29); frozen contract files change only with an entry in `tasks/wire-contract-v1/CHANGELOG.md`.
+- **Scope:**
+  - `internal/api`: register the two rows that exist in the route table. `GET /api/v1/tasks/{id}/diff/files` returns the base and head SHAs (the base comes from the resolver of M1-19, so the list and the statistics on the card cannot disagree), the files in two labelled groups (committed: base to HEAD; uncommitted: working tree), the caps in force and `truncated`. Per file: path, old path for a rename, status, insertions, deletions and a binary flag. A binary file has null counts. The status follows the rule of the collectors spec; if that rule reads status letters from git, this task adds the parser.
+  - `GET /api/v1/tasks/{id}/diff/file` returns one file's unified patch for the base, the head and the group (committed or uncommitted) the client sends, capped, with `truncated` when cut. A binary or oversized file gets a placeholder state, not a patch. Parameter names are the route row's.
+  - Addressing: the server resolves the task id to a worktree the daemon enumerated for a registered repo. No request field names a directory. The server builds the list again from the base and head sent, and the requested path must equal an entry of the requested group; anything else is refused before git runs. File reads go through `os.Root` at the worktree root. All git goes through typed `gitrun` methods (M1-16); add one there only if the collectors spec lists its command.
+  - Pin: the server reads HEAD itself on each request. If the head the client sent is not the current head, answer 409 `HEAD_SHA_MISMATCH` with `expected` and `actual`. The base sent must be a full object id and an ancestor of HEAD, which holds when the merge base of the two equals it; any other value gets the validation code. Every response carries the SHAs so the client can hold the reviewed SHA.
+  - Strategy: ask `gitrun`, which reports what the strategy of ADR-0014 can produce (M1-16); do not test for the strategy in the handler. Under names-only plumbing a committed file still has a patch, from `diff-tree -r -p <merge-base> HEAD -- <path>` with the fixed diff flags, if M1-15 recorded that this command fires no marker. An uncommitted file answers `available: false` with the reason, and its counts in the list are null.
+  - Not available: before the first collection pass of the repo has finished, for a removed worktree and for a simulated task, both routes answer `available: false` with the reason, never the not-found code. An unknown task id is not found.
+  - Caps: per-file patch bytes, total bytes and file count sit in one options struct with the defaults of the collectors spec, which `serve` passes in and tests can change. This task adds no flag, environment variable or settings key.
+  - Branch: `feat/diff-endpoints`
+- **Out of scope:**
+  - The diff list, the renderer and its empty states in the UI (M1-40); syntax highlighting is cut from V1
+  - Approving against the reviewed SHA (M2-11)
+  - The decision whether patch text passes through `internal/redact`, which finding V3-30 asks for: `tasks/security-baseline/spec.md` (M0-14) records it and this task follows it. If that file is silent, stop and raise it before code.
+  - A diff for simulated tasks: M2-69 adds the source and turns the code behind these routes into an interface
+- **Tests first:**
+  - integration, `internal/api` with `gitfix`: `should_return_base_and_head_shas_when_file_list_is_read`
+  - integration, `internal/api`: `should_group_committed_and_uncommitted_files_when_worktree_is_dirty`
+  - integration, `internal/api`: `should_set_truncated_when_patch_exceeds_cap` (also when the file count exceeds its cap)
+  - integration, `internal/api`: `should_mark_binary_file_without_a_patch`
+  - integration, `internal/api`: `should_refuse_path_when_it_is_not_in_the_file_list` (an absolute path, a `..` segment, a path in another worktree, a name that looks like an option)
+  - integration, `internal/api`: `should_return_head_sha_mismatch_when_requested_head_is_not_current`
+  - integration, `internal/api`: `should_list_rename_with_old_and_new_path_when_file_was_moved`
+  - integration, `internal/api`: `should_fire_no_marker_when_diff_endpoints_run_on_planted_vectors` (the M1-15 suite, including the planted bare repository)
+  - integration, `internal/api`: `should_answer_available_false_with_reason_when_strategy_cannot_produce_patches`
+  - integration, `internal/api`: `should_return_not_found_envelope_when_task_is_unknown`
+  - integration, `internal/api`: `should_answer_unavailable_with_reason_when_first_pass_has_not_finished` (also a removed worktree and a simulated task)
+  - integration, `internal/api`: `should_return_the_patch_of_the_requested_group_when_a_file_is_in_both`
+  - integration, `internal/api`: `should_refuse_base_when_it_is_not_an_ancestor_of_head` (also a short id and a ref name)
+  - integration, `internal/api`: `should_return_committed_patch_when_strategy_is_names_only`
+- **Acceptance:**
+  - Each named test fails first on its assertion and then passes; both runs are in `tasks/M1-28/todo.md`.
+  - The handlers start no process and open no file themselves: the `os/exec` scan of M1-14 and the git call-site scan of M1-16 still pass.
+  - `git status` in the fixture repository prints the same before and after every test, and no lock file is left in it.
+  - Errors use the envelope; the mismatch answer has status 409 and both SHAs.
+  - The base SHA of the list equals the base of the card's statistics, and every patch answer names its group.
+  - The route-table tests pass with the two rows registered, and `make gen-check` shows no drift.
+- **Verify:**
+  - from the repository root: `go test -race -tags=integration ./internal/api/... ./internal/collectors/gitrun/...`
+  - from the repository root: `make gen-check`, `make test`, then `make ci`
+- **Covers:** RB-102
+- **Resolves:** V3-13 (the diff takes and returns explicit SHAs; the approval pin is M2-11), V3-30 (file list first, then one patch, with caps, `truncated` and binary flags; the renderer is M1-40), V2-07 (worktree from the task id, path checked against the list, reads through `os.Root`)
+- **Decisions:** D-08 (default A with fallback D, chosen by M1-15: names-only plumbing loses line counts and patches for uncommitted work only), D-13 (default A, confirmed only at gate M2-02: the client holds the reviewed SHA and the server reads HEAD again)
+- **Size:** M (production code about 260 lines, tests about 540 lines). Split point: the file list first, the patch endpoint second.
+- **New dependencies:** none
+
+### M1-29 · Compute fleet and repo-day metrics
+
+- **Goal:** The strip and the economics table get their five figures from one endpoint and one stream event, each a real number or an explicit unknown or not-applicable value with a reason, so no cell shows a made-up zero.
+- **Risk:** high — public interface (a new endpoint and stream event). Write `tasks/M1-29/spec.md` first: it links `tasks/collectors/spec.md` for the metric formulas and `tasks/wire-contract-v1/spec.md`, both approved at gate M0-18, and repeats this card's scope, acceptance and verification. An independent review (`/qcheck` or the `code-reviewer` subagent) runs, and its blocking findings are closed, before the branch is merged into `develop`.
+- **Depends on:** M1-23, M1-27, M1-49
+- **Unblocks:** M1-30, M1-42, M1-43, M2-13, M2-54
+- **Parallel:** M1-26. Single-writer files: `internal/api/routes.go` (one handler task at a time: M1-28 also registers rows there, so the two do not run side by side, and the second merges `develop` in first); frozen contract files change only with an entry in `tasks/wire-contract-v1/CHANGELOG.md`.
+- **Scope:**
+  - `internal/metrics`: pure calculators over inputs passed in (merges, spend, caps, repo identity) and a day window. Formulas are copied from the metric table in `tasks/collectors/spec.md`; the fleet and repo-day wire types exist since M1-01. The window is the current day in the daemon host's time zone, computed from the injected clock and returned as two instants. The browser never computes it.
+  - Merged today: recorded merges (M1-23), with or without a task, whose merged time is inside the window. Time to merge: created to merged, as a median; for an even count use the mean of the two middle values unless the metric table says otherwise. It is null with a reason when no merge is in the window.
+  - Spend today against the cap: spend inside the window beside the sum of the non-null repo daily caps. The cap total is null when no repo has a cap. Spend comes from the spend events that M1-09 writes. It is unknown with a reason when the cost source is `none`, which is every real repo in M1.
+  - Cost per merged task and reviewer pass rate: explicit unknown values with a reason until M2. Keep each behind a small input seam, so M2-54 and M2-13 can supply them later and the simulator (M1-30) can supply all five figures now.
+  - A repo without a GitHub identity reports "not applicable" for the merge figures. While `gh` is unavailable (M1-25), or before the first complete merge listing (M1-23), they are unknown with that reason. Repo-day rows give the same figures per repo and day, for the days the metric table names. No unknown or not-applicable figure is encoded as 0.
+  - `GET /api/v1/metrics` (the row exists in the route table; repo filter as the row says) and a `metrics` stream event, published through the function of M0-32 only when a figure or the window changes.
+  - One supervised goroutine on the injected clock wakes when the day window ends, computes again and publishes, so an idle daemon does not show yesterday's figures as today's. It also computes again when the broker delivers a merge, spend or repo event, at most once per second. It stops on shutdown.
+  - Branch: `feat/metrics`
+- **Out of scope:**
+  - The strip and the economics table (M1-42, M1-43)
+  - Reviewer pass rate from merge-review resolutions (M2-13)
+  - Cost per merged task from a cost source (M2-54); runner-reported spend events (M2-06)
+  - Enforcing the daily budget (M3-10)
+  - The simulator's own figures (M1-30)
+  - A setting for the time zone or the day boundary: the host time zone is fixed in V1
+- **Tests first:**
+  - unit, `internal/metrics`: `should_count_merge_when_merged_time_is_inside_today_window` (a merge one millisecond before the window is left out)
+  - unit, `internal/metrics`: `should_return_median_time_to_merge_when_three_merges_exist`
+  - unit, `internal/metrics`: `should_return_null_median_with_reason_when_no_merge_is_in_the_window`
+  - unit, `internal/metrics`: `should_return_unknown_with_reason_when_cost_source_is_none`
+  - unit, `internal/metrics`: `should_report_not_applicable_when_repo_has_no_github_identity`
+  - unit, `internal/metrics`: `should_return_unknown_with_reason_when_gh_is_unavailable_or_no_listing_has_finished`
+  - unit, `internal/metrics`: `should_sum_only_non_null_caps_when_computing_daily_cap` (all caps null gives a null total)
+  - unit, `internal/metrics`: `should_use_host_time_zone_day_window_when_clock_crosses_midnight` (one case crosses a daylight-saving change)
+  - integration, `internal/api`: `should_return_only_one_repo_figures_when_repo_filter_is_set`
+  - integration, `internal/api`: `should_publish_metrics_event_when_a_merge_is_recorded`
+  - integration, `internal/api`: `should_publish_no_metrics_event_when_nothing_changed`
+  - unit, `internal/metrics` with `testing/synctest` and a fake publisher: `should_publish_metrics_event_when_the_day_window_ends`
+  - unit, `internal/metrics` with `testing/synctest`: `should_end_the_metrics_goroutine_when_shutdown_begins`
+- **Acceptance:**
+  - Each named test fails first on its assertion and then passes; both runs are in `tasks/M1-29/todo.md`.
+  - Every figure in the response is a number, or null with a reason; a test fails if an unknown figure marshals as 0.
+  - The response states the two window instants and the source of each cost figure.
+  - With no other change, the end of the day window gives exactly one `metrics` event, and its merged count starts again.
+  - The route-table tests pass with the row registered, and `make gen-check` shows no drift.
+  - `internal/metrics` calls no `time.Now` and makes no store write (the clock scan of M0-03 and the store import test of M0-32 still pass).
+- **Verify:**
+  - from the repository root: `go test -race ./internal/metrics/...`
+  - from the repository root: `go test -race -tags=integration ./internal/api/...`
+  - from the repository root: `make gen-check`, `make test`, then `make ci`
+- **Covers:** RA-204, RB-031, RB-032, RB-033, RB-034, RB-035, RB-122, RB-123, RB-124, RB-125, RB-126, RB-176, RB-177
+- **Resolves:** V2-15 (nullable figures with a reason, the day window and the endpoint; the cells are M1-42 and M1-43), V3-18 (the formulas over recorded merges; the merge rows are M1-23)
+- **Decisions:** D-04 (default a: merged count and time to merge stay in V1; the daily budget is shown and not enforced), D-15 (default a, confirmed only at gates M2-02 and M2-41: cost carries a provenance label and the source `none` yields unknown)
+- **Size:** M (production code about 230 lines, tests about 460 lines). Split point: the calculators and the endpoint first, the event with its goroutine second.
+- **New dependencies:** none
+
+### M1-30 · Add the full simulator scenario set
+
+- **Goal:** `signalbox serve --simulate` shows every situation the spec lists, the same way on every run, so the read-only UI and the M1 acceptance tests have complete and repeatable data.
+- **Risk:** routine — simulator internals; it writes only through existing ingest methods into the simulator's own throwaway database and adds no interface, schema or dependency. Notes and the red and green runs go in `tasks/M1-30/todo.md`.
+- **Depends on:** M0-34, M1-09, M1-12, M1-21, M1-24, M1-29, M1-48
+- **Unblocks:** M1-31, M2-18
+- **Parallel:** M1-28, M1-36. No single-writer file. Add no public method to `internal/ingest`.
+- **Scope:**
+  - `internal/simulator`: extend the generator of M0-34 to the full set, generation only. Keep the seed with its fixed default, the fixed base time, the injected clock and the `sim` id marker; every entity carries the `simulator` source. The fleet is 8 to 12 agents, an exact count for the default seed, across all stages in 3 repos.
+  - Scenarios, each a named constant that a test can look up: a personal-login violation; a missing-CI warning (a required check row with status `missing`); two tasks in one repo that change the same file, with a `lock_conflict` event; an open `permission` escalation; a stuck-loop `blocked` escalation; a pull request ready for merge review, with check proofs, on a task in review; one stale and one offline agent; a task near its budget cap; merges inside the simulated day that feed the metrics. The stale and the offline agent have a running turn, a session and event times older than the thresholds, so the policy scheduler keeps their state when it arrives (M2-18).
+  - Providers: fake git and GitHub providers produce the facts and call the real ingest methods (`UpsertTask`, the task-fact methods of M1-48, `Heartbeat`, `UpsertSession`, `UpsertChecks`, `OpenEscalation`, `RecordTimeline`, `RecordMerge`, `SetRepoHealth`) through the narrow ingest interface of M0-34, widened to these methods. They start no process and read no file. Stale, offline and loop states are written through the task-health method of M1-48.
+  - Stages: every stage change is an event sent to `ingest.ApplyLifecycle` (M1-48). The simulator never writes a stage; `needs_you` follows from the open escalation.
+  - Tokens: cumulative token counts in the four classes, seeded, sent with the heartbeat. They rise with the spend tick and never fall.
+  - Metrics: supply all five strip figures through the input seam of `internal/metrics` (M1-29), with source `simulator`.
+  - Where a rule already exists in code (the `missing` row of M1-24, the overlap rule of M1-21), call it; do not copy it.
+  - Branch: `feat/simulator-scenarios`
+- **Out of scope:**
+  - Simulate-only routes (clock advance, reset, triggers) and the refusal of real ingestion (M1-31)
+  - Reactions to operator actions, and the gate-expiry and resolved-elsewhere triggers (M2-22)
+  - A HEAD source, a diff and a `merge_review` escalation for simulated tasks (M2-69, with the opener of M2-13)
+  - Detecting stale or offline agents, loops and budget breaches (M2-18, M2-19, M2-20)
+  - AC-M1-1 against the built binary (M1-46)
+- **Tests first:**
+  - integration, `internal/simulator` (temporary database, manual clock): `should_contain_each_named_scenario_when_default_seed_runs`
+  - integration, `internal/simulator`: `should_produce_identical_snapshot_when_seed_and_base_time_repeat`
+  - integration, `internal/simulator`: `should_show_missing_ci_as_missing_never_pass_when_scenario_runs`
+  - integration, `internal/simulator`: `should_supply_all_five_strip_figures_when_metrics_are_read`
+  - unit, `internal/simulator`: `should_keep_every_stage_reachable_only_through_the_lifecycle_reducer`
+  - integration, `internal/simulator`: `should_create_between_eight_and_twelve_agents_in_three_repos_when_default_seed_runs`
+  - integration, `internal/simulator`: `should_flag_both_tasks_when_overlap_scenario_runs`
+  - integration, `internal/simulator`: `should_advance_token_counts_in_all_four_classes_when_the_clock_advances`
+  - integration, `internal/simulator`: `should_show_needs_you_when_the_permission_scenario_runs` (the card in the snapshot)
+  - integration, `internal/simulator`: `should_produce_a_different_snapshot_when_seed_changes`
+  - unit, `internal/simulator` (import scan): `should_fail_when_simulator_imports_store_proc_or_collector_runners`
+- **Acceptance:**
+  - Each named test fails first on its assertion and then passes; both runs are in `tasks/M1-30/todo.md`.
+  - Two runs with the same seed and base time give byte-identical snapshots; the test compares the marshalled JSON.
+  - Every simulated id carries the `sim` marker and every entity the `simulator` source (the M0-34 test still passes).
+  - The simulator opens no file outside its temporary directory and starts no process (the import scan covers the process half).
+  - The missing-CI task has no row with status `pass` for the missing check.
+  - The card of the permission scenario reads `needs_you` although no stage was written, and no token class falls between two ticks.
+- **Verify:**
+  - from the repository root: `go test -race -tags=integration ./internal/simulator/...`
+  - from the repository root: `make test`, then `make ci` (it includes the simulate-mode browser smoke test of M0-40)
+- **Covers:** RA-059, RA-064, RA-249, RA-251, RA-253, RA-254, RA-255, RA-256, RA-257, RA-258, RA-259, RA-261, RB-166, RB-171
+- **Resolves:** V3-21 (the scenario set and its determinism; the core was M0-34, the test controls and the refusal of real ingestion are M1-31)
+- **Decisions:** D-05 (default a: the simulator runs in-process on its own throwaway database and never touches the default data directory or real ingestion)
+- **Size:** L (production code about 350 lines, because the scenario data tables count as code; tests about 520 lines). Split point: the git and GitHub scenarios first, the escalation, health and metric scenarios second.
+- **New dependencies:** none
+
+### M1-31 · Add the simulator test controls
+
+- **Goal:** In simulate mode a test or a demo can move time forward, fire the four M1 scenario events and return to the seed state on demand, and the daemon refuses every real ingest call, hook call and repo registration, so a simulator can never hand a decision to a real agent.
+- **Risk:** high — public interface: the simulate-only HTTP routes, the mode stated in the meta and snapshot payloads, and a refusal answer on the ingest, hook and repo registration routes. Write `tasks/M1-31/spec.md` before code; it links `tasks/wire-contract-v1/spec.md` and `tasks/wire-contract-v1/routes.md` (approved at gate M0-18) and ADR-0015, and repeats this card's scope, acceptance and verification. The standing approval of 2026-12-26 covers the approval step; the spec and an independent review (`/qcheck` or the `code-reviewer` subagent) are still done.
+- **Depends on:** M1-30, M1-03, M1-04, M1-27, M1-49, M0-35, M0-40
+- **Unblocks:** M1-46, M2-69, M2-22, M2-34, M2-45
+- **Parallel:** M1-36, M1-38. Single-writer file this task changes: `internal/api/routes.go` (one handler task at a time, so not while M1-28 is open; merge `develop` in before review). It should change no frozen contract file: the control types (M1-02), the refusal code (M0-11) and the server meta with its mode (M0-21) exist before the freeze. If one is missing, the change needs an entry in `tasks/wire-contract-v1/CHANGELOG.md` and touches `internal/domain`, the golden fixtures and `web/src/types/api.ts`.
+- **Scope:**
+  - `internal/api` (new file `simulate.go`) and `internal/api/routes.go`: handlers for the route-table rows with access class `simulate-only`: advance the clock, reset, trigger one event. Paths, methods, request types and body limits are the rows M1-03 took from `routes.md`; this card invents none. The handlers are registered only when the daemon runs with `--simulate`. In live mode the patterns stay unregistered and the JSON 404 of M0-28 answers. Bodies are the simulate-control types of M1-02, read with the decoder each row names (M1-04); a body that fails validation gets the validation code with its field list and changes nothing.
+  - `internal/simulator`: one control surface that the handlers call, serialised by one lock: `Advance`, `Reset` and `Trigger`. Trigger kinds in M1: check flip, HEAD SHA drift, new critical escalation, stream drop. Each change goes through the real ingest methods, as in M0-34 and M1-30; the package still does not import the store. Which task a trigger acts on is what the M1-02 trigger type says; where the type leaves it open, the simulator picks the same scenario task on every run.
+  - Advance: moves the simulator's clock forward by the requested duration; the heartbeats, spend ticks and timers that fall due fire in order before the answer is sent. In tests the clock is the manual clock of M0-03 at the fixed base time. Under `serve --simulate` M0-34 runs on the system clock, which cannot be set. Default, to confirm in the task spec against ADR-0015: a wrapper clock adds an offset that only this route grows. Real time still runs between calls, so the smoke test of M0-40 holds and M1-46 can advance.
+  - Reset: the daemon returns to the state of a fresh start with the same seed. The clock goes back to the base time (under `serve`, the offset returns to zero), and open streams end so each client takes a new snapshot. Rows cannot be removed in place: `audit_log` aborts removals (M1-06) and no purge call exists before M2-62. The task spec picks the mechanism. Default: build a second throwaway database from the seed inside the same temporary directory, swap it in, then remove the old one.
+  - Stream drop: ends every current stream subscription and leaves the broker open, so a client that reconnects gets a snapshot at once. If `internal/stream` has no such call, add one beside `Close`, with a broker test.
+  - Mode and refusal: `GET /api/v1/meta` reports the mode, and the snapshot carries the same server meta (M0-21, M0-33), on `GET /api/v1/snapshot` and in the first stream event. The plan has no other health route. This task adds the test that both say simulate, and no field. In simulate mode every route-table row with access class `ingest`, the Claude hook row included, is registered with one refusing handler: the error envelope with the code that `routes.md` gives ingestion in simulate mode (M0-11), and never an `allow`. `POST /api/v1/repos` is an operator row, but in simulate mode it gets the same refusing handler, so `signalbox repo add` cannot make a simulator run git or `gh` on a real repository. If the frozen snapshot type has no mode, or the table has no such code, stop: that is a contract change with a spec amendment, a changelog entry and `make gen`.
+  - Branch: `feat/simulator-controls`
+- **Out of scope:**
+  - The gate-expiry and resolved-elsewhere triggers, and simulated agents that react to operator actions: M2-22.
+  - The real handlers behind the refused rows (M2-06, M2-07, M2-45 and any other row the table marks `ingest`) and the socket listener (M2-04). Each keeps this card's refusal test green on its listener. The `simulate` principal and access-class enforcement: M2-05.
+  - The test that pipes a recorded PreToolUse payload through the built `signalbox hook` into a simulate daemon (finding V3-21): the hook command is M2-44 and the fixtures M2-42. M2-45 has the test that a simulate daemon refuses a hook payload; this card covers the HTTP side only.
+  - Diff data, a HEAD source and a merge review for simulated tasks: M2-69, which also makes the drift trigger move the diff.
+  - Scenario content (M1-30). Buttons for the controls in the UI: none. Browser tests that use the controls: M1-46, M2-36, M2-37.
+- **Tests first:** integration tests carry the `integration` build tag and start an in-process daemon on port 0 with a temporary data directory and the manual clock of M0-03 at the fixed base time: in simulate mode, and in live mode for the 404 test. No test sleeps.
+  - integration, `internal/api/simulate_test.go`: `should_return_404_when_simulate_route_is_called_in_live_mode`. Table over every `simulate-only` row; each answers the JSON 404 envelope.
+  - integration: `should_advance_heartbeat_ages_when_clock_is_advanced`. After an advance of 90 s the server time in meta is 90 s later, a working task's heartbeat time and spend have moved on, and the age of the offline scenario agent (server time minus its last heartbeat) is 90 s greater.
+  - integration: `should_restore_seed_snapshot_when_reset_is_called`. After advances and triggers, a reset gives the snapshot that a fresh daemon with the same seed and base time gives, compared as canonical JSON; streams opened before the reset have ended.
+  - integration: `should_change_task_head_sha_when_drift_is_triggered`. The task's `headSha` differs and one task event arrives on the stream.
+  - integration: `should_close_open_streams_when_stream_drop_is_triggered`. Two open streams end; a new one opens and starts with a snapshot.
+  - integration: `should_refuse_ingest_request_when_daemon_runs_in_simulate_mode`. Table over every row whose access class is `ingest`, the Claude hook row among them: the catalogue's status and code, a body that is not the hook exchange type of M1-02 and holds no `allow`, and an unchanged snapshot.
+  - integration: `should_refuse_repo_registration_when_daemon_runs_in_simulate_mode`. The same code as the ingest rows, an unchanged snapshot, and no git or `gh` process started.
+  - integration (added): `should_flip_check_and_open_critical_escalation_when_those_triggers_fire`.
+  - integration (added): `should_state_simulate_mode_when_snapshot_is_read`. Meta and snapshot agree, in both modes.
+  - integration (added): `should_change_nothing_when_control_request_fails_validation`. A negative duration, an unknown trigger kind, an unknown task id and whatever else the row's decoder rejects; the snapshot is unchanged each time.
+  - integration (added): `should_keep_serving_previous_state_when_reset_fails`. The new database cannot be created; the answer carries the catalogue's code for a server fault and the old snapshot is still served.
+  - unit, `internal/simulator` (added): `should_produce_identical_event_log_when_seed_and_control_steps_repeat`, the determinism test of finding V3-21.
+  - unit, `internal/simulator`, with `testing/synctest` under `-race` (added): `should_serialise_controls_when_advance_reset_and_trigger_run_concurrently`.
+- **Acceptance:**
+  - In live mode each simulate-only pattern answers the JSON 404 envelope. In simulate mode the controls answer as their route rows say, and `should_fail_when_a_registered_pattern_has_no_table_row` (M1-03) still passes.
+  - In simulate mode no `ingest` row and no repo registration answers 2xx, and no answer is a hook decision. The table test reads its rows from the route table, so a row added later is covered without an edit.
+  - After a reset the snapshot equals a fresh start, the temporary directory holds one database, and `should_not_create_default_data_directory_when_simulate_runs` (M0-35) still passes. The data is throwaway: recovery from a failed reset is a restart of the process, which rebuilds the seed state, and the failed-reset test shows the old state stays served meanwhile.
+  - The same seed and the same control steps give the same event log on two runs.
+  - `make gen-check` exits 0. If a fixture or the route document changed, the newest changelog entry holds the new digest and the `repocheck` test of M1-05 passes.
+  - `tasks/M1-31/spec.md` links the area spec and is committed before the first code commit. The red and green runs and the independent review of the diff are recorded in `tasks/M1-31/todo.md` before the branch merges into `develop`.
+- **Verify:** from the repository root:
+  - `go test -race -tags=integration ./internal/api/... ./internal/simulator/... ./internal/stream/...`
+  - `make test` and `make gen-check`
+  - `make e2e` (the M0-40 smoke test still passes on real time)
+  - `make ci`
+- **Covers:** RA-249
+- **Resolves:** V3-21 (the on-demand controls: clock advance, reset and four triggers; a test that meta and snapshot state the mode; the refusal of real ingestion, hook calls and repo registration. Database and port isolation were M0-34, M0-35 and M0-40; the expiry and resolved-elsewhere triggers are M2-22)
+- **Decisions:** D-05: default (a), the simulator runs in-process on its own throwaway database and never touches the default data directory or real ingestion.
+- **Size:** M (production code about 200 lines: handlers and registration 100, control surface 100; tests about 420 lines). Split point: the clock, reset and trigger controls first, the refusing handler with its table test second.
+- **New dependencies:** none
+
+### M1-32 · Build the design tokens and the status table
+
+- **Goal:** One dark token set and one exhaustive status table give every view the same glyph, name and colour for each status, so no status is shown by colour alone and a new enum value cannot ship without a row.
+- **Risk:** routine — UI styling and a pure lookup table under `web/src/`; no route, schema, stored data or dependency.
+- **Depends on:** M1-05
+- **Unblocks:** M1-36, M1-42
+- **Parallel:** M1-06, M1-33, M1-34. No single-writer file. It reads the generated `web/src/types/api.ts` and never edits it; it may correct a label in `web/src/types/labels.ts` (M1-05). The stylesheet is loaded by one line in the web entry file, which M1-33 also edits: the second branch to merge takes `develop` in first.
+- **Scope:**
+  - `web/src/styles/tokens.css`: the dark theme as CSS custom properties on the root element. Surfaces and text (`--sb-bg`, `--sb-surface`, `--sb-text`, `--sb-text-muted`, `--sb-border`, `--sb-focus`), the five semantic colour tokens (`--sb-pass`, `--sb-warning`, `--sb-danger`, `--sb-active`, `--sb-neutral`), a minimum target size of 24 px (D-05), and one numeric class: a system monospace stack with `font-variant-numeric: tabular-nums`, for costs, SHAs, timers and diff counts (spec section 5). Colours are six-digit hex values, so the contrast test needs no colour parser. No font file and no light theme (D-04).
+  - `web/src/ui/status.ts`: the one status table, with a section per enum, each typed as a complete record over the generated union: task stage, control state, health state, check status, escalation kind, escalation reason, urgency, risk level and the enforcement badge value, which is the server-derived value on the task card under the name the frozen type gives it. A row holds a glyph name and a colour token; the label comes from the label maps of M1-05 (`web/src/types/labels.ts`), not from a second copy. One `lookup` function returns glyph, label and token, and returns the fallback row for a value outside the table, the empty string and a name such as `constructor` included.
+  - Labels to confirm in `labels.ts`: the spec's column names for the stages (`Queued`, `Working`, `Needs You`, `In Review`, `Done`) and, for escalation reasons, the spec's badge names where one exists (`Permission`, `Design Call`, `Merge Gate`, `CI Failed`, `Stuck Loop`, `Budget Cap`). A label that differs is corrected there in this branch; it stays the only copy, and no wire value changes.
+  - Default colour mapping. Pass: check `pass` and the enforced badge value, nothing else. Warning: check `missing` and `unknown`, health `stale` and `loop_suspected`, control `paused`, stage `needs_you`, risk `medium`, urgency `high`, the stuck-loop reason, the unverified and the gate-offline badge values, the fallback row. Danger: check `fail`, stage `failed`, health `offline` and `budget_exceeded`, control `stopped`, kind `blocked`, the CI-failed and budget-cap reasons, risk `high` and `critical`, urgency `critical`. Active: stage `working`, check `running`. Neutral: the rest. Two rows of one section that share a token have different glyphs.
+  - `web/src/ui/Glyph.tsx` and `StatusBadge.tsx`: a closed set of hand-drawn shapes (circle, ring, triangle, square, diamond, cross, tick, question mark, pause bars, stop square), drawn with `currentColor`, and one badge that always renders glyph plus visible label, so every status is shown as glyph plus name and never by colour alone. The glyph is hidden from assistive technology; the label is text. No icon package.
+  - Branch: `feat/web-tokens-status`
+- **Out of scope:**
+  - The light theme and the command palette: M3-12. Syntax colours for diffs: cut from V1 (plan section 9).
+  - The label maps and their exhaustiveness test: M1-05. This task corrects a label there at most.
+  - Using the table in views: board cards (M1-36), the Proof tab (M1-39), Inbox badges (M2-28). The rule that sets the enforcement badge: M2-51; every badge value of the frozen type has its row here.
+  - Axe scans, the forced-colours run, the reduced-motion run and the manual checklist: M1-45.
+  - Ordering and badging by urgency: the Inbox tasks (M2-27, M2-28) use the urgency rows of this table.
+- **Tests first:** unit tests are Vitest in the Node environment, beside the code; none needs a DOM.
+  - unit, `web/src/ui/status.test.ts`: `should_return_glyph_label_and_token_when_any_enum_value_is_looked_up`. Walks the generated value arrays of the nine enums: every value gives a non-empty label, a glyph from the closed set and one of the five tokens, and none gives the fallback row.
+  - unit: `should_return_fallback_row_when_value_is_unknown`. A new value, the empty string and `constructor` give the fallback row: the question-mark glyph, the warning token and a label that says the value is unknown.
+  - unit: `should_use_distinct_glyphs_when_two_statuses_share_a_colour`. Within each section; labels within a section are unique too.
+  - unit (added): `should_never_use_the_pass_token_when_value_is_not_a_verified_pass`. `missing`, `unknown`, `skipped`, `running` and the fallback row never carry the pass token.
+  - unit, `web/src/styles/tokens.test.ts`: `should_meet_contrast_ratio_4_5_when_each_text_token_is_measured_on_its_background`. Reads `tokens.css` as raw text, computes the WCAG relative-luminance ratio of the two text tokens and the five semantic tokens on each surface, and fails on a colour value that is not six-digit hex. The test imports the file as text with `import.meta.glob` and `?raw`, the form M0-38 uses for the fixtures. A trial showed that it works for JSON files in Vitest (finding C6-20); a style sheet was not tried, so this test confirms it.
+  - unit (added): `should_meet_contrast_ratio_3_when_each_non_text_token_is_measured_on_its_background`. The border and focus tokens on each surface (finding V3-28).
+  - unit (added): `should_declare_monospace_tabular_numerals_when_the_numeric_class_is_read`.
+  - unit (type level, run by `make typecheck`), `web/src/ui/status.types.ts`: `should_fail_to_type_check_when_an_enum_value_has_no_row`. A section with one row removed, in the negative-type form that M1-05 settled (see `tasks/M1-05/todo.md`). How TypeScript 7.1.2 treats that form is unverified here; the run-time walk of the first test is the fallback.
+- **Acceptance:**
+  - `make web-test` and `make typecheck` pass. Removing one row from any section fails `make typecheck`; that red run is in `tasks/M1-32/todo.md`.
+  - Every value of the nine enums has a row, and an unknown value gets the fallback row without an exception.
+  - Each text and semantic token reaches 4.5:1 on every surface and each non-text token 3:1 (finding V3-28; ADR-0025 is the baseline record). A token that fails is changed; the thresholds are not.
+  - No row other than check `pass` and the enforced badge value uses the pass token.
+  - `StatusBadge` has no mode that renders a glyph or a colour without the label (inspection; M1-45 checks the rendered result under forced colours).
+  - `web/package.json` and the lockfile are unchanged, and `make web` builds with the stylesheet loaded.
+- **Verify:** from the repository root: `make web-test`, `make typecheck`, `make lint`, `make web`, then `make ci`. Record the red and green runs in `tasks/M1-32/todo.md`.
+- **Covers:** RB-001, RB-002, RB-004, RB-005, RB-006, RB-007, RB-008, RB-009, RB-010, RB-051
+- **Resolves:** V3-27 (the status table with compile-time exhaustiveness and the glyph-plus-name badge; the views that use it are M1-36, M1-39 and M2-28, and the forced-colours run is M1-45); V3-28 (the token contrast tests and the 24 px target token; the baseline record is ADR-0025, the scans and the manual checklist are M1-45)
+- **Decisions:** D-04: default (a), the light theme is deferred to M3-12, so one dark theme ships. D-05: default (a), WCAG 2.2 AA is the bar: 4.5:1 for text, 3:1 for non-text, 24 px targets.
+- **Size:** M (production code about 210 lines: stylesheet 60, tables and lookup 100, glyph and badge 50; tests about 330 lines). Split point: the tokens and the status table first, `Glyph.tsx` and `StatusBadge.tsx` second, merged before M1-36.
+- **New dependencies:** none
+
+### M1-33 · Build the router and the app shell
+
+- **Goal:** Every view has a stable URL that reload, Back and a pasted link restore, inside one persistent header that carries the product mark, the repo switcher, the simulator badge and the navigation.
+- **Risk:** routine — UI component and a pure route parser under `web/src/`, plus one Go test beside `web/embed.go` that reads two files. No route, schema, stored data, build step or dependency changes.
+- **Depends on:** M0-39, M0-40
+- **Unblocks:** M1-35, M1-36, M1-42, M1-43, M2-32
+- **Parallel:** M1-01, M1-11, M1-13. It reads nothing the contract freeze changes, so it may run before M1-05. No single-writer file. It shares the web entry file with M1-32 (one stylesheet import): the second branch to merge takes `develop` in first.
+- **Scope:**
+  - `web/src/router/routes.ts` (pure): `parseRoute` and `formatRoute` over one route table, with no router package. `/` resolves to the landing route, held in one exported constant: `/board` in M1; M2-34 changes it to `/inbox`. `/board` and `/guardrails` are views. Reserved for V2: `/glance` (the spec's name; M3-06), and `/map` (M3-04) and `/locks` (the lock board, M3-03), two working names because the spec gives none. Each renders one "Not in this version" page with a link to the board. Any other path, `/inbox` included until M2-27, is replaced by `/board`.
+  - View state in the query string: `repo` (the opaque repo id from the API, never the display name), `task` (the task whose drawer is open) and `tab` (`proof`, `worktree`, `timeline`, `transcript`). Values are percent-encoded, so an id that holds a slash, a space, `?`, `#` or `%` survives a round trip. A parameter with broken encoding is dropped and an unknown `tab` reads as `proof`; neither throws. Moving between views keeps `repo` and drops `task` and `tab`.
+  - `web/src/router/history.ts`: the binding to the History API, read through `useSyncExternalStore`, with an injected history object for tests. A redirect or a fallback replaces the entry, so Back never loops. A `Link` component handles a plain left click and leaves modified and middle clicks to the browser.
+  - `web/src/app/App.tsx` and `web/src/header/Header.tsx`, on every route: a skip link as the first focusable element, which moves focus to the main region. Then, from the left: the mark, the wordmark "Signalbox" with the tagline "Mission control for your AI swarms." as its tooltip, the repo switcher (a labelled native select, All repos or one repo, which writes `repo`; an id the store does not hold shows "Unknown repository" with a way back to All repos), the simulator badge moved from the M0-39 page, a navigation landmark with links to Board and Guardrails that marks the current page, and two empty named slots: metrics (M1-42) and stop control (M2-32). `/guardrails` renders a heading only until M1-43. The M0-39 card list moves under `/board` unchanged.
+  - The mark: copy `assets/signalbox_logo.svg` byte for byte to `web/src/assets/signalbox-mark.svg` and show it as an image element before the wordmark. It is decorative, with an empty text alternative and hidden from assistive technology, because the wordmark already names the product. Do not paste the SVG into the markup: the file carries its own `role` and `aria-label`. It loads from the binary's own origin; the policy of M0-29 has no exception for `data:` addresses and needs none. Whether Vite 8.4.6 inlines a 1.4 kB asset is unverified: the browser test below settles it, and the remedy is to switch asset inlining off in `web/vite.config.ts`.
+  - `web/mark_test.go` (package `web`, beside `web/embed.go`): compares the two SVG files byte for byte. It is a Go test because the web workspace uses no Node file API (M0-36). It passes with no Node and no UI build: the tracked placeholder of M0-37 keeps package `web` compiling. This task adds no key handler, so `g m` stays inert; `/map` is reachable only by typing it.
+  - Branch: `feat/web-router-shell`
+- **Out of scope:**
+  - The designed board (M1-36), its filter bar (M1-37) and the drawer (M1-38); this task only parses `task` and `tab`. The Guardrails content (M1-43) and the metrics strip (M1-42).
+  - The connection banner (M1-35). The stop control (M2-32), the freeze banner (M2-33), the Needs You badge, the Inbox link and the landing change (M2-34), the `/inbox` route (M2-27) and its `escalation` parameter (M2-34).
+  - Keyboard chords, `g b` and `g g` included (M2-24, M2-25). The command palette and the light theme (M3-12). The Project Folders sidebar (M3-01).
+  - Any change to `assets/signalbox_logo.svg` or to the content security policy.
+- **Tests first:** unit tests are Vitest in the Node environment. The two markup tests render the header to a string with `renderToStaticMarkup` from `react-dom/server`, called with `createElement` in a `.test.ts` file. That this works under the pinned React and Vitest without a DOM is unverified: this task settles it and records the result in `tasks/M1-33/todo.md` for M1-36, M1-39 and M1-40. If it does not work, the two tests move to `web/e2e/shell.spec.ts`; jsdom stays out.
+  - unit, `web/src/router/routes.test.ts`: `should_parse_and_format_route_round_trip_when_url_has_repo_task_and_tab`. Table with the repo id `org/repo` and ids that hold a space, `?`, `#`, `%` and a non-ASCII letter.
+  - unit: `should_redirect_root_to_board_when_milestone_is_m1`. `/` resolves to the landing constant, and the fake history records a replace, not a push.
+  - unit: `should_render_not_in_this_version_when_reserved_route_is_opened`. `/map`, `/glance` and `/locks`.
+  - unit: `should_keep_repo_filter_when_navigating_between_views`. `task` and `tab` are dropped.
+  - unit: `should_fall_back_to_board_when_route_is_unknown`. `/nope`, `/board/extra` and `/inbox`; `/board/` reads as `/board`.
+  - unit (added): `should_drop_parameter_when_percent_encoding_is_malformed`. An unknown `tab` reads as `proof` in the same table.
+  - unit (added), `web/src/header/headerView.test.ts`: `should_show_unknown_repository_state_when_url_names_a_repo_the_store_lacks`.
+  - unit, `web/src/header/Header.test.ts`: `should_render_the_rail_signal_mark_before_the_wordmark_when_the_header_mounts`; `should_hide_the_mark_from_assistive_technology_when_the_wordmark_is_present` (an empty `alt`, `aria-hidden="true"`, the wordmark text, the tagline in the tooltip).
+  - unit (Go), `web/mark_test.go`: `should_fail_when_the_web_copy_of_the_mark_differs_from_assets_signalbox_logo_svg`. The comparison function runs on equal bytes, on one changed byte and on a missing file, then on the two real files.
+  - e2e (added), `web/e2e/shell.spec.ts`: `should_serve_the_mark_from_the_binary_origin_when_the_header_loads` (the image address is a same-origin path, the image loads, and the violation collector of M0-40 stays empty); `should_restore_view_and_repo_filter_when_deep_link_is_reloaded` (reload and Back on `/guardrails?repo=<id>`; pressing `g` then `m` leaves the address unchanged).
+- **Acceptance:**
+  - `/`, `/board`, `/guardrails`, `/map` and `/nope` show the board, the board, the Guardrails heading, the reserved page and the board, each under the header (the router tests and the e2e test).
+  - Reload, Back and Forward restore the view and `repo`; an id with a slash survives.
+  - `go test ./web/...` passes on a checkout with no `web/node_modules` and no UI build. Changing one byte of either SVG fails it with a message that names both paths; that red run is in `tasks/M1-33/todo.md`.
+  - The mark precedes the wordmark, has an empty text alternative and is hidden from assistive technology, and the page reports no content-security-policy violation with it shown.
+  - The diff adds no key handler and no package: `web/package.json`, the lockfile and `assets/signalbox_logo.svg` are unchanged.
+  - The M0-39 unit tests and the M0-40 smoke tests still pass: a test that opens `/` finds its cards after the redirect.
+- **Verify:** from the repository root:
+  - `make web-test`, `make typecheck` and `make lint`
+  - `go test ./web/...`
+  - `cmp assets/signalbox_logo.svg web/src/assets/signalbox-mark.svg` (prints nothing)
+  - `make e2e`, then `make ci`
+- **Covers:** RA-001, RA-003, RA-071, RB-026, RB-027, RB-028, RB-029, RB-030, RB-116
+- **Resolves:** V3-33 (the M1 route table, the landing route, view state in the URL, the opaque repo key, an explicit state for an unknown repo id, the navigation links, the reserved V2 routes and the inert `g m`; the M2 landing change and the escalation deep link are M2-34)
+- **Decisions:** none
+- **Size:** M (production code about 210 lines: route table and history binding 120, shell and header 90; tests about 350 lines, the Go test included). Split point: the router and the shell first; the mark with the asset copy, the Go test, its two markup tests and the browser check second.
+- **New dependencies:** none
+
+### M1-34 · Complete the client store with selectors and server time
+
+- **Goal:** The client store holds every frozen entity type and gives the views memoised selectors, one server-corrected clock and one set of formatters, so a heartbeat re-renders one card and every age, duration and money value is computed in one place.
+- **Risk:** routine — UI logic under `web/src/`; no route, schema, stored data or dependency.
+- **Depends on:** M1-05, M0-38
+- **Unblocks:** M1-35, M1-36, M1-42, M2-24, M2-26
+- **Parallel:** M1-32, M1-33. No single-writer file. It reads `web/src/types/api.ts` and does not change it. It edits `web/src/api/stream.ts` from M0-38, which M1-35 edits next.
+- **Scope:**
+  - `web/src/store/`: extend the M0-38 store to every entity of the frozen snapshot and stream contract (`tasks/wire-contract-v1/stream.md`): repos with policy and health, tasks with checks and open escalation ids, escalations, timeline events, freeze state, holds, fleet metrics and repo-day metrics. One reducer per event name of the contract. A snapshot replaces everything. An update replaces one entity object and leaves every other object identical, which the memoisation relies on. A task event carries the composed card (M1-49), derived values included, so the replaced entity loses nothing and a card moves to Needs You when an escalation opens. Event names and fields come from the generated types, not from this card.
+  - `web/src/store/selectors.ts`, with a small hand-written memoiser and no package: `selectCard(id)`; `selectCardsByColumn`, through a `columnForStage` record that mirrors `Column` of M1-12 (seven stages onto five columns, `failed` and `canceled` in Done; a stage the client does not know goes to Working); cards by repo; counts per column and per repo. Order inside a column is by task id, and ids sort by creation time (M0-20). The Done column is windowed: the 20 newest ids (one exported constant) and a hidden count, or all of them when expanded.
+  - `web/src/store/clock.ts`: one shared clock with a single one-second timer, however many components subscribe. It keeps an offset between server time and local time, set from each snapshot and refreshed from every keep-alive event. Every age is server time now minus a server timestamp, never below zero. The time source and the timer are injected, and no other file reads the system time.
+  - Keep-alive: the daemon sends the server time in a named event every 15 s, because `EventSource` ignores a comment line and page script never sees one. The event name is in `tasks/wire-contract-v1/stream.md` (M0-11) and M0-33 sends it. The stream client passes its time to the clock, so a page follows a jump of the server clock, such as a simulated advance (M1-31), at the next keep-alive.
+  - `web/src/format/format.ts`, `Intl` only: `formatAge` and `formatDuration` (`12s ago`, `6m`, `2h 5m`), built from integer parts with `Intl.NumberFormat`; `formatMicroUsd` (integer micro-USD to dollars and cents, locale `en-US`; null stays null, so a view prints "unknown" and never `$0.00`). Day windows are taken from the daemon: the store keeps the window instants sent with the metrics (M1-29), and `isInDayWindow` compares instants only. Nothing reads the browser's calendar or time zone. The metrics type carries the two instants of the window (M0-10).
+  - Unknown values: an entity with an enum value or a field the client does not know is kept unchanged. Views pass the raw value to `lookup` in `web/src/ui/status.ts` (M1-32), which returns the fallback row.
+  - Branch: `feat/web-store-selectors`
+- **Out of scope:**
+  - The stream client's reconnect, back-off and close-on-hidden rules (M0-38) and the connection states built on them (M1-35).
+  - Glyphs, tokens and the fallback row itself (M1-32). Components: the board (M1-36), filters (M1-37), the drawer (M1-38).
+  - Inbox ordering and badge counts (M2-27, M2-34); the reviewed head SHA (M1-40); write requests and idempotency keys (M2-26).
+  - Server changes: heartbeat coalescing (M0-30), the snapshot and the keep-alive (M0-33), the day window (M1-29).
+  - A browser run with a time zone that differs from the daemon's (finding V3-32): no task has one; the unit tests below cover the arithmetic.
+  - The test that `columnForStage` equals `Column` in Go: M1-46, because M1-12 is not a dependency of this task.
+- **Tests first:** all unit tier: Vitest in the Node environment, beside the code, over the Go-written golden fixtures, with a fake time source and a fake timer.
+  - `web/src/store/selectors.test.ts`: `should_select_cards_by_column_when_store_holds_mixed_stages`. Every stage value lands in exactly one of five lists; an unknown stage lands in Working.
+  - same file: `should_recompute_only_affected_selector_when_one_task_changes`. After a heartbeat for task A, `selectCard` for task B returns the identical object and its projector did not run again; the column id lists are identical too. This is the render-count check of finding V3-29, made without a DOM.
+  - same file: `should_window_done_column_when_it_exceeds_the_limit`. 25 done cards give 20 ids, newest first, and a hidden count of 5; expanded gives 25.
+  - `web/src/store/store.test.ts`: `should_keep_entity_when_it_has_an_unknown_enum_value`. An unknown field too: nothing is dropped and nothing throws (finding V2-09).
+  - same file (added): `should_apply_every_contract_event_when_fixture_events_are_replayed`. Every event name of the generated contract has a reducer; a second snapshot replaces all entities.
+  - same file (added): `should_move_card_to_needs_you_when_a_task_event_carries_an_open_escalation`. The card leaves its old column, and leaves Needs You again with the event that closes the escalation.
+  - `web/src/store/clock.test.ts`: `should_compute_age_from_server_time_when_local_clock_is_skewed`. Local time ten minutes ahead and ten minutes behind (finding V3-32); a keep-alive event with a later server time refreshes the offset; an age never goes below zero.
+  - same file (added): `should_run_one_timer_when_many_subscribers_use_the_clock`. The timer stops when the last subscriber leaves.
+  - `web/src/format/format.test.ts`: `should_format_micro_usd_as_currency_when_value_is_fractional`. 1423500 micro-USD gives `$1.42`, 5000000 gives `$5.00`, null gives null.
+  - same file (added): `should_format_age_compactly_when_it_crosses_a_minute_or_an_hour`.
+  - same file (added): `should_classify_instant_by_daemon_day_window_when_it_sits_on_a_boundary`. The start is inside; the end is outside.
+- **Acceptance:**
+  - `make web-test` passes, and web logic coverage stays at or above the 80 percent gate.
+  - A heartbeat for one task leaves the result of every other card selector identical (the second test).
+  - With the local clock ten minutes fast or slow, and after a jump of the server clock that a keep-alive event reports, each age equals the server's own figure to the second.
+  - `grep -rnE "Date\.now\(|new Date\(\)" web/src` prints lines of `web/src/store/clock.ts` only, and `grep -rnE "toLocale|getTimezoneOffset|getHours" web/src` prints nothing.
+  - An unknown enum value or field is kept and causes no exception; a null money value never prints as `$0.00`.
+  - A replayed task event that holds an open escalation id and the stage `needs_you` moves the card to that column without a snapshot (the Needs You test).
+  - `web/src/types/api.ts`, `web/package.json` and the lockfile are unchanged.
+- **Verify:** from the repository root:
+  - `make web-test`, `make typecheck` and `make lint`
+  - `grep -rnE "Date\.now\(|new Date\(\)" web/src` and `grep -rnE "toLocale|getTimezoneOffset|getHours" web/src`
+  - `make ci`
+- **Covers:** RA-033, RB-078
+- **Resolves:** V3-29 (the client half that M0-38 left: every entity type, selector subscriptions, the shared one-second clock and the windowed Done column; the stream protocol was M0-30 and M0-33); V3-32 (server-corrected ages, `Intl` formatters, day windows as daemon instants, the ten-minute skew tests); V2-09 (the UI tolerates an unknown enum value and an unknown field; generated types and the drift check were M0-22 and M1-05)
+- **Decisions:** none
+- **Size:** M (production code about 220 lines: reducers 65, selectors and memoiser 80, clock 45, formatters 30; tests about 400 lines). Split point: the store, the selectors and the clock first, `web/src/format/` with its tests second, merged before M1-36.
+- **New dependencies:** none
+
+### M1-35 · Add the connection state machine and the offline banner
+
+- **Goal:** The UI knows and says whether its data is live, so a lost stream or a stopped daemon shows a banner, stale ages and disabled actions, and never a stale "healthy" or "frozen" screen.
+- **Risk:** routine — UI logic under `web/src/` and one browser test; no route, schema, stored data or dependency.
+- **Depends on:** M1-33, M1-34, M0-40
+- **Unblocks:** M1-45, M2-03, M2-26, M2-27, M2-32
+- **Parallel:** M1-36, M1-37. No single-writer file. It edits `web/src/api/stream.ts` (after M1-34) and mounts one banner in `web/src/app/App.tsx` of M1-33, which M1-36 also edits: the second branch to merge takes `develop` in first.
+- **Scope:**
+  - `web/src/store/connection.ts`: a pure state machine with the states `connecting`, `live`, `reconnecting` and `offline`. Events: stream opened, snapshot applied, stream error (a non-200 answer included; M0-38 already retries it), activity seen, watchdog expired, retry failed, page hidden, page visible. The reducer holds no timer and reads no clock: the stream client reports events, and timers run on the shared clock of M1-34, which passes the time in as an argument.
+  - Rules: `live` is entered only when a snapshot has been applied, never on open alone, and that snapshot replaces the store (M0-38). An error or an expired watchdog gives `reconnecting` and records the server-corrected time of disconnection. Five failed retries in a row give `offline` (one exported constant); retries continue, so recovery needs no reload. A hidden page closes its stream (M0-38) and goes to `connecting`, with no banner and no failure counted; it connects again when visible.
+  - Watchdog: three keep-alive intervals (45 s) with nothing received give `reconnecting`. The keep-alive is a named event that the page can see (M1-34), so a quiet fleet raises no false alarm.
+  - Selectors: `selectConnectionBanner` (nothing while `live` or `connecting`; otherwise the state, the time of disconnection and the text); `selectIsStale` (true when not live: heartbeat ages stop ticking and are greyed); `selectActionsDisabled` (true when not live, with the reason "Not connected to the daemon"; its callers are M2-26, M2-29 and M2-32). Health glyph and colour stay the server's `healthState`: the client derives no stale or offline health from an age.
+  - `web/src/app/ConnectionBanner.tsx`: the global banner, one alert region above every view. While offline it carries the line "Freeze state unknown: daemon unreachable; fail-open hooks are not being blocked" (the wording of finding V3-24), held in one exported constant that M2-33 reuses. The app root carries a `data-connection` attribute with the state, for styles and browser tests.
+  - New build: the snapshot carries the build id of the daemon (server meta). When it differs from the one of the first snapshot, the banner asks the person to reload the page. It never reloads by itself, and it stays until the reload.
+  - `web/e2e/connections.spec.ts`: the one browser test for the per-host connection limit. Finding V2-02: a browser holds at most six connections per host over HTTP/1.1, across tabs. Seven pages are opened one after another on one origin; each earlier page is hidden before the next opens and closes its stream; a `GET /api/v1/meta` from the seventh, visible page still completes. How to put a page into the hidden state under Playwright 1.66.1 is unverified: try real page visibility first, else dispatch the visibility change in the page, and record which was used.
+  - Branch: `feat/web-connection-state`
+- **Out of scope:**
+  - Back-off timing and closing the stream when hidden: M0-38. Sending the keep-alive event: M0-33.
+  - The freeze banner with coverage counts and Resume, and the offline text inside it: M2-33. The stop control and its error boundary: M2-32.
+  - Refusing to send a request while not live (M2-26) and disabling real buttons (M2-29, M2-32); M1 has no action to disable.
+  - Browser tests that drop the stream and watch the recovery (M2-37, with the stream-drop control of M1-31) and the axe scan of this banner (M1-45).
+- **Tests first:** unit tests are Vitest in the Node environment on the reducer and the selectors, driven by a fake stream client and a fake clock.
+  - unit, `web/src/store/connection.test.ts`: `should_move_to_reconnecting_when_stream_errors`. From `live`, for a network error and for a non-200 answer; the time of disconnection is recorded.
+  - unit: `should_move_to_offline_when_retries_exceed_the_limit`. On the fifth failed retry; a sixth attempt is still scheduled.
+  - unit: `should_return_to_live_and_apply_new_snapshot_when_stream_reopens`. `live` only after the snapshot; the store holds the new entities; the banner and the stale flag are gone.
+  - unit: `should_mark_actions_disabled_when_state_is_not_live`. All three other states, each with the reason.
+  - unit: `should_show_freeze_state_unknown_when_offline`. The banner model: the freeze line, the time of disconnection and the alert flag. No other state gives the freeze line.
+  - unit (added): `should_have_a_transition_when_any_event_meets_any_state`. Every pair returns a state and none throws.
+  - unit (added): `should_not_show_banner_when_page_returns_from_hidden`.
+  - unit (added): `should_keep_server_health_state_when_ages_grow_while_offline`.
+  - unit (added): `should_move_to_reconnecting_when_nothing_arrives_within_the_watchdog_window`. A keep-alive event alone restarts the window.
+  - unit: `should_ask_for_reload_when_build_id_changes_after_reconnect`. The same build id shows nothing.
+  - e2e, `web/e2e/connections.spec.ts`: `should_complete_request_when_seven_pages_are_open_on_one_origin`. Each hidden page shows `connecting` in `data-connection`, the visible page shows `live`, and the request completes inside a bounded wait.
+- **Acceptance:**
+  - `make web-test` passes. `make e2e` passes with the seven-page test; with close-on-hidden switched off by hand the test fails, and that red run is in `tasks/M1-35/todo.md`.
+  - `connection.ts` has no timer, no `Date.now()` and no DOM access; the grep of M1-34 still prints `clock.ts` only.
+  - While not live the root attribute is not `live`, ages do not tick, and `selectActionsDisabled` is true with a reason. While offline the banner shows the freeze line and the time of disconnection.
+  - A new snapshot returns the page to `live` without a reload and removes the banner.
+  - A stream that carries only keep-alive events stays `live`; one that carries nothing for 45 s does not.
+  - After a reconnect to a daemon with another build id the page keeps its data and shows the request to reload.
+- **Verify:** from the repository root: `make web-test`, `make typecheck`, `make lint`, `make e2e`, then `make ci`. Record the red and green runs in `tasks/M1-35/todo.md`.
+- **Covers:** none
+- **Resolves:** V3-24 (the state machine, the banner with the time of disconnection, frozen and greyed ages, the disabled-actions selector and the offline freeze wording; the coverage text of the freeze banner is M2-33 and the recovery browser test is M2-37); V2-02 (the client side of the six-connection limit: the seven-page browser test over close-on-hidden; the stream protocol was M0-33 and M0-38)
+- **Decisions:** none
+- **Size:** M (production code about 190 lines: reducer and driver 110, selectors 40, banner 40; tests about 350 lines). Split point: the state machine with its selectors and the banner first, the seven-page browser test second.
+- **New dependencies:** none
+
+### M1-36 · Build the Swarm Board columns and cards
+
+- **Goal:** `/board` shows every task as one card in exactly one of five columns, with each status as glyph plus name, so the operator can scan the fleet and never read missing data as a pass.
+- **Risk:** routine — UI component under `web/src/` that reads the client store; no route, schema, stored data or dependency.
+- **Depends on:** M1-32, M1-33, M1-34
+- **Unblocks:** M1-37, M1-38, M1-46, M2-25, M2-27, M2-33
+- **Parallel:** M1-27, M1-35. No single-writer file. It replaces the M0-39 page under `/board` in `web/src/app/App.tsx`, which M1-35 also edits: the second branch to merge takes `develop` in first.
+- **Scope:**
+  - `web/src/board/Board.tsx`, `Column.tsx` and `Card.tsx`: five columns in the spec's order, `Queued`, `Working`, `Needs You`, `In Review`, `Done`, from the total stage mapping, each a labelled region with a count in its heading. Cards come from `selectCardsByColumn` of M1-34 with the `repo` parameter of M1-33 applied; each card subscribes through `selectCard(id)`, so a heartbeat re-renders one card. The Done column shows the window of M1-34 and a "Show N more" button. Designed states: loading before the first snapshot, an empty board, an empty column.
+  - `web/src/board/cardView.ts` (pure): turns one task card, its repo and the clock into the plain description the component renders. Header: the repo display name; the agent id, or "unmanaged" when the card has no agent; a personal-login marker (glyph plus the words "Personal login") when `isPersonalAccount` is true, and nothing when it is false or null. Body: the title, and the current step on one line.
+  - Footer: the heartbeat age from the M1-34 clock (`12s ago`, or "no heartbeat" when the time is null), with the glyph, name and token of the server's health state from `status.ts`; the client never works out stale or offline from the age. Spend: amount over cap (`$1.42 / $5.00`) with a native `progress` element as the bar; the word "estimated" when the cost provenance is an estimate; "unknown" with no amount and no bar when the cost source is none; "no cap" and no bar when the cap is null. Conflict badge: glyph, the word "Conflict" and the count, when the conflict list is not empty.
+  - `web/src/checks/checks.ts` (pure, reused by M1-39 and M2-28): the named check dots. For `build`, `test` and `lint`, the worst status of that category (`fail`, then `missing`, `unknown`, `running`, `skipped`, `pass`), shown as glyph plus the category name plus the status name. A proof whose commit is not the card's HEAD counts as `unknown`: a pass for an older commit never counts (M1-24). A category with no check reads "none" in neutral, never pass. When the checks hold the synthetic missing-CI row of M1-24, which arrives as a required check with status `missing`, the card also shows a "No CI" item with the warning token.
+  - Control state and terminal stages: `paused` and `stopped` add a `PAUSED` or `STOPPED` overlay strip to the card, which keeps its column. `failed` and `canceled` cards sit in Done with a `Failed` or `Canceled` badge (D-07). Ages, amounts and counts use the numeric class of M1-32.
+  - Text safety and controls: title, current step, agent id and repo name are rendered as text nodes. The card has no button, link or handler here; M1-38 adds the one control, which opens the drawer.
+  - Branch: `feat/web-board`
+- **Out of scope:**
+  - The filter bar (M1-37). Opening the drawer and focus handling (M1-38). The names of the conflicting tasks (M1-41).
+  - Pause, Resume and Kill (M2-32) and the "held (advisory)" strip label (M2-33). Keyboard movement between cards (M2-25).
+  - Stale styling while not live (M1-35). The enforcement badge: it sits in the drawer header (M1-38), not on the card.
+  - Overlap detection (M1-21), check mapping (M1-24) and the personal-login flag (M1-26): the card renders what the server sent.
+  - The forced-colours and axe runs (M1-45); the AC-M1-1 and missing-CI browser tests, and the browser check that Needs You holds a card (M1-46): this task does not depend on the scenarios of M1-30.
+- **Tests first:** unit tests are Vitest in the Node environment on `cardView.ts` and `checks.ts`, over the Go-written golden fixtures. The scenario list of M1-30 names no paused, stopped, failed or canceled card, so those states are tested from fixtures. The markup test uses the method M1-33 recorded; note it again in `tasks/M1-36/todo.md`, where M2-28 looks for it.
+  - unit, `web/src/board/cardView.test.ts`: `should_place_card_in_one_column_when_stage_is_any_value`. Every generated stage value and an unknown one; the column lists together hold each task once.
+  - unit: `should_show_paused_strip_in_place_when_control_state_is_paused`. Also `stopped`; the column is the stage's column in every case.
+  - unit: `should_show_unknown_spend_when_cost_source_is_none`. Also "estimated", and "no cap" with no bar.
+  - unit: `should_show_conflict_badge_when_conflict_list_is_not_empty`. No badge for an empty list.
+  - unit: `should_show_failed_badge_in_done_column_when_stage_is_failed`. Also `canceled`.
+  - unit (added): `should_take_heartbeat_status_from_server_health_when_age_is_large`. An old heartbeat with health `healthy` stays neutral; a null time reads "no heartbeat".
+  - unit (added): `should_show_unmanaged_and_no_login_marker_when_agent_is_null`.
+  - unit (added), `web/src/checks/checks.test.ts`: `should_name_each_check_and_never_use_pass_styling_when_status_is_missing_unknown_or_absent`. The "No CI" item and a pass for an older commit are among the cases.
+  - unit, `web/src/board/Card.test.ts`: `should_render_agent_supplied_title_as_text_when_it_contains_markup`. A title and a step that hold an image tag with an error handler, a script tag and a direction-override character come out as escaped text.
+  - e2e (added), `web/e2e/board.spec.ts`: `should_show_five_named_columns_with_cards_when_board_opens_in_simulate_mode`. Five headings in order, at least 8 cards, and an empty violation collector (M0-40).
+- **Acceptance:**
+  - `make web-test` and `make e2e` pass, and web logic coverage stays at or above 80 percent.
+  - Every stage value, an unknown one included, puts its card in exactly one column. `failed` and `canceled` are in Done with a badge; `paused` and `stopped` keep their column and show the strip.
+  - Every status on a card has a visible name beside its glyph, and only a `pass` for the card's HEAD has pass styling.
+  - A cost source of none never prints an amount, and a null heartbeat never prints an age.
+  - `grep -rnE "dangerouslySetInnerHTML|innerHTML" web/src` prints nothing.
+  - `Card.tsx` holds no button, link or event handler.
+  - Each M0-39 unit test still passes or has a named replacement listed in `tasks/M1-36/todo.md`; none is dropped without one.
+- **Verify:** from the repository root:
+  - `make web-test`, `make typecheck` and `make lint`
+  - `grep -rnE "dangerouslySetInnerHTML|innerHTML" web/src` (prints nothing)
+  - `make e2e`, then `make ci`
+- **Covers:** RA-071, RA-085, RB-004, RB-005, RB-068, RB-069, RB-070, RB-074, RB-075, RB-076, RB-077, RB-078, RB-079, RB-080, RB-081, RB-082, RB-166, RB-175, RB-182, RB-225
+- **Resolves:** V3-27 (on board cards the named check items, the personal-login marker and the heartbeat status each carry a glyph and a text name, and "No CI" is text; the status table was M1-32, the forced-colours run is M1-45 and the blocked Approve is M2-29)
+- **Decisions:** D-07: default (a), failed and canceled sit in Done with a badge; unmanaged worktrees appear as read-only cards; overlaps warn only.
+- **Size:** M (production code about 210 lines: card view 95, check helper 35, three components 80; tests about 380 lines). Split point: `checks.ts` with its tests first, merged before M1-39; the board second.
+- **New dependencies:** none
+
+### M1-37 · Add the board filter bar
+
+- **Goal:** The operator can narrow the board to active, held or warning cards, and by repo and harness, with the choice kept in the URL so a reload or a shared link shows the same cards.
+- **Risk:** routine — UI component and pure filter functions under `web/src/`; no route, schema, stored data or dependency.
+- **Depends on:** M1-36
+- **Unblocks:** M1-45
+- **Parallel:** M1-35, M1-38. No single-writer file. It adds two query parameters to `web/src/router/routes.ts` and one bar to `web/src/board/Board.tsx`, which M1-38 also edits: the second branch to merge takes `develop` in first.
+- **Scope:**
+  - `web/src/board/filters.ts` (pure functions over store data, with no store write and no request): one quick filter at a time. `All` is the default. `Active only`: control state `running` and a stage that is not `done`, `failed` or `canceled`. `Paused or Stopped`: control state `paused` or `stopped`. `Warnings or Conflicts`: a health state other than `healthy` (an unknown value counts) or a conflict list that is not empty.
+  - By repo and by harness: the repo filter is the `repo` parameter of M1-33, shared with the header switcher. The harness filter offers the harness values present on the cards, plus "unmanaged" when a card has no agent. The quick filter, the repo and the harness combine with AND. The filtered list feeds the columns, their counts and the Done window of M1-34.
+  - URL: `filter` (`active`, `held` or `warnings`; absent means all) and `harness`, added to the route table of M1-33 and kept across reload and Back. An unknown `filter` value reads as all. A harness that no card has gives an empty result, not an error.
+  - `web/src/board/FilterBar.tsx`: a labelled group above the columns with four toggle buttons, one of them pressed, and two labelled native selects. When the filtered result is empty while the board has cards, a designed empty state names each active filter by its label and offers "Clear filters", which resets the quick filter and the harness and keeps the repo.
+  - Branch: `feat/web-board-filters`
+- **Out of scope:**
+  - The header repo switcher (M1-33) and the board's own empty state (M1-36).
+  - Keyboard shortcuts (M2-24, M2-25), the command palette's filter by agent (M3-12) and the Inbox list with its own ordering (M2-27).
+  - Server-side filtering: the repo filter of the read endpoints (M1-27) is not used here. Sorting and saved filters: not planned.
+- **Tests first:** all unit tier: Vitest in the Node environment, table-driven, in `web/src/board/filters.test.ts`, over fixture cards.
+  - `should_hide_paused_cards_when_active_only_is_selected`. Stopped cards and terminal stages are hidden too.
+  - `should_show_only_conflicting_or_unhealthy_cards_when_warnings_filter_is_selected`. Each health value other than `healthy`, an unknown health value, and a conflict.
+  - `should_combine_repo_and_harness_filters_when_both_are_set`. With a quick filter as the third condition; "unmanaged" matches the cards with no agent.
+  - `should_restore_filters_when_url_is_reloaded`. `parseRoute(formatRoute(route))` keeps `filter`, `harness` (a value with a space and a slash) and `repo`.
+  - `should_name_the_filter_when_result_is_empty`. Every active filter is named; the state is not shown when the board has no cards at all.
+  - added: `should_fall_back_to_all_when_filter_value_is_unknown`.
+- **Acceptance:**
+  - `make web-test` passes. Each filter is a pure function, and `filters.ts` imports no API module.
+  - Column counts equal the number of cards shown under the active filters.
+  - Reload and Back restore the three filters from the URL; a bad `filter` value shows all cards.
+  - An empty result names the active filters, and "Clear filters" brings the cards back.
+  - Every control is a native button or select with a visible label; M1-45 runs the keyboard-only check.
+- **Verify:** from the repository root: `make web-test`, `make typecheck`, `make lint`, then `make ci`. Record the red and green runs in `tasks/M1-37/todo.md`.
+- **Covers:** RB-071, RB-072, RB-073
+- **Resolves:** none
+- **Decisions:** none
+- **Size:** S (production code about 95 lines: filter functions 40, route parameters 10, bar and empty state 45; tests about 170 lines). Split point: none needed.
+- **New dependencies:** none
+
+### M1-38 · Build the Evidence Drawer shell and splitter
+
+- **Goal:** A card opens a right-hand drawer that shows the task's identity and four tabs, can be resized and closed from the keyboard, and never lets agent-supplied text or links act as markup or scripts.
+- **Risk:** routine — UI component under `web/src/`; no route, schema, stored data or dependency.
+- **Depends on:** M1-36
+- **Unblocks:** M1-39, M1-41, M2-32
+- **Parallel:** M1-37, M1-42. No single-writer file. It edits `web/src/board/Card.tsx` and `Board.tsx`, which M1-37 also edits: the second branch to merge takes `develop` in first.
+- **Scope:**
+  - Opening and the URL: the card title becomes the card's one control, a router `Link` to the current address with `task=<id>`. The open task and tab are in the URL. Open and close each push a history entry, so Back closes the drawer; a tab change replaces the entry. Reload on an address with `task` and `tab` reopens the same drawer and tab. A `task` id the store does not hold shows "Task not found" with a close button (finding V3-33); before the first snapshot it shows a loading state instead.
+  - `web/src/drawer/Drawer.tsx`: a labelled complementary region on the right, beside the board, which stays visible and keeps its scroll position. It is not a modal: no focus trap and no backdrop. On open, focus moves in, to the drawer heading. Escape, when focus is inside the drawer, and the Close button close it, and focus returns to the opener, the card's link, or to the main region when that card is gone.
+  - `web/src/drawer/Splitter.tsx` and `width.ts`: a hand-written splitter. Width 520 to 640 px, default 560, kept for the session only. `clampWidth` is pure; a value that is not a finite number gives the default. The splitter is a focusable separator that exposes its current, minimum and maximum values; a pointer drag resizes; the Left and Right arrows move 16 px, and Home and End go to the limits. The width is set from script on the element's style. Whether the policy of M0-29 reports that as a violation is unverified: the browser test settles it, and the fallback is a fixed set of width classes, never a looser policy.
+  - `web/src/drawer/headerView.ts` (pure) and the sticky header: the title; the repo display name; the branch, or "no branch" when null; the first seven characters of `headSha` in the numeric class, with a Copy button for the full value ("no commit" and no button when null; a failed copy says so and leaves the text selectable); the agent id and role, or "No agent attached" when the agent is null; the enforcement badge, which is the server-derived value on the card with its glyph and name from `status.ts` (the client derives nothing, neither from a mode the runner declared nor from events it has seen; a null value reads "unknown" through the fallback row, since the server derivation is M2-51); and the pull request link.
+  - `web/src/ui/links.ts`: `safeHttpUrl` returns a URL only when the value parses and its scheme is `http:` or `https:`. Only then does the header render the pull request as a link, opened in a new tab with `rel="noopener noreferrer"`. Any other value shows "Pull request: link not shown" and no anchor. M1-39 uses the same helper for check log links.
+  - `web/src/drawer/tabs.ts` and the tab strip: `Proof`, `Worktree & Locks`, `Timeline`, `Raw Transcript`, with Proof first and the default. One tab stop with roving focus: the arrows, Home and End move focus only; Enter or Space activates, so the transcript tab opens only by a deliberate act. `tab` in the URL selects the panel. This task renders four empty labelled panels; M1-39 and M1-41 fill them. There is no action button in M1: no Pause, Resume or Kill and no action bar.
+  - Branch: `feat/web-drawer-shell`
+- **Out of scope:**
+  - Tab contents: Proof (M1-39), the diff viewer (M1-40), Worktree, Timeline and Transcript (M1-41).
+  - The action bar and the permission request view (M2-31); Pause, Resume and Kill in the header (M2-32); the advisory sentence at the top of the drawer (M2-33); the gate-offline badge value (M2-51).
+  - Opening from an Inbox row (M2-28); `Enter`, `j` and `k` through the keyboard manager (M2-24, M2-25).
+  - Server-side link validation (M2-07). Axe scans and the keyboard-only run over the whole drawer (M1-45). A stored drawer width: not planned.
+- **Tests first:** unit tests are Vitest in the Node environment on the pure modules. Focus, scroll and resize need a real browser and are Playwright tests against the built binary in simulate mode.
+  - unit, `web/src/drawer/width.test.ts`: `should_clamp_width_between_520_and_640_when_resized`. Below, above, not a number, an arrow step at each limit, Home and End.
+  - unit, `web/src/ui/links.test.ts`: `should_not_render_link_when_pull_request_url_is_not_http_or_https`. `javascript:` in mixed case and with leading spaces, `data:`, `file:`, a scheme-relative value, an empty string and an unparsable value give no link; an `https:` and an `http:` value give one.
+  - unit, `web/src/drawer/headerView.test.ts`: `should_show_no_agent_attached_when_agent_is_null`. Added in the same file: `should_show_the_server_enforcement_value_when_the_badge_is_rendered` (each value of the frozen type, an unknown one and null; no other field is read); `should_shorten_head_sha_and_keep_the_full_value_for_copy` (a null SHA gives "no commit").
+  - unit, `web/src/drawer/tabs.test.ts`: `should_open_requested_tab_when_url_names_it`. Each of the four; an absent or unknown value gives Proof. Added: `should_move_focus_without_activating_when_arrow_keys_are_used`; `should_show_not_found_state_when_url_names_an_unknown_task`.
+  - e2e, `web/e2e/drawer.spec.ts`: `should_restore_focus_to_opener_when_drawer_closes`. Open with Enter on a card title, check that focus is inside the drawer, close with Escape and then with the Close button; each time the same card link has focus.
+  - e2e: `should_keep_scroll_position_when_drawer_opens`. Scroll the page and one column, open and close a card; the offsets are unchanged.
+  - e2e (added): `should_resize_within_limits_when_splitter_is_moved_with_arrow_keys`. The exposed value stops at 520 and at 640, the drawer's measured width matches it, and the violation collector of M0-40 stays empty. The same test presses Copy and records in `tasks/M1-38/todo.md` whether the clipboard call succeeds on the plain-HTTP loopback origin, which is unverified.
+- **Acceptance:**
+  - `make web-test` and `make e2e` pass, and web logic coverage stays at or above 80 percent.
+  - Closing by Escape or by the button returns focus to the opener; with the opener gone, focus is on the main region and is not lost.
+  - Back closes an open drawer; reload on an address with `task` and `tab` shows the same drawer and tab; an unknown id shows "Task not found".
+  - The drawer width is never outside 520 to 640 px, and the splitter works with the keyboard alone.
+  - A pull request value with any scheme other than `http:` or `https:` produces no anchor. `grep -rnE "dangerouslySetInnerHTML|innerHTML" web/src` prints nothing.
+  - The enforcement badge shows the server's value with a glyph and a name, and `headerView.ts` reads no other field to decide it.
+  - Arrow keys never activate a tab, and the diff holds no Pause, Resume, Kill, Approve or Reject control.
+- **Verify:** from the repository root:
+  - `make web-test`, `make typecheck` and `make lint`
+  - `grep -rnE "dangerouslySetInnerHTML|innerHTML" web/src` (prints nothing)
+  - `make e2e`, then `make ci`
+- **Covers:** RA-012, RA-071, RB-004, RB-083, RB-084, RB-085, RB-086, RB-087, RB-089, RB-090, RB-111, RB-178
+- **Resolves:** V1-06 (part (f) only: the UI renders an agent-supplied address as a link only when its scheme is http or https; the request floor was M0-29 and the operator session is M2-03); V3-22 (the drawer's share: title, identity and link text as text nodes, no raw HTML and the scheme check; server validation is M1-02 and M2-07, action labels are M2-29 and the deceptive-fixture browser test is M2-36)
+- **Decisions:** none
+- **Size:** M (production code about 210 lines: drawer and splitter 100, header view and link helper 70, tabs 40; tests about 420 lines). Split point: the drawer, its header and the link helper first, the splitter and the tab strip second.
+- **New dependencies:** none
+
+### M1-39 · Build the Proof tab checklist and checks list
+
+- **Goal:** The Proof tab states what is verified, failed, missing and unknown about a task: identity, merge queue, HEAD freshness, blast radius, every check and the size of the change, so the operator never reads an unobserved value as safe.
+- **Risk:** routine — read-only UI component under `web/src/`; no route, schema, stored data or dependency.
+- **Depends on:** M1-38
+- **Unblocks:** M1-40, M1-46, M2-31
+- **Parallel:** M1-41, M1-42. No single-writer file. One shared edit with M1-41: the tab-panel switch in the drawer shell of M1-38; the second branch to merge takes `develop` in first.
+- **Scope:**
+  - `web/src/drawer/proof.ts` (pure) and `ProofTab.tsx`, mounted in the Proof panel of M1-38. Everything comes from the client store: the task card with its checks, its repo and the repo's audit values. This task sends no request. Field names come from the generated `web/src/types/api.ts`.
+  - Guardrail checklist, four rows, each with glyph, name, state text and source. Identity check: `isPersonalAccount` true reads "Personal login" with the warning token (identity policy `warn`, D-07); false reads "Not a personal login" in neutral; null reads "unknown" with the warning token; no agent reads "No agent attached". Merge queue status: the repo's audit value; in V1 it is null with source `not_checked` (M1-25) and reads "unknown: not checked in this version". HEAD freshness: the short HEAD and whether every check proof belongs to it: "checks match HEAD", or "N checks ran on an older commit" with the warning token; a null HEAD reads "unknown". Blast radius and sensitive paths: the risk level badge, or "not assessed" with the warning token and the reason when the level is null, which is every task in V1 (risk is rated per tool call only, M2-47); files changed, lines added and removed, and the sensitive paths as text, or "none touched".
+  - Audit rule, for every audit value `{value, source, checkedAt, reason}`: a null value renders with the warning token and the word "unknown", its reason and its source, and never with pass styling (finding V3-09).
+  - Structured checks list: required checks first, then the rest; inside each group by category (`build`, `test`, `lint`, `security`, `custom`), then by name. Each row: glyph, name, status label from `status.ts`, the word "required" where it applies, the source (`github`; `runner` shown as "runner, self-reported"; `signalbox`), the one-line summary as text, and a log link through `safeHttpUrl` of M1-38. A check whose commit is not the current HEAD is marked "ran on an older commit" and gets no pass styling (M1-24). `skipped` is neutral (D-14). With no rows the list reads "No checks reported" with the warning token.
+  - Banners: a "No CI" banner with the row's summary when CI is absent, that is when the checks hold the synthetic missing-CI row of M1-24, recognised by the helper in `web/src/checks/checks.ts` (M1-36); and a personal-login warning at the top of the tab when the flag is true.
+  - Diff summary: files changed, insertions and deletions in the numeric class, with the basis label of M1-19: "including uncommitted work", "committed only" or "unknown". With "unknown" no number is shown, never zeros. When `truncated` is set, each count reads "at least N". Below it sits one empty slot for the diff viewer of M1-40.
+  - Branch: `feat/web-proof-tab`
+- **Out of scope:**
+  - The file list and the patch viewer (M1-40). The action bar, the gate blockers, override and the drift banner (M2-29 to M2-31).
+  - The branch protection, merge queue and bot audit itself (M3-09); this tab shows those values as unknown. The audit table per repo (M1-43).
+  - Check mapping and the synthetic row (M1-24), the personal-login flag (M1-26), sensitive paths (M1-21): the tab renders what the server sent.
+  - The "No CI" dot on Inbox rows (M2-28) and the browser check of the missing-CI cue (M1-46).
+- **Tests first:** unit tier unless marked: Vitest in the Node environment on `proof.ts`, in `web/src/drawer/proof.test.ts`, over the Go-written golden fixtures.
+  - `should_show_amber_unknown_with_reason_when_audit_value_is_null`. The warning token, the word "unknown", the reason and the source; source `not_checked` reads "not checked in this version".
+  - `should_pin_required_checks_first_when_list_is_mixed`. The order is the same for a shuffled input.
+  - `should_show_no_ci_banner_when_synthetic_missing_row_is_present`. No banner when real checks exist.
+  - `should_never_show_pass_styling_when_status_is_missing_or_unknown`. Table over every status, an unknown status string and a `pass` on an older commit: only `pass` on the current HEAD carries the pass token.
+  - `should_show_basis_label_when_diff_statistics_are_rendered`. The three labels; "unknown" shows no number; `truncated` reads "at least N".
+  - `should_show_personal_login_warning_when_flag_is_true`. False shows no warning; null shows the identity row as "unknown".
+  - added: `should_show_not_assessed_when_risk_level_is_null`. The warning token and the reason; never the row of `low`.
+  - added: `should_not_link_log_when_check_url_is_not_http_or_https`.
+  - added: `should_label_runner_check_as_self_reported_when_source_is_runner`.
+  - added, static markup (the method M1-33 recorded): `should_render_check_summary_as_text_when_it_contains_markup`.
+  - e2e (added), `web/e2e/drawer.spec.ts`: `should_show_checklist_and_checks_when_proof_tab_opens`. The four checklist row names and the checks heading are visible for a simulated card.
+- **Acceptance:**
+  - `make web-test` and `make e2e` pass, and web logic coverage stays at or above 80 percent.
+  - For every fixture task, no row carries the pass token unless its status is `pass` on the current HEAD.
+  - A null audit value shows "unknown" with its reason and source; a `not_checked` source never reads as clean.
+  - A null risk level shows "not assessed" with its reason, and no risk badge.
+  - Required checks come first in a stable order, and the "No CI" banner appears exactly when the synthetic row is present.
+  - Diff statistics always show their basis label, and an unknown basis shows no number.
+  - Summaries, check names and paths are text nodes, and a log address with another scheme produces no anchor. `grep -rnE "dangerouslySetInnerHTML|innerHTML" web/src` prints nothing.
+  - Opening the tab sends no request: `proof.ts` and `ProofTab.tsx` import no API module.
+- **Verify:** from the repository root:
+  - `make web-test`, `make typecheck` and `make lint`
+  - `grep -rnE "dangerouslySetInnerHTML|innerHTML" web/src` (prints nothing)
+  - `make e2e`, then `make ci`
+- **Covers:** RA-004, RA-009, RA-113, RB-004, RB-057, RB-089, RB-091, RB-093, RB-094, RB-095, RB-096, RB-097, RB-098, RB-099, RB-100, RB-178, RB-183
+- **Resolves:** V3-09 (the display rule: a null audit value is amber "unknown" with its reason and source, never pass; the value shape was M1-01 and the audit is M3-09); V3-15 (the display half: the source of each check, `unknown` kept apart from `missing`, the "No CI" banner from the synthetic row, a pass on an older commit not shown as proof; the mapping was M1-24 and the server gate is M2-12)
+- **Decisions:** D-14: default (a), absence is `missing`; a skipped required check is neutral; runner-reported checks are labelled and are not proof; missing CI with the requirement off is an amber warning; audit values are true, false or unknown with a source.
+- **Size:** M (production code about 200 lines: view model 120, components 80; tests about 380 lines). Split point: the guardrail checklist with the diff summary first, the checks list with the banners second.
+- **New dependencies:** none
+
+### M1-40 · Build the diff list and the unified diff renderer
+
+- **Goal:** From the Proof tab the operator can read each changed file's patch as plain text, pinned to the base and head SHAs of the file list, and the client remembers which head SHA was on screen so that M2 approvals can send it.
+- **Risk:** routine — UI component and a pure patch parser under `web/src/`. It calls the two read endpoints that M1-28 serves and changes no route, schema, stored data or dependency.
+- **Depends on:** M1-39, M1-28
+- **Unblocks:** M1-45, M2-29, M2-30
+- **Parallel:** M1-41, M1-43. No single-writer file. It fills the diff slot that M1-39 left in the Proof tab and adds one module to `web/src/store/`.
+- **Scope:**
+  - `web/src/api/diff.ts`: two read helpers with an injected `fetch`, for `GET /api/v1/tasks/{id}/diff/files` and `GET /api/v1/tasks/{id}/diff/file`. Parameter names and response types are those of `docs/api/routes.md` and the generated types. The list loads when the operator opens the diff section, not with the drawer. A request is aborted when the drawer closes or shows another task, and a late answer for another task is discarded. An answer that is not JSON, or not the expected shape, becomes an error state and never an exception.
+  - `web/src/diff/DiffFileList.tsx`, the file list: two labelled groups, "Committed (base to HEAD)" and "Uncommitted (working tree)", each with a count. Per file: the path as text (old and new path for a rename), its status, insertions and deletions in the numeric class, a "binary" marker with no expand control, and a "truncated" marker. A truncated list says so. Every other file has a disclosure button that loads one file's patch on demand and shows it. A path can be in both groups; each entry opens on its own.
+  - Pinning: every patch request carries the base and head SHAs of the list response and the group of the list the file was opened from, never the live `headSha` of the card. On `HEAD_SHA_MISMATCH` the section shows "HEAD moved, reload" with the short `expected` and `actual` SHAs and a "Reload diff" button, which fetches the list again and collapses the files. Nothing reloads by itself.
+  - `web/src/store/review.ts`: when a file list loads, keep its head SHA (and its base) in the client store as the reviewed SHA of that task, in memory only. A snapshot or a task event never changes it; only a list load does. M2-29 sends it, and M2-30 updates it through the same loader.
+  - `web/src/diff/parse.ts` (pure) and `DiffPatch.tsx`: a hand-written unified diff parser for the patch text M1-28 returns: file header lines, hunk headers, added, removed and context lines, the no-newline marker, and old and new line numbers per line. Text it cannot parse gives an unparsed result, and the view shows the raw lines with a note; the parser never throws. The renderer writes one row per line: line numbers, a gutter character (`+`, `-` or a space, so the kind is not colour alone) and the text as a text node in the monospace class with white space kept. No language highlighting in V1 and no virtual list (D-04, plan section 4).
+  - Designed states: loading; empty ("No changes against the base"); "patch unavailable" with the server's reason, when the answer says `available: false` (an uncommitted file under names-only plumbing, a repo whose first pass has not finished, a simulated task until M2-69); "too large" when a patch is truncated, with the capped part shown; "HEAD moved, reload"; and request failed, with Retry.
+  - Branch: `feat/web-diff-viewer`
+- **Out of scope:**
+  - The endpoints, their caps, binary detection, path checks and any redaction of patch text (M1-28).
+  - Sending the reviewed SHA with an approval (M2-29); the "New commits since you reviewed" banner and "Review new commits" (M2-30); the write client with idempotency keys (M2-26).
+  - Language highlighting: cut from V1 (plan section 9). A highlighter or a virtual-list package: not adopted.
+  - The modified-files list of the Worktree tab (M1-41). Axe scans of the diff states (M1-45). The SHA drift browser test (M2-36).
+- **Tests first:** unit tests are Vitest in the Node environment, beside the code, with a fake `fetch`. Patch samples for the parser are recorded output, never text written from memory: the patch in the golden fixture of the diff-file response, and samples recorded with the collector's own diff command in a temporary repository, committed under `web/src/diff/testdata/` and read as raw text in the form M1-32 recorded. Note the git version in `tasks/M1-40/todo.md`.
+  - unit, `web/src/diff/parse.test.ts`: `should_parse_hunks_when_patch_has_several_hunks_and_no_newline_marker`. Line numbers are checked per line; the samples also cover an added file, a deleted file, a rename and CRLF line ends.
+  - unit (added): `should_return_unparsed_result_when_hunk_header_is_malformed_or_counts_do_not_match`. An empty string and a lone header too; nothing throws.
+  - unit, `web/src/diff/DiffPatch.test.ts`, static markup (the method M1-33 recorded): `should_render_patch_lines_as_text_when_they_contain_markup`. Lines and paths that hold a script tag, an image tag with an error handler and `&amp;` come out as escaped text.
+  - unit, `web/src/api/diff.test.ts` (added): `should_send_the_group_of_the_list_when_a_file_is_opened`. One path in both groups gives two requests that differ in the group.
+  - unit, `web/src/api/diff.test.ts`: `should_request_patch_with_list_shas_when_file_is_expanded`. The card's live head changes after the list loads; the request still carries the list's SHAs.
+  - unit: `should_show_head_moved_state_when_server_returns_sha_mismatch`. Both short SHAs are shown, and no request follows until "Reload diff" is used.
+  - unit, `web/src/store/review.test.ts`: `should_store_reviewed_head_sha_when_file_list_loads`. Absent before any list; unchanged by a later snapshot or task event; replaced by a reload.
+  - unit: `should_show_unavailable_state_when_server_reports_patches_unavailable`. The server's reason is shown.
+  - unit (added): `should_show_truncated_and_binary_markers_when_the_list_flags_them`. A binary file has no expand control.
+  - unit (added): `should_discard_late_answer_when_drawer_shows_another_task`.
+  - unit (added): `should_show_error_state_with_retry_when_request_fails_or_body_is_not_json`.
+- **Acceptance:**
+  - `make web-test` passes, and web logic coverage stays at or above 80 percent.
+  - Every patch request carries the base and head SHAs and the group of the list on screen. A `HEAD_SHA_MISMATCH` answer shows the moved state, and nothing reloads until the operator asks.
+  - The reviewed SHA exists only after a list has loaded and changes only on a list load. `tasks/M1-40/todo.md` notes for M2-29 that an absent reviewed SHA must disable a pinned approval.
+  - Each designed state is reached by a unit test; none leaves a blank panel or an endless loading state.
+  - Patch text and paths are text nodes: `grep -rnE "dangerouslySetInnerHTML|innerHTML" web/src` prints nothing.
+  - `git diff --stat develop...HEAD -- web/package.json web/package-lock.json` prints nothing.
+  - In simulate mode the diff section shows "patch unavailable" with the reason until M2-69 gives simulated tasks a diff. No browser test of an open patch is added here for that reason.
+- **Verify:** from the repository root:
+  - `make web-test`, `make typecheck` and `make lint`
+  - `grep -rnE "dangerouslySetInnerHTML|innerHTML" web/src` (prints nothing)
+  - `git diff --stat develop...HEAD -- web/package.json web/package-lock.json` (prints nothing)
+  - `make e2e` (the existing suites still pass), then `make ci`
+- **Covers:** RA-010, RB-101, RB-102, RB-178
+- **Resolves:** V3-30 (the client half: the two-group file list, one file's patch on demand, a hand-written parser and renderer with text nodes and gutter characters, the binary, truncated and unavailable states, and no highlighting; the endpoints and caps were M1-28); V3-13 (the client half of option A: patch requests pinned to the list's SHAs, the reviewed head SHA held in the store, and the "HEAD moved" state; the server comparison is M2-11 and the re-review flow is M2-30)
+- **Decisions:** D-04: default (a), no language highlighting in V1; the diff is plain text. D-13: default (A), the client holds the reviewed SHA and sends it, and the server reads HEAD again.
+- **Size:** M (production code about 210 lines: parser 80, read helpers and review store 55, two components 75; tests about 390 lines). Split point: `web/src/diff/parse.ts` with its tests first, the list, the view and the review store second.
+- **New dependencies:** none
+
+### M1-41 · Build the Worktree, Timeline and Transcript tabs
+
+- **Goal:** The drawer's Worktree and Locks, Timeline and Raw Transcript tabs show a task's worktree facts and overlap warnings, its structured event history with paging, and an honest empty state for transcripts, so the read-only Evidence Drawer has all four tabs in M1.
+- **Risk:** routine — UI components and pure view-model functions under `web/src/`. The task reads what M1-27 already serves and adds no route, schema, stored data or dependency.
+- **Depends on:** M1-38, M1-27
+- **Unblocks:** M1-45
+- **Parallel:** M1-39, M1-42. One shared edit with M1-39: the tab-panel switch in the drawer shell from M1-38; the second branch to merge takes `develop` in first. No single-writer file.
+- **Scope:**
+  - Three panel components beside the drawer shell (for example `web/src/drawer/WorktreeTab.tsx`, `TimelineTab.tsx` and `TranscriptTab.tsx`; use the directory M1-38 chose) and two pure modules, `worktree.ts` and `timeline.ts`, that hold every rule below. Field names come from the generated `web/src/types/api.ts`, not from the spec text.
+  - Worktree and Locks tab: the worktree path as plain text (a display hint: not a link, never sent back in a request); the branch, or the label "detached" when it is null; the base branch, which is the repo's default branch; the full 40-hex HEAD; and the modified files with the basis label of the diff statistics. When `truncated` is set the count reads "at least N".
+  - Source of the modified files: the `files` list in the task's diff statistics, which replaces the spec's `changedFiles` in the wire contract (M0-10). It is on the card already, so this tab sends no request to the diff endpoints.
+  - Claims and overlaps: the fixed note "Explicit path claims are not part of this version" stands where the spec lists claimed globs, and the claims field is not rendered. Overlap warnings are one row per id in the task's conflict list. The row names the other task by title and branch from the client store, or by its raw id when the store does not hold it, as glyph plus text through `web/src/ui/status.ts`. The client does not recompute overlaps or guess the shared paths: the server's list (M1-21) is the only source.
+  - Timeline tab: the open task's events, newest first, from `GET /api/v1/tasks/{id}/timeline`. "Load more" sends the server's cursor and appends the page. Timeline events that arrive on the stream for this task are merged in and de-duplicated by event id. A row shows the time (M1-34 formatter, server clock), the event-type label from the M1-05 label map with the fallback row for an unknown type, the summary as a text node, and a scope label. States: loading, empty, error with Retry, end of list.
+  - Raw Transcript tab: a static designed empty state that says transcript capture is not part of V1. No request, no search box, no list.
+  - Branch: `feat/web-drawer-tabs`
+- **Out of scope:** the drawer shell, splitter, tab strip and URL state (M1-38); the Proof tab (M1-39) and the diff viewer (M1-40); explicit claims and the lock check (M3-02); transcript storage, endpoint, search and tab content (M3-08); drawer actions (M2-31). This task adds no timeline writer: the tab renders whatever events are stored.
+- **Tests first:** unit tests run in Vitest (Node environment) on the pure modules, in files beside them; e2e tests run in Playwright against the built binary in simulate mode.
+  - unit, `worktree.test.ts`: `should_name_the_other_task_when_overlap_exists`; `should_show_detached_label_when_branch_is_null`; `should_fall_back_to_task_id_when_other_task_is_not_in_the_store`; `should_show_lower_bound_count_when_file_list_is_truncated`.
+  - unit, `timeline.test.ts`: `should_load_next_page_when_load_more_is_activated` (the paging function sends the stored cursor through an injected fetch and appends the page); `should_show_empty_state_when_timeline_has_no_events`; `should_not_duplicate_event_when_stream_and_page_deliver_the_same_id`; `should_hide_load_more_when_server_returns_no_next_cursor`; `should_keep_loaded_events_and_offer_retry_when_page_request_fails`; `should_use_fallback_label_when_event_type_is_unknown`.
+  - e2e, `web/e2e/drawer-tabs.spec.ts`: `should_make_no_request_when_transcript_tab_opens` (no network request between activating the tab and the empty state being visible); `should_show_worktree_facts_and_claims_note_when_worktree_tab_opens_for_a_simulated_card`.
+- **Acceptance:**
+  - A task whose conflict list names another task shows one warning row with that task's title and branch; an empty list shows no warning row (`should_name_the_other_task_when_overlap_exists`).
+  - A null branch reads "detached" and a truncated file list reads "at least N" (the two named unit tests).
+  - "Load more" requests exactly one page with the last cursor. The control is gone at the end of the list. A failed page keeps the rows already shown and offers Retry (the three paging tests).
+  - A task with no events shows the designed empty state, not a blank panel or an endless loading state (`should_show_empty_state_when_timeline_has_no_events`).
+  - Opening the Raw Transcript tab sends no request (`should_make_no_request_when_transcript_tab_opens`).
+  - The Worktree tab shows the "not part of this version" note and renders no claimed-path list (the second e2e test).
+  - Event summaries, titles and file paths are text nodes: `grep -rn "dangerouslySetInnerHTML" web/src` prints nothing.
+  - `make ci` passes and web logic coverage stays at or above 80 percent.
+- **Verify:** from the repository root: `make web-test`, `make typecheck`, `make lint`, `make e2e`, then `make ci`. Record the red and green runs in `tasks/M1-41/todo.md`.
+- **Covers:** RB-089, RB-104, RB-105, RB-107, RB-108, RB-109, RB-110, RB-111, RB-178
+- **Resolves:** V3-31 — the Milestone 1 part: the tab is a designed empty state that loads nothing. The keyboard splitter is M1-38; storage, the endpoint and search are M3-08.
+- **Decisions:** D-04 (a) — the Raw Transcript tab ships as an empty state, and explicit path claims wait for M3-02.
+- **Size:** M (production code about 190 lines: three components 125, two pure modules 65; tests about 350 lines). Split point: the Timeline tab with its paging first, the Worktree and Transcript tabs second.
+- **New dependencies:** none
+
+### M1-42 · Build the Cost and Throughput strip
+
+- **Goal:** The header shows five fleet figures (merged today, median time to merge, average cost per merged task, reviewer pass rate, spend today against the cap total), each with an honest "unknown", "n/a" or "estimated" label, so no cell looks more certain than its source.
+- **Risk:** routine — one UI component and pure formatting functions under `web/src/`. It reads `GET /api/v1/metrics` and the `metrics` stream event from M1-29 and adds no route, schema, stored data or dependency.
+- **Depends on:** M1-29, M1-32, M1-33, M1-34
+- **Unblocks:** M1-43
+- **Parallel:** M1-38, M1-39. It fills the empty metrics slot in the header shell from M1-33 (a one-line edit there). It writes the cell formatter and the metrics loader in `web/src/metrics/`; M1-43 waits for this merge and imports them. No single-writer file.
+- **Scope:**
+  - `MetricsStrip.tsx` (for example in `web/src/header/`) mounted in the metrics slot, with the pure modules `web/src/metrics/strip.ts` (the cell view model) and `web/src/metrics/format.ts` (one cell formatter). Field names come from the generated `web/src/types/api.ts` (M1-05); the store entities and the `Intl` formatters come from M1-34, the tokens and glyphs from M1-32.
+  - Five cells in a fixed order: merged today (count), median time to merge (duration), average cost per merged task (money from micro-USD), reviewer pass rate (percentage), spend today against the cap total (money over money).
+  - Null values: the cell reads "unknown" or "n/a", as the server's value says, with the server's reason as text that is visible or reachable by keyboard focus, never hover-only. A null never renders as `0`, `$0.00` or an empty cell. In M1 real repos give "unknown" for cost per merged task and reviewer pass rate (M1-29); the simulator supplies all five figures.
+  - Cost cells carry the word "estimated" when the figure's cost provenance is an estimate. The provenance values come from the contract enum; an unknown value gets the fallback label, never a bare number.
+  - Cap: the server's sum of the non-null caps. When no repo has a cap the cell reads "no cap". The cap part is labelled "not enforced in V1" (enforcement is M3-10).
+  - Data: the fleet metrics entity in the client store. A `metrics` stream event replaces it and the cells update without a reload; the daemon also sends one when its day window ends (M1-29), so "today" is never yesterday. First load: one `GET /api/v1/metrics` after each `snapshot` event, unless `tasks/wire-contract-v1/stream.md` puts fleet metrics in the snapshot; then no request is made. The strip always shows fleet figures and ignores the repo filter; figures per repo are in M1-43.
+  - Branch: `feat/web-metrics-strip`
+- **Out of scope:** the formulas, the day window and the `metrics` event itself (M1-29); the table by repo and day (M1-43); computing cost per merged task (M2-54) and reviewer pass rate (M2-13); daily budget enforcement (M3-10); the stop control in the neighbouring header slot (M2-32). No chart or sparkline: none is planned.
+- **Tests first:** unit tests run in Vitest (Node environment) on the pure modules, as table-driven cases; one e2e test proves the component is mounted.
+  - unit, `web/src/metrics/format.test.ts`: `should_show_unknown_with_reason_when_metric_value_is_null`; `should_show_not_applicable_with_reason_when_server_marks_the_metric_not_applicable`; `should_label_cost_as_estimated_when_source_is_an_estimate`; `should_use_fallback_label_when_cost_provenance_is_an_unknown_value`.
+  - unit, `web/src/metrics/strip.test.ts`: `should_show_no_cap_when_no_repo_has_a_cap`; `should_show_spend_over_cap_total_when_both_are_known`; `should_keep_five_cells_in_fixed_order_when_some_values_are_null`; `should_update_cell_when_metrics_event_arrives` (apply a `metrics` event to the store and read the cell through the selector).
+  - e2e, `web/e2e/metrics-strip.spec.ts`: `should_show_five_labelled_cells_in_the_header_when_binary_runs_in_simulate_mode`.
+- **Acceptance:** each statement is asserted by the test on the same subject under Tests first, unless it names a command.
+  - The header shows exactly five cells in the stated order on `/board` and on `/guardrails` (the e2e test visits both).
+  - A null value shows "unknown" or "n/a" with the server's reason, and no fixture with a null value produces the text `0` or `$0.00` (`format.test.ts`).
+  - A cost figure whose provenance is an estimate shows "estimated"; a figure with any other known provenance does not (a second row of the same table test).
+  - With no cap on any repo the spend cell reads "no cap"; with caps it shows spend over the server's total and the words "not enforced in V1".
+  - A `metrics` event changes the affected cell without a reload (`should_update_cell_when_metrics_event_arrives`).
+  - Durations and money go through the M1-34 formatters: `grep -rn "Intl\." web/src/metrics` prints nothing, and the same search on the component file prints nothing.
+  - `make ci` passes and web logic coverage stays at or above 80 percent.
+- **Verify:** from the repository root: `make web-test`, `make typecheck`, `make lint`, `make e2e`, then `make ci`. Record the red and green runs in `tasks/M1-42/todo.md`.
+- **Covers:** RB-031, RB-032, RB-033, RB-034, RB-035, RB-176
+- **Resolves:** V2-15 — the strip half: five cells that can say "unknown" and "estimated". The formulas are M1-29 and the table by repo and day is M1-43.
+- **Decisions:** D-04 (a) — the strip stays in V1; cost per merged task and pass rate read "unknown" in M1; the daily cap is shown and not enforced. D-15 (a) — cost is a labelled estimate, and a cost source of `none` is never shown as a number.
+- **Size:** S (production code about 120 lines: component 50, formatter, cell model and loader 70; tests about 200 lines). Split point: none needed.
+- **New dependencies:** none
+
+### M1-43 · Build the Guardrails and Repo Economics view
+
+- **Goal:** `/guardrails` shows, per repo, what the audit knows and does not know, the personal-login and missing-CI alerts, the economics by repo and day, collector health, and the four policy values with their source, so the operator sees guardrail gaps without the view claiming a check that was not made.
+- **Risk:** routine — UI component and pure view-model functions under `web/src/`; read-only in M1. No form, no write route, no schema, stored data or dependency.
+- **Depends on:** M1-26, M1-29, M1-33, M1-42
+- **Unblocks:** M1-45, M1-46, M2-35
+- **Parallel:** M1-40, M1-41. It imports the cell formatter and the metrics loader of M1-42 from `web/src/metrics/`. M2-35 later adds the edit form to this view. No single-writer file.
+- **Scope:**
+  - `GuardrailsView.tsx` (for example in `web/src/guardrails/`) on the `/guardrails` route from M1-33, with the pure module `guardrails.ts` that builds every row below. One section per repo; the repo filter in the URL narrows the view to one repo. Data: the repo, repo-health, task, check and repo-day metric entities in the client store.
+  - Audit table per repo. Branch protection, merge queue and bots: when the audit value's source is `not_checked` the cell reads "Not checked in this version" and shows the source; any other null reads amber "unknown" with its reason; neither ever gets pass styling. Personal-login merges: true shows a warning with text, false reads "none detected" with the period looked at, which the daemon states in the reason (M1-26), null reads "unknown" with its reason. Missing CI: one alert per task of the repo whose checks hold a required row with status `missing`, naming the task.
+  - Economics table by repo and day: the repo-day rows the server returns (pull requests merged, median time to merge, total spend, cost per merged task, reviewer pass rate), newest day first, with the server's day labels. The client does no date arithmetic. Null cells go through the shared formatter: "unknown" or "n/a" with the reason, and "estimated" on an estimated cost. A repo without a GitHub identity reads "not applicable"; a repo whose `gh` is unavailable reads "unknown" with that reason (M1-29).
+  - Repo health banner: one per repo whose health entry has a reason (git failure, timeout, local-only mode), with the reason as text. The sections of the other repos render unchanged.
+  - Policy values: task budget, daily budget, protected globs and the require-CI setting, as text with the source of each. No input, toggle or button. A null budget reads "no cap". The daily budget carries the label "not enforced in V1".
+  - Identity policy note: the repo's identity policy (`warn` in V1, from M1-26) is stated once in each repo section, not once per alert or row.
+  - Branch: `feat/web-guardrails`
+- **Out of scope:** the edit form (M2-35) and its audited routes (M2-21); the branch protection, merge queue and bot audit itself (M3-09); daily budget enforcement (M3-10); the metric formulas (M1-29) and the personal-login flag (M1-26); the header strip (M1-42). No "re-run audit" action and no chart: none is planned.
+- **Tests first:** unit tests run in Vitest (Node environment) on `guardrails.ts`; the e2e test runs in Playwright against the built binary in simulate mode.
+  - unit, `web/src/guardrails/guardrails.test.ts`, audit rows: `should_show_not_checked_when_audit_value_source_is_not_checked`; `should_show_amber_unknown_with_reason_when_audit_value_is_null_for_another_reason`; `should_show_personal_login_merge_alert_when_flag_is_true`; `should_show_unknown_not_clean_when_personal_login_flag_is_null`; `should_name_the_period_when_no_personal_login_merge_was_found`; `should_list_one_missing_ci_alert_per_task_when_a_required_check_is_missing`.
+  - unit, same file, the other blocks: `should_show_health_banner_when_repo_health_has_a_reason` (it also asserts that the other repo's rows are unchanged); `should_show_not_applicable_when_repo_is_local_only` (a null GitHub identity; unavailable `gh` reads "unknown"); `should_label_daily_budget_not_enforced`; `should_show_identity_policy_note_once_when_repo_has_several_alerts`; `should_show_only_the_selected_repo_when_repo_filter_is_set`.
+  - e2e, `web/e2e/guardrails.spec.ts`: `should_show_policy_values_as_read_only_text_when_view_renders_in_m1` (each repo section shows its audit, economics and policy blocks; the four values are text and the policy block holds no form control).
+- **Acceptance:** each statement is asserted by the test on the same subject under Tests first, unless it names a command.
+  - An audit value with source `not_checked` reads "Not checked in this version" with its source, and no audit cell with a null value has pass styling or the pass glyph.
+  - A true personal-login flag shows the alert as text; a null flag reads "unknown" with its reason and never "none detected"; a false flag names the period it covers.
+  - Each task with a required `missing` check appears exactly once in the missing-CI alerts of its repo.
+  - A repo whose health entry has a reason shows a banner with that reason, and the rows of the other repos do not change.
+  - The merge cells of a repo without a GitHub identity read "not applicable", and no null cell reads `0` or `$0.00` (the shared formatter's tests cover the null rule).
+  - The policy block shows the four values as text with their sources and holds no form control; the daily budget reads "not enforced in V1" (the e2e test and `should_label_daily_budget_not_enforced`).
+  - The identity policy note appears exactly once in a repo section that has several alerts.
+  - `make ci` passes and web logic coverage stays at or above 80 percent.
+- **Verify:** from the repository root: `make web-test`, `make typecheck`, `make lint`, `make e2e`, then `make ci`. Record the red and green runs in `tasks/M1-43/todo.md`.
+- **Covers:** RB-116, RB-120, RB-121, RB-122, RB-123, RB-124, RB-125, RB-126, RB-163, RB-166, RB-177
+- **Resolves:** V3-09 — the display rule: an unknown or unchecked audit value never reads as clean (the audit itself is M3-09). V4-16 — the four policy values are read-only with their source in M1 (editing is M2-21 and M2-35). V2-15 — the economics table by repo and day, with explicit "unknown".
+- **Decisions:** D-04 (a) — policy is read-only in M1 with a small form in M2, the audit is deferred, and the daily budget is shown and not enforced. D-14 (a) — an audit value is true, false or unknown with a source, and absence of a check is `missing`.
+- **Size:** M (production code about 210 lines: component 125, view model 85; tests about 380 lines). Split point: the audit table, the policy values and the health banners first, the economics table second.
+- **New dependencies:** none
+
+### M1-44 · Add the `signalbox status` command
+
+- **Goal:** `signalbox status` prints one line per task from the running daemon, or the daemon's JSON with `--json`, so the fleet can be read from a terminal or a script without the UI and without the CLI touching the database.
+- **Risk:** high — public interface: people and scripts read this command's output and exit codes. Write `tasks/M1-44/spec.md` (it links the area spec `tasks/foundation-ci/spec.md` and repeats this card's scope, acceptance and verification) and get an independent review of it before code; the diff gets one before the merge into `develop` (`/qcheck` or the `code-reviewer` subagent), with its blocking findings closed. The area spec is approved at gate M0-18, which the standing approval of 2026-12-26 covers; the spec and both reviews are still done.
+- **Depends on:** M1-17, M1-27
+- **Unblocks:** M1-47, M2-04
+- **Parallel:** M1-40, M1-43. Single-writer resource: the `internal/cli` command table (one new entry in `commands()` in `internal/cli/cli.go`); merge `develop` in before review. It also adds built-binary tests to `cmd/signalbox/binary_integration_test.go`.
+- **Scope:**
+  - The command lives in its own package (for example `internal/cli/statuscmd`) and is registered by one entry in the command table. The separate package is what gives the import test a meaning, because `internal/cli` as a whole also holds `serve`, which opens the store.
+  - Transport: the daemon HTTP helper and the "daemon not running" message that M1-17 wrote for `repo add` and `repo list`. Do not write a second helper. If that helper sits in a package that imports the store, move it to a store-free package on this branch and say so in `tasks/M1-44/todo.md`.
+  - Finding the daemon, as in M1-17: `--data-dir`, then `SIGNALBOX_HOME`, then the default directory; the address comes from the runtime file of that directory (M0-23). There is no address flag, because an address means nothing to the socket of M2-04. With no runtime file there, no daemon runs there: the command fails and dials nothing, so no test can reach port 4310.
+  - Reads: `GET /api/v1/meta` first, then `GET /api/v1/tasks`. Meta is read for three things: proof that the answer comes from a Signalbox daemon and not from another program on the port; the server time, so heartbeat ages do not depend on the local clock; and the contract version, where a difference from this binary's version prints one warning line on stderr and the command carries on (finding V2-22).
+  - Default output: one line per task on stdout, no header row, columns in this order: repo display name, title, stage, control state, health state, heartbeat age, spend. A null heartbeat and a cost source of `none` print `unknown`, never `0s` or `$0.00`. An estimated spend is marked as estimated, because plan section 3 puts a provenance label on every cost figure. Fields are escaped by the one `escape` helper of `internal/cli/cli.go` (share it, do not copy it), so agent-written text cannot split a line or send terminal control sequences. No tasks: nothing on stdout, exit 0. `tasks/M1-44/spec.md` fixes, where `tasks/foundation-ci/spec.md` does not, the separator, the age and money formats and the estimate marker before code.
+  - `--json`: the body of `GET /api/v1/tasks` on stdout, byte for byte, with no line format applied. If the frozen contract pages the task list, the task spec says how pages are joined; the card assumes one response.
+  - Failures: each exits 1 with one message on stderr and nothing on stdout. No daemon for the data directory (the message names that directory and says to run `signalbox serve`); an error envelope from the daemon (its code and message are printed); an answer that is not a Signalbox meta document; a request that passes its deadline; an unknown flag or an extra argument. Nothing exits 2. The command never opens, creates or locks the data directory or the database.
+  - Branch: `feat/status-command`
+- **Out of scope:** the Unix socket transport, which moves `status` to `internal/client` (M2-04); the `freeze` and `resume` commands (M2-23); `doctor` (M2-58). No filter, sort, watch or colour flag: none is planned.
+- **Tests first:** Go tests named as table rows; exit codes are asserted as numbers on the built binary.
+  - unit, the status package, with a fake transport whose bodies are the wire-contract golden fixtures: `should_print_one_line_per_task_when_daemon_has_tasks`; `should_print_api_json_unchanged_when_json_flag_is_set`; `should_print_unknown_when_heartbeat_is_null_or_cost_source_is_none`; `should_escape_control_characters_when_a_title_contains_them`; `should_exit_1_with_code_and_message_when_daemon_returns_an_error_envelope`; `should_exit_1_when_answer_is_not_a_signalbox_meta_document`; `should_warn_on_stderr_and_still_print_when_contract_version_differs`.
+  - unit, the same package, import scan in the manner of the M0-32 and M0-34 import tests: `should_not_import_store_when_status_command_dependencies_are_listed` (the transitive list holds neither `internal/store` nor `modernc.org/sqlite`).
+  - integration, `cmd/signalbox/binary_integration_test.go`, on the binary from `buildBinary`: `should_exit_1_never_2_when_status_gets_an_unknown_flag` (a new `binaryTests` row); `should_exit_1_with_message_when_no_daemon_is_running` (two rows: `--data-dir` names an empty temporary directory, and one whose runtime file names a loopback port on which nothing listens); `should_not_create_data_directory_when_status_runs_without_a_daemon` (`SIGNALBOX_HOME` names a path that does not exist, and still does not exist afterwards). The last two need an environment, which the `binaryTests` rows do not carry, so they sit beside `TestBinary`.
+- **Acceptance:** each statement is asserted by the test on the same subject under Tests first, unless it names a command or a file.
+  - Against a daemon with tasks, `signalbox status` prints exactly one line per task with the seven columns in order and exits 0.
+  - The stdout of `signalbox status --json` equals the body of `GET /api/v1/tasks` byte for byte.
+  - With no daemon the exit code is the number 1, stdout is empty, stderr names the data directory, and a data directory that did not exist has not been created.
+  - A title that holds a newline or an escape character is printed on one line with the character escaped.
+  - An unknown flag exits 1 and never 2; a daemon error envelope exits 1 with its code in the message.
+  - The transitive imports of the status package include neither the store nor the SQLite driver (the import test).
+  - `tasks/M1-44/spec.md` exists, links the area spec and fixes the line format; the review of the spec (before the first code commit) and the review of the diff are both recorded in `tasks/M1-44/todo.md`.
+  - `make ci` passes.
+- **Verify:** from the repository root: `go test -race ./internal/cli/...`, `go test -race ./cmd/signalbox/`, `make build`, then `make ci`. By hand: with `SIGNALBOX_HOME` set to a fresh temporary path, `./signalbox status; echo $?` prints the message with that path and `1`. Record the red and green runs in `tasks/M1-44/todo.md`.
+- **Covers:** RA-035, RA-050, RA-051
+- **Resolves:** V2-01 — the CLI half: `status` reads through the daemon's HTTP API, so the daemon stays the only process that opens the database. V2-22 — `status` finds the daemon through the shared resolver, exits 1 with a clear message when it is down, and warns when the contract version differs.
+- **Decisions:** none
+- **Size:** S (production code about 110 lines; tests about 230 lines, the failure paths included). Split point: none needed.
+- **New dependencies:** none
+
+### M1-45 · Add accessibility scans and keyboard runs
+
+- **Goal:** The browser suite fails on a serious or critical accessibility violation in any M1 view and proves that the M1 views work from the keyboard, in forced-colours mode and with reduced motion, and a written checklist exists for the screen-reader pass a person performs in M1-47.
+- **Risk:** high — adds the development dependency `@axe-core/playwright` to `web/package.json` and the lockfile, and adds checks the CI `e2e` job will enforce. Write `tasks/M1-45/spec.md`, which links the area specs `tasks/deps-baseline/spec.md` (gate M0-17) and `tasks/foundation-ci/spec.md` (gate M0-18) and repeats this card's scope, acceptance and verification. Get an independent review of it before code, and of the diff before the merge into `develop` (`/qcheck` or the `code-reviewer` subagent). The standing approval of 2026-12-26 covers the approval of the area spec at gate M0-18, as the session reads it (plan section 1). It does not cover the row of `@axe-core/playwright`, which entered the plan after the sentence (plan section 4): the package is added only when the record of gate M0-17 holds the owner's own answer for that row. Without one, the task does the parts that need no package (the keyboard, forced-colours and reduced-motion runs and the checklist), leaves out the scans and their acceptance row, records a Needs decision note and stays unticked. Vetting the package (licence, exact version, audit) and the two reviews are still done. The workflow file does not change, so the explicit-request rule for workflow edits does not apply: the `e2e` job from M0-41 picks the new specs up through `make e2e`.
+- **Depends on:** M0-41, M1-35, M1-37, M1-40, M1-41, M1-43
+- **Unblocks:** M1-47, M2-36
+- **Parallel:** M1-44. Single-writer files: `web/package.json`, `web/package-lock.json` and `docs/acceptance.md`; no other open branch may change them. M1-46 also writes `docs/acceptance.md`, so the two do not run side by side. This task does not edit the launch helper of M0-40.
+- **Scope:**
+  - Dependency: add `@axe-core/playwright` at exactly 4.14.1 as a development dependency, with scripts disabled, using the install and audit commands that `tasks/deps-baseline/spec.md` gives for its row. Commit the lockfile. List in `tasks/M1-45/todo.md` every package the lockfile gains. The review verified the version and the licence only: read the package's own dependencies and its API from the pinned version before writing the helper.
+  - Scan helper (for example `web/e2e/a11y.ts`): one scan with the rule tags that ADR-0025 lists for WCAG 2.2 AA. The review found that axe-core has one WCAG 2.2 rule, `target-size`, that it is off by default, and that the tag `wcag22aa` turns it on. The helper fails on any violation of impact serious or critical and writes lower impacts to the report. A disabled rule or an excluded element needs a one-line reason beside it and a line in `tasks/M1-45/todo.md`.
+  - Scans (`web/e2e/a11y.spec.ts`), one named step each: `/board`; `/guardrails`; the drawer open on each of its four tabs (Proof with the diff section open, which shows its "patch unavailable" state because a simulated task has no diff before M2-69; Worktree and Locks, Timeline, Raw Transcript); the offline banner. The test starts its own daemon and stops it to force the offline state, and waits for the root attribute `data-connection` (M1-35) to read `offline`. If five failed retries take too long for a test, `tasks/M1-45/spec.md` says how the wait is shortened.
+  - Keyboard-only run (`web/e2e/keyboard.spec.ts`), with no pointer or touch call in the file: the skip link is the first stop and moves focus to the main content; Tab reaches every interactive element on `/board`, on `/guardrails` and in the open drawer; a focused card opens the drawer from the keyboard, with Enter on the card title (M1-38); the arrow keys reach every tab; Escape closes the drawer and focus returns to the card that opened it.
+  - Forced-colours run (`web/e2e/forced-colours.spec.ts`) with Playwright's `forcedColors: 'active'` emulation: every status that the default seed renders on the board, in the drawer and in Guardrails still shows its glyph and its name as text. The test prints the status-table rows it did not see, so the gap is visible.
+  - Reduced-motion run (`web/e2e/reduced-motion.spec.ts`) with Playwright's `reducedMotion: 'reduce'` emulation: with the board, the drawer, Guardrails and the offline banner open in turn, no element runs an animation or a transition.
+  - `docs/acceptance.md`: the row for M1 exit criterion 6, with the names of the scan test and the keyboard test, in the format of M0-41.
+  - `docs/manual/accessibility-checklist.md` for the screen-reader pass of M1-47: a header (person, date, screen reader and version, browser and version, build id) and one line per item, marked pass, fail or not exercised, for the board, the drawer with each tab, and Guardrails. The items cover what a scan cannot judge: reading order, the names of cards and status glyphs, tab and drawer announcements, the offline banner being announced, and heartbeat ages not being announced on every tick.
+  - Branch: `test/a11y-keyboard`
+- **Out of scope:** scans of the Inbox, the dialogs and the help overlay, and the checklist extension for them (M2-36); the light theme (M3-12); the token contrast test and the status table (M1-32). A "pause live updates" control is named in finding V3-28 and in no task; record it as a gap in `tasks/M1-45/todo.md`. A violation that a scan finds in a component is never silenced and is not fixed on this branch: it gets a `fix/` branch stacked on this one, under the next free task id in `tasks/v1-plan/todo.md`, with the scan as its failing test. This task is done only when the suite is green with those fixes on top.
+- **Tests first:** all e2e, Playwright on Chromium against the built binary in simulate mode.
+  - `web/e2e/a11y.spec.ts`: `should_report_no_serious_or_critical_violation_when_each_route_and_overlay_is_scanned`; `should_fail_the_scan_when_a_page_holds_a_planted_serious_violation` (the red proof that the gate is live: the helper runs on a small fixture document that the test loads itself, with a defect the pinned axe version rates serious or critical, for example a control with no accessible name; the rating is unverified, so record the rule id and impact it reports); `should_pass_and_report_when_a_page_holds_only_a_lower_impact_violation` (a second fixture).
+  - `web/e2e/keyboard.spec.ts`: `should_reach_every_interactive_element_when_only_the_keyboard_is_used`; `should_return_focus_to_card_when_drawer_closes_by_escape`; `should_move_focus_to_main_content_when_skip_link_is_activated`.
+  - `web/e2e/forced-colours.spec.ts`: `should_show_glyph_and_name_for_each_status_when_forced_colours_is_active`.
+  - `web/e2e/reduced-motion.spec.ts` (added): `should_run_no_animation_when_reduced_motion_is_preferred`.
+  - checks: `npm ci --ignore-scripts` succeeds from the committed lockfile; `web/package.json` holds the exact version and no other new direct package; the audit reports no high or critical advisory with development dependencies included; every checklist section has at least one item.
+- **Acceptance:**
+  - `make e2e` runs the four new spec files and passes; the scan test reports seven named targets (two routes, four drawer tabs, the offline banner).
+  - The planted-violation test shows the helper failing on a serious or critical violation; that red run is in `tasks/M1-45/todo.md`.
+  - A violation of a lower impact appears in the Playwright report and does not fail the run (the second fixture test).
+  - `web/package.json` lists `@axe-core/playwright` at exactly `4.14.1` under the development dependencies and nothing else new; `npm ci --ignore-scripts` passes from the committed lockfile.
+  - The keyboard spec drives the page with key presses only, and focus is on the opening card after Escape.
+  - Under forced colours every status the default seed renders has a visible glyph and a visible name; the unseen status rows are listed in the test output.
+  - With reduced motion asked for, no view of the run animates.
+  - `docs/acceptance.md` has the row for M1 exit criterion 6, and the `repocheck` test of M0-41 passes.
+  - `docs/manual/accessibility-checklist.md` exists with the header fields and the three sections. `tasks/M1-45/spec.md` exists and links both area specs. The vetting result and both independent reviews are recorded in `tasks/M1-45/todo.md`.
+  - `git diff --name-only develop...HEAD` lists no file under `.github/workflows/` and no `Makefile`.
+  - M1 exit criterion 6 holds, and `make ci` passes.
+- **Verify:** from `web/`: `npm ci --ignore-scripts`, then the audit command from the dependency sheet, run so that development dependencies are included, because this package is one (the check in M0-36 uses `npm audit --omit=dev`). From the repository root: `make lint`, `make typecheck`, `make e2e`, then `make ci`. Record the vetting result and the red and green runs in `tasks/M1-45/todo.md`.
+- **Covers:** none
+- **Resolves:** V3-28 — the automated scans, the keyboard run, the reduced-motion run and the manual checklist; the baseline statement is ADR-0025 (M0-09) and the contrast test is M1-32. V3-27 — the forced-colours run; the status table is M1-32. V4-03 — the accessibility part of the Milestone 1 browser layer; the harness is M0-40.
+- **Decisions:** D-03 (a) — Playwright on Chromium, npm with a lockfile, the package list of plan section 4, no jsdom. D-05 (a) — WCAG 2.2 AA with automated scans and a manual screen-reader checklist.
+- **Size:** M (rates the effort: no production code; tests about 400 lines with the scan helper and two fixture documents; checklist about 50 lines of Markdown). Split point: the package with the scans first, the keyboard, forced-colours and reduced-motion runs with the checklist second.
+- **New dependencies:** `@axe-core/playwright` 4.14.1 (MPL-2.0, npm, development only), from the dependency list in plan section 4 and `tasks/deps-baseline/spec.md`. Its row is open at gate M0-17 and waits for the owner's own words (plan section 4). The packages it pulls in arrive through the lockfile and are listed in `tasks/M1-45/todo.md`.
+
+### M1-46 · Add the Milestone 1 acceptance tests
+
+- **Goal:** The three rewritten Milestone 1 acceptance criteria exist as named tests listed in `docs/acceptance.md`, with the rows for exit criteria 1 and 5, so M1 exit criteria 1 to 5 are decided by `make ci` and not by reading the product.
+- **Risk:** routine — tests only: no production code, route, schema, stored data or dependency. It edits the single-writer file `docs/acceptance.md`. A defect that a test exposes is not fixed on this branch.
+- **Depends on:** M0-41, M1-20, M1-21, M1-25, M1-31, M1-36, M1-39, M1-43, M1-49
+- **Unblocks:** M1-47, M2-38
+- **Parallel:** M1-44. Single-writer file: `docs/acceptance.md`, which M1-45 also writes, so the two do not run side by side; merge `develop` in before review. It may extend the launch helper from M0-40 with an environment parameter.
+- **Scope:**
+  - `docs/acceptance.md`: rows AC-M1-1, AC-M1-2 and AC-M1-3, each with the test names below, in the table format M0-41 set. Two more rows name tests that exist already: exit criterion 1 (`should_fail_when_golden_fixture_changes_without_a_changelog_entry` of M1-05 and `should_fail_when_a_registered_pattern_has_no_table_row` of M1-03) and exit criterion 5 (`should_fire_no_marker_when_every_exported_method_runs_on_every_planted_vector` of M1-16). The `repocheck` test from M0-41 fails until every named test exists.
+  - AC-M1-1, browser (`web/e2e/acceptance-m1.spec.ts`): the spec starts its own instance of the built binary through the launch helper of the M0-40 global setup, with `--simulate --port 0`, a data directory and `TMPDIR` inside one temporary root, an empty temporary `HOME`, a `PATH` that holds neither git nor gh, and no configuration. It asserts at least 8 cards across 3 repos on `/board`. After one call to the simulate-only clock-advance route (M1-31), a heartbeat age and a spend value on a named card change without a reload. `/guardrails` shows one personal-login merge alert and one missing-CI alert, found by their text, and a health banner only on a repo for which the scenario sets one: a banner on another repo means that a real collector ran on simulated repos. The Needs You column on `/board` holds the card of the open permission ask.
+  - AC-M1-1, timing: the same spec measures the time from just before the process starts to the first card being visible, against the spec's 3000 ms. On a developer machine a higher value fails the test. On a shared CI runner the value is written to the report and does not fail. The switch is the variable `CI`, which GitHub sets to `true` in every run (GitHub documentation, Actions variables reference) and which is unset on a developer machine.
+  - AC-M1-2, Go integration (for example `internal/acceptance/m1_test.go`, build tag `integration`): `gitfix` builds a temporary repository whose default branch is created as `main`, with worktrees `a`, `b` and `c`; `a` and `b` each commit a change to `shared.txt` and `c` commits one to `other.txt` and renames a third file, so that a rename counted as a delete and an add fails the comparison. The test registers it with an in-process daemon on port 0 and a temporary data directory, advances the injected clock until a collection pass has run, and reads `GET /api/v1/tasks`. Each card must show its branch, a 40-hex HEAD equal to `git rev-parse HEAD` and diff statistics equal to `git diff --numstat main...HEAD` for its worktree, read through `gitfix` (add a read helper there if it has none; the test starts no process itself). `a` and `b` must list each other in the conflict list; `c` lists none.
+  - AC-M1-2, isolation: a second registered repository is then broken inside the temporary root (for example its git directory is renamed). After the next pass its repo-health entry carries a reason, and a new commit in `c` of the first repository still changes that card's HEAD. The Go test asserts the health entry the banner renders; the banner is asserted by M1-43's `should_show_health_banner_when_repo_health_has_a_reason`, listed in the same table row. The scheduler and its health entry are M1-20.
+  - AC-M1-3: a Go table test in the same package over five `fakegh` scenarios (`gh` absent, unauthenticated, timing out, a pull request with no check runs, a required check that never reported). In each, the task's checks hold a required row with status `missing` and no check that did not report has status `pass`; in the first three the GitHub entry of the repo health is local-only with a reason, and in the last two it is not. One browser test in the AC-M1-1 spec file asserts the cue on the simulated task's board card (M1-36) and Proof tab (M1-39) by text or accessible name, never by colour.
+  - Column mapping: one web unit test compares `columnForStage` of M1-34 with `internal/lifecycle/testdata/columns.json`, which M1-12 writes from the Go function. It is here because M1-34 does not depend on M1-12.
+  - Branch: `test/m1-acceptance`
+- **Out of scope:** the Milestone 2 acceptance tests (M2-38); accessibility scans and keyboard runs (M1-45); the trial on a real repository with a real `gh`, which a person performs (M1-47); the planted-vector suite behind exit criterion 5 (M1-15, M1-16); the 30-second claim of RA-261, which has no objective criterion and is not asserted. A defect that a test finds gets its own `fix/` branch under the next free task id.
+- **Tests first:** the Go tests are integration tier; the browser tests are e2e against the built binary in simulate mode.
+  - e2e, `web/e2e/acceptance-m1.spec.ts`: `should_show_eight_cards_across_three_repos_and_alerts_when_binary_runs_in_simulate_mode`; `should_change_heartbeat_age_and_spend_when_simulated_clock_advances`; `should_write_nothing_outside_temp_dir_when_simulate_mode_runs` (after shutdown the empty `HOME` is still empty and the directory the binary was started in is unchanged; reuse the directory check M0-40 wrote); `should_hold_a_card_in_the_needs_you_column_when_the_permission_scenario_runs`; `should_show_first_cards_within_3_seconds_of_process_start_when_run_on_a_developer_machine`; `should_show_missing_ci_text_cue_and_no_pass_label_when_simulated_pull_request_has_no_ci`; `should_show_no_health_banner_when_the_scenario_did_not_set_one`.
+  - unit, `web/src/store/columns.test.ts`: `should_match_the_go_column_mapping_when_each_stage_is_looked_up`.
+  - integration, `internal/acceptance/m1_test.go`: `should_match_git_and_flag_overlap_of_a_and_b_when_three_worktrees_exist`; `should_show_health_banner_and_keep_first_repo_live_when_second_repo_fails`; `should_render_missing_never_pass_when_gh_is_absent_unauthenticated_slow_or_silent` (five table rows; the fifth is the required check that never reported).
+  - red runs to record: `repocheck` failing after the three rows are added and before the tests exist; then one failing run per test for its intended reason, for example a fixture in which `b` does not touch `shared.txt` (the overlap assertion fails) and a `fakegh` scenario whose required check passes (the `missing` assertion fails).
+- **Acceptance:**
+  - `docs/acceptance.md` has rows AC-M1-1, AC-M1-2 and AC-M1-3 and rows for exit criteria 1 and 5, and the `repocheck` test passes; with one named test missing it fails (the recorded red run).
+  - `make test-integration` runs the three Go acceptance tests and they pass. They start no real `gh`, use no network, never use port 4310 or `~/.signalbox`, and do not sleep on the real clock.
+  - `make e2e` runs `acceptance-m1.spec.ts` and it passes: at least 8 cards, 3 repos, both alerts found by text, a card in Needs You, no banner on a repo without a scenario, and a changed age and spend after the clock advance.
+  - After the AC-M1-1 instance stops, its `HOME` is still empty and the start directory is unchanged.
+  - On a developer machine a start-to-first-cards time above 3000 ms fails; on a shared runner the measured value is in the report. A local failure is recorded and investigated, never re-run until it passes.
+  - In every `fakegh` scenario the required check is `missing` and nothing that did not report is `pass`; the browser cue is asserted by text.
+  - A stage that the Go table and the TypeScript table put in different columns fails `make web-test`.
+  - `make ci` passes, and M1 exit criteria 1 to 5 hold.
+- **Verify:** from the repository root: `go test -race -tags=integration ./internal/acceptance/` (or the package chosen in Scope), `go test -race ./internal/tools/repocheck/`, `make test-integration`, `make web-test`, `make e2e`, then `make ci`. Record the red and green runs in `tasks/M1-46/todo.md`.
+- **Covers:** RA-009, RA-224, RA-261, RB-165, RB-166, RB-179, RB-180, RB-181, RB-182, RB-183, RB-242
+- **Resolves:** V4-04 — the three rewritten criteria as named tests, and the rule for the 3-second figure. The flags and routes the tests rely on arrived earlier (M0-33, M0-35, M1-27); the real-repository half is M1-47.
+- **Decisions:** D-14 (a) — absence of a check is `missing` and never `pass`; a skipped required check is neutral.
+- **Size:** M (rates the effort: no production code; tests about 430 lines: Go 220, browser 190, web unit 20; table rows about 15 lines). Split point: the Go acceptance tests with their rows first, the browser spec second.
+- **New dependencies:** none
+
+### M1-47 · Gate: run the Milestone 1 manual checks
+
+- **Goal:** The owner checks by hand what the automated suite cannot (a screen reader can use the M1 views, forced-colours mode keeps every status readable, and Signalbox reads a real repository with `gh` correctly and leaves it unchanged), and the three recorded results close Milestone 1 (exit criterion 8).
+- **Risk:** routine — a person inspects the product; no code or data changes. The only change in this repository is the record in `tasks/v1-plan/todo.md`. The trial reads a real repository of the owner's, and the before and after `git status` in check three is the proof that it was left alone.
+- **Depends on:** M1-44, M1-45, M1-46
+- **Unblocks:** M2-68
+- **Parallel:** no. Single-writer file: `tasks/v1-plan/todo.md`, where the gate adds its record; merge `develop` in before review. While the gate is open its Needs decision note stays in that file, and work that does not depend on the gate continues.
+- **Scope:**
+  - Who acts: the owner performs all three checks on a binary built from `develop` with the UI embedded, after M1-44, M1-45 and M1-46 are merged. No agent performs a check, runs `gh` with real credentials, or points Signalbox at the owner's repository. An agent may build the binary and prepare the record template.
+  - Check one, screen reader: follow `docs/manual/accessibility-checklist.md` on the board, the drawer with each tab, and Guardrails, with the binary in simulate mode. Record pass, fail or not exercised for each item, with the screen reader, the browser, their versions and the build id.
+  - Check two, forced colours: with a real forced-colours or high-contrast mode switched on, look at the board cards and their check marks, the drawer header and tabs, the Proof checks, and the Guardrails table and banners. Every status must show a glyph and a name, focus must stay visible, and nothing may depend on colour alone. Record pass or fail for each view. How the owner's desktop switches the mode on is unverified; the notes of M1-45 name the emulation its automated run used.
+  - Check three, real repository: a repository of the owner's with two or more worktrees and `gh` logged in, and a separate data directory, never `~/.signalbox`. Record `git status --porcelain` in that repository, start the daemon, register the repository with `signalbox repo add <path>`, and compare with git and GitHub: one card per worktree and branch, the diff statistics of one worktree, the overlap flag, the pull request and check display for a branch with an open pull request, and a missing-CI warning. Stop the daemon and record `git status --porcelain` again; the two outputs must be identical. An item the repository cannot show is recorded as not exercised, with the reason.
+  - The owner's note: how a required check that never reported is shown. The plan could not verify this in advance. Anything other than `missing` with a text cue is a fail and gets a follow-up task against the mapping of M1-24.
+  - The rate budget: during check three the owner runs `gh api rate_limit --hostname=<host>` once. The answer is recorded without account data, and the agent compares its field names (`resources.graphql`, `remaining`, `reset`) with the fake of M1-22. A difference gets a follow-up task against M1-25.
+  - Record: an agent writes the three results under the M1-47 line in `tasks/v1-plan/todo.md`, with the date and in the owner's words, quoted. Every failed item gets a follow-up task id (the next free id recorded in that file, never a renumbering). The orchestrating session ticks the line after the merge, and only when all three results are there. The branch holds nothing else.
+  - Branch: `docs/gate-m1-manual-checks`
+- **Out of scope:** fixing what the checks find (the follow-up tasks); the manual pass on the Inbox, the action bar and the stop dialog (the checklist is extended by M2-36 and the pass is part of M2-68); the Claude Code validation (M2-68); the branch protection, merge queue and bot audit (M3-09); pushing, opening a pull request and merging into `main`, which the standing approval does not cover.
+- **Tests first:** a gate has no automated test. The agent that records the outcome makes these checks.
+  - check each of the three results is recorded with the date and in the owner's quoted words.
+  - check any failed item has a follow-up task id before M2 UI work builds on the affected view.
+  - check the before and after `git status` outputs are both recorded and are identical.
+  - check the record names the build id, the screen reader and the browser with their versions.
+  - check the note on a required check that never reported is present, or says that the case could not be produced.
+  - check the recorded field names of the `rate_limit` answer equal those of the fake, or a follow-up task id is named.
+  - check the branch changes `tasks/v1-plan/todo.md` and no other file.
+- **Acceptance:**
+  - Standing approval of 2026-12-26 (plan section 1): it covers only the agent's local commit of the record. It does not cover the three checks, which plan section 1 lists among the steps a person must perform, so the gate stays open until the owner has done them.
+  - `tasks/v1-plan/todo.md` holds three dated results under M1-47, each in the owner's quoted words, with pass, fail or not exercised for each item.
+  - The two recorded `git status --porcelain` outputs from the trial repository are identical.
+  - Every failed item names a follow-up task id, and that id is in the checklist of the same file.
+  - The owner's note on a required check that never reported and the field names of one real `rate_limit` answer are recorded.
+  - `git diff --name-only develop...docs/gate-m1-manual-checks` prints only `tasks/v1-plan/todo.md`.
+  - The M1-47 line is ticked only after the owner has stated all three results. No agent message, test result or scan output counts as one of them.
+- **Verify:** the owner, in the trial repository: `git status --porcelain` before the daemon starts and again after it stops. The recording agent, from the root of this repository: `git diff --name-only develop...docs/gate-m1-manual-checks`, then `grep -n "M1-47" tasks/v1-plan/todo.md`.
+- **Covers:** RB-166, RB-181
+- **Resolves:** V3-28 — the manual screen-reader pass that the accessibility baseline requires. V4-04 — the real-repository half of the Milestone 1 criteria, and the display of a required check that never reported, which the review left unverified.
+- **Decisions:** D-05 (a) — WCAG 2.2 AA is checked by automated scans plus a manual screen-reader checklist. D-14 (a) — absence of a check is `missing`; the owner's note tests that default against a real repository.
+- **Size:** S (rates the effort: about 15 lines in `tasks/v1-plan/todo.md`, no production code and no tests). Split point: none.
+- **New dependencies:** none
