@@ -42,6 +42,9 @@ type Change struct {
 	// the event it says which entity this is. It is empty for an entity that
 	// exists once, such as the freeze state.
 	EntityID string
+	// Heartbeat marks a change of nothing but times, activity and spend. Of
+	// these, a subscriber gets at most one per entity and second.
+	Heartbeat bool
 }
 
 // Event is a change as a subscriber receives it.
@@ -75,6 +78,7 @@ type Broker struct {
 	closed      bool
 	sequence    uint64 // of the event that was sent last
 	subscribers map[*Subscription]struct{}
+	windows     map[entityKey]*window
 }
 
 // NewBroker returns a broker whose subscribers have a buffer of bufferSize

@@ -124,8 +124,8 @@ var snapshotTests = []brokerTest{
 		store(taskChange(taskB, "two"))
 		store(repoChange("repo_a", "new"))
 
-		earlyState.replay(early)
-		lateState.replay(late)
+		earlyState.replay(received(early))
+		lateState.replay(received(late))
 		want := entities{taskA: "two", taskB: "two", "repo_a": "new"}
 		if !maps.Equal(earlyState, want) || !maps.Equal(lateState, want) {
 			t.Errorf("early = %v, late = %v, want both %v", earlyState, lateState, want)
@@ -298,8 +298,8 @@ func (e entities) apply(event domain.StreamEvent) {
 	e[id] = text
 }
 
-func (e entities) replay(sub *Subscription) {
-	for _, event := range received(sub) {
+func (e entities) replay(events []Event) {
+	for _, event := range events {
 		e.apply(event.StreamEvent)
 	}
 }
