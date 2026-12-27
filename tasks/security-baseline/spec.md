@@ -54,12 +54,12 @@ Error codes and access classes are those of `routes.md`. This document invents n
 | Task | What it builds from here |
 |---|---|
 | M0-27 | Section 9: patterns, names, the JSON walker, examples |
-| M0-28 | Sections 3.5 and 11.3: a loopback listener only; the body limit |
+| M0-28 | Sections 3.5, 4.2 and 11.3: a loopback listener only; `OPTIONS *`; the body limit |
 | M0-29 | Section 4: the floor |
 | M0-32 | Sections 9.2 and 10: which fields pass through the filter, and in which order |
 | M1-04 | Section 11: the three decoders |
 | M1-09 | Sections 9.2 and 10, for checks, escalations, sessions and timeline events |
-| M1-10 | Section 9.2: audit text is redacted in `Append` (the redaction only) |
+| M1-10 | Sections 5.2 and 9.2: the names of actor and channel; audit text is redacted in `Append` |
 | M1-11 | Section 9.2: every log line |
 | M2-03 | Section 6: the operator session |
 | M2-04 | Section 7: the local socket |
@@ -83,16 +83,16 @@ over.
 
 | # | Criterion | Proved by |
 |---|---|---|
-| 1 | Every route refuses a foreign `Host`, a foreign origin and a non-JSON write before routing, and every answer has the headers of section 4.5. | M0-29: `should_refuse_get_and_stream_when_host_header_is_not_allowed`, `should_refuse_get_when_sec_fetch_site_is_cross_site_or_same_site`, `should_refuse_when_origin_differs_from_host_or_is_null`, `should_return_415_when_mutating_request_is_text_plain`, `should_refuse_foreign_origin_when_api_path_is_unknown`, `should_send_csp_nosniff_and_referrer_headers_when_any_route_responds`, `should_send_no_store_when_an_api_route_responds` (new) |
+| 1 | Every route refuses a foreign `Host`, a foreign origin and a non-JSON write before routing, and every answer that the middleware or a handler writes has the headers of section 4.5. | M0-29: `should_refuse_options_star_when_host_is_not_allowed` (new), `should_refuse_get_and_stream_when_host_header_is_not_allowed`, `should_refuse_get_when_sec_fetch_site_is_cross_site_or_same_site`, `should_refuse_when_origin_differs_from_host_or_is_null`, `should_return_415_when_mutating_request_is_text_plain`, `should_refuse_foreign_origin_when_api_path_is_unknown`, `should_send_csp_nosniff_and_referrer_headers_when_any_route_responds`, `should_send_no_store_when_an_api_route_responds` (new) |
 | 2 | `--dev` admits one more origin and nothing else. | M0-29: `should_trust_vite_origin_only_when_dev_flag_is_set` |
 | 3 | The daemon listens on loopback only; `--lan` and `--bind` are refused. | M0-28: `should_refuse_to_listen_when_address_is_not_loopback`. M0-35: `should_exit_1_with_message_when_lan_or_bind_flag_is_given` |
-| 4 | No secret of the corpus reaches a row, the stream, an answer or a log; ids, SHAs and ordinary words come back unchanged. | M0-27: `should_redact_each_pattern_family_when_secret_appears_inside_a_json_string`, `should_not_redact_when_text_only_resembles_a_prefix`, `should_be_idempotent_when_applied_twice`, `should_redact_value_when_json_member_name_is_secret_like` (new), `should_keep_command_substitution_visible_when_it_is_assigned_to_a_secret_like_name` (new). M0-32: `should_persist_redacted_text_when_task_title_contains_a_secret`. M1-10: `should_store_redacted_text_when_note_reason_or_request_contains_a_secret`. M1-11: `should_redact_secret_when_it_appears_in_a_log_attribute`. M1-28: `should_redact_patch_text_when_it_holds_a_secret` (new), `should_withhold_patch_when_it_holds_a_private_key_block` (new) |
-| 5 | A typed field is never changed by the filter. | M0-32: `should_keep_ids_and_typed_fields_unchanged_when_text_is_redacted`, `should_keep_branch_unchanged_when_its_name_resembles_a_token`. M1-09: `should_keep_commit_sha_and_ids_unchanged_when_text_fields_are_redacted` |
-| 6 | Each sender class has its decoder. | M1-04: `should_reject_operator_request_when_it_has_an_unknown_field`, `should_reject_operator_request_when_a_field_name_is_duplicated`, `should_accept_ingest_request_and_count_field_when_it_is_unknown`, `should_keep_tool_input_bytes_unchanged_when_claude_payload_is_decoded` |
+| 4 | No secret of the corpus reaches a row, the stream, an answer or a log; ids, SHAs and ordinary words come back unchanged. | M0-27: `should_redact_each_pattern_family_when_secret_appears_inside_a_json_string`, `should_not_redact_when_text_only_resembles_a_prefix`, `should_be_idempotent_when_applied_twice`, `should_redact_value_when_json_member_name_is_secret_like` (new), `should_keep_command_substitution_visible_when_it_is_assigned_to_a_secret_like_name` (new), `should_filter_a_bounded_part_when_a_tool_input_is_megabytes_long` (new), `should_leave_no_half_secret_when_the_bound_cuts_a_value` (new). M0-32: `should_persist_redacted_text_when_task_title_contains_a_secret`. M1-09: `should_redact_token_when_a_removed_character_stood_inside_it` (new). M1-10: `should_store_redacted_text_when_note_reason_or_request_contains_a_secret`. M1-11: `should_redact_secret_when_it_appears_in_a_log_attribute`. M1-28: `should_redact_patch_text_when_it_holds_a_secret` (new), `should_withhold_patch_when_it_holds_a_private_key_block` (new), `should_withhold_patch_when_it_holds_only_the_end_of_a_key_block` (new) |
+| 5 | A typed field is never changed by the filter. | M0-32: `should_keep_ids_and_typed_fields_unchanged_when_text_is_redacted`, `should_keep_branch_unchanged_when_its_name_resembles_a_token`. M1-09: `should_keep_commit_sha_and_ids_unchanged_when_text_fields_are_redacted`. M2-10: `should_store_the_answer_unchanged_when_a_branch_resembles_a_token` (new) |
+| 6 | Each sender class has its decoder. | M1-04: `should_return_invalid_json_code_when_top_level_value_is_not_an_object` (new), `should_reject_operator_request_when_it_has_an_unknown_field`, `should_reject_operator_request_when_a_field_name_is_duplicated`, `should_accept_ingest_request_and_count_field_when_it_is_unknown`, `should_keep_tool_input_bytes_unchanged_when_claude_payload_is_decoded` |
 | 7 | A link works once and for a limited time, only a hash of the session is stored, and a damaged file admits nobody. | M2-03: `should_refuse_one_time_token_when_it_is_used_twice`, `should_refuse_one_time_token_when_it_has_expired` (new), `should_store_only_a_hash_when_session_is_created`, `should_reject_every_cookie_when_session_file_is_missing_or_damaged`, `should_end_the_oldest_session_when_a_sixth_is_opened` (new) |
 | 8 | Local clients use the socket only, and another account is turned away on it. | M2-04: `should_refuse_request_when_peer_user_differs_from_daemon_user`, `should_refuse_to_dial_when_socket_is_owned_by_another_user`, `should_fail_with_daemon_not_running_when_socket_is_absent_and_a_port_is_open`, `should_refuse_socket_host_name_when_request_arrives_over_tcp` (new) |
-| 9 | A principal reaches only the rows of its class and, for ingest, its own task. | M2-05: `should_return_forbidden_when_ingest_principal_calls_an_operator_route`, `should_return_unauthenticated_when_operator_route_is_called_without_any_principal_on_tcp`, `should_reject_ingest_call_when_credential_belongs_to_another_task` |
-| 10 | Agent-authored text that breaks a rule of section 12 is refused whole and stored nowhere. | M2-07: `should_reject_and_store_nothing_when_options_exceed_five_or_text_exceeds_its_cap`, `should_reject_escalation_when_text_contains_direction_override_characters`, `should_reject_escalation_when_a_link_is_not_https`, `should_reject_escalation_when_pull_request_link_is_outside_the_task_repository`, `should_reject_link_when_it_names_a_user` (new) |
+| 9 | A principal reaches only the rows of its class and, for ingest, its own task. Audit rows name it. | M2-06: `should_refuse_repeat_upsert_when_it_does_not_present_the_credential`. M2-05: `should_record_actor_and_channel_in_audit_when_repo_is_registered_from_browser_and_from_cli`, `should_return_forbidden_when_ingest_principal_calls_an_operator_route`, `should_return_unauthenticated_when_operator_route_is_called_without_any_principal_on_tcp`, `should_reject_ingest_call_when_credential_belongs_to_another_task` |
+| 10 | Agent-authored text that breaks a rule of section 12 is refused whole and stored nowhere. | M2-07: `should_reject_and_store_nothing_when_options_exceed_five_or_text_exceeds_its_cap`, `should_reject_escalation_when_text_contains_direction_override_characters`, `should_reject_escalation_when_a_link_is_not_https`, `should_reject_escalation_when_pull_request_link_is_outside_the_task_repository`, `should_reject_link_when_it_names_a_user` (new). M1-24: `should_store_check_without_link_when_its_link_breaks_the_rule` (new) |
 
 ### 2.6 Verification steps
 
@@ -193,8 +193,8 @@ installer registers. The trace can hold values of the process, so no such output
 ### 4.1 Order
 
 One middleware wraps the whole server: every API route, the stream, unknown paths and the files of the page (M0-29). It is
-steps 1 and 2 of `routes.md` section 2.2 and runs before routing, so a foreign origin is refused before a 404 is
-answered:
+steps 1 and 2 of `routes.md` section 2.2 and runs before routing, so a foreign origin is refused before a 404 is answered. A
+few requests never reach it, because `net/http` answers them itself (section 4.2).
 
 1. Set the response headers (section 4.5).
 2. Check `Host` (section 4.2).
@@ -216,7 +216,13 @@ header value.
 - On the TCP listener `Host` must equal one of `127.0.0.1:<port>`, `localhost:<port>` and `[::1]:<port>`, where `<port>` is
   the port the listener bound. The comparison is of the whole string. It holds for every method and every path, the page
   included.
-- Refused: another name (DNS rebinding), another port, no port, an empty or missing header.
+- Refused: another name (DNS rebinding), another port, no port, an empty header, and none at all in HTTP/1.0.
+- `net/http` itself refuses an HTTP/1.1 request without `Host`, with two of them or with a malformed one: a plain 400 before
+  any handler runs (run). The same goes for headers that are malformed (400) or too large (431). These answers have no code,
+  no envelope and none of the headers of section 4.5.
+- `net/http` also answers `OPTIONS *` itself, with 200 and for every `Host`, unless
+  `http.Server.DisableGeneralOptionsHandler` is true (run). Both listeners set it (M0-28). Then a foreign `Host` is refused
+  here as well, and with an allowed one the router of Go answers 400.
 - The list does not depend on `--dev` or on any other flag.
 - `[::1]` is on the list although the daemon does not listen there. It costs nothing: a request that arrives has passed the
   loopback listener. Whether `localhost` leads a browser to `127.0.0.1` or to `[::1]` on each platform is
@@ -239,7 +245,10 @@ by value. A request with neither header passes, because the CLI, the hook and ot
 The daemon sends no `Access-Control-` header on any answer. `OPTIONS` gets no special answer, so every CORS preflight
 fails.
 
-A `GET` changes nothing in the store. It has to stay that way, since an old browser may send one without either header.
+No `GET` of class `public-meta` or `operator` changes the store. It has to stay that way, since an old browser may send one
+without either header. The wait route, class `ingest`, is the one `GET` that writes: it records that an answer was delivered
+(`EscalationResolution.deliveredAt`) and that the gate deadline has passed (M2-09). It needs an ingest credential, which no
+browser adds by itself (section 8).
 
 ### 4.4 Content type
 
@@ -250,7 +259,7 @@ preflight; this rule is what stops it in a browser without fetch metadata.
 
 ### 4.5 Response headers
 
-On every answer, refusals and the files of the page included:
+On every answer that the middleware or a handler writes, refusals and the files of the page included:
 
 | Header | For |
 |---|---|
@@ -311,20 +320,35 @@ Every row also has the floor of section 4, the body limit and the decoder of its
 
 The last row means: an error never admits a request.
 
+Two rows can admit a call without a credential: `POST /api/v1/tasks/upsert` and `POST /api/v1/escalations` (section 8). Only
+the body tells which, and step 7 runs before the body is decoded. **Default.** So on these two rows:
+
+- A request without any credential passes step 7 with no principal yet. It is judged at step 9 of `routes.md` section 2.2,
+  after decoding and validation, and is then admitted or refused with `UNAUTHENTICATED`. With an invalid body it gets
+  `INVALID_JSON` or `VALIDATION_FAILED` first; that answer speaks about the body alone.
+- A request with an unknown credential is refused at step 7, as on every other row.
+
 **Default.** The operator session and the CLI do not open an `ingest` row; the answer is `FORBIDDEN`. A person who could
 post a heartbeat or a check would put a statement into the agent's mouth.
 
 ### 5.2 Principals, actor and channel
 
-| Principal | Taken from |
-|---|---|
-| operator | The session cookie, on TCP |
-| `cli` | The socket listener on which the request arrived |
-| ingest | The credential, or the hook channel of the socket |
-| simulate | The mode of the daemon |
+| Principal | Taken from | `Actor` in the contract | Actor in an audit row | Channel |
+|---|---|---|---|---|
+| operator | The session cookie, on TCP | `operator` | `operator` | `tcp` |
+| `cli` | The socket listener on which the request arrived | `cli` | `cli` | `local_socket` |
+| ingest, a runner | The credential | None: it resolves nothing and holds nothing | `runner` | `tcp` or `local_socket`, by the listener |
+| ingest, the hook | The hook channel of the socket | None, as above | `hook` | `local_socket` |
+| simulate: a person in simulate mode | The mode of the daemon | `operator`, on the socket `cli` | `operator`, on the socket `cli` | `tcp` or `local_socket`, by the listener |
+| The simulator itself | No request | `simulator` | `simulator` | `internal` |
+| The daemon itself: a policy, the scheduler, a clean-up | No request | `policy` | `system:` and the name of the part, as in `system:budget-breaker` | `internal` |
+| Nobody yet: M1, before the principals of M2-05 | No check exists | None: M1 has no such action | `anonymous` | `tcp` |
 
 - The server sets the actor and the channel of every action and every audit row from the principal. No request type has a
   member for them, and no header names one. A TCP request that claims to come from the socket stays a TCP request.
+- **Default.** The names of the last two columns. The channel is the listener and no more: the daemon knows that much, and
+  not whether a browser or another program sent the request. The rows that M1-17 writes in M1 say `anonymous`, because any
+  local account can send that request and an audit row is never corrected later. From M2-05 on no row says so.
 - How a socket request is known as `cli` or as the hook, and which principal wins when two could apply, is settled by M2-01.
   Whatever it decides: everything on the socket comes from the operator's account, so the difference is a label in the
   audit log and not a defence (NC-8).
@@ -444,6 +468,9 @@ unchanged.
   that the hook spec gives for the event (M2-39). **Default.** The answer is at most 64 KiB, and one text in it at most 10,000
   characters; a larger one counts as a bad answer. In each text control characters other than line feed and tab are
   stripped, and a fixed label in front says that it comes from Signalbox. M2-39 words the label.
+- The daemon strips them itself when it builds the answer, and then filters the text once more. An operator's note can hold
+  such a character (section 12.2), and a token around it is seen by the filter only when the character is gone. So the hook
+  finds nothing to strip in a correct answer; its own step is for a wrong one.
 - That Claude Code itself cuts a text added to the context at 10,000 characters is **unverified** here (M0-42).
 
 ## 8. Ingest credential
@@ -455,13 +482,14 @@ unchanged.
   its task only. Presenting none, or an unknown one, is `UNAUTHENTICATED`; one of another task is `FORBIDDEN`, whether or not
   the named task exists.
 - **Lost.** It cannot be read again. The runner sends an upsert with a new client key and gets a new credential for the same
-  card. This also covers an upsert whose answer never arrived.
+  card. This also covers an upsert whose answer never arrived. The new key starts a new session, whose counters start from 0
+  (`HeartbeatRequest` in the contract). A runner that goes on with its old totals counts that spend twice.
 - **End.** **Default.** It has no end date. It is valid as long as its row exists.
-- **How it is sent** is settled by M2-01. It may not be in a URL.
+- **How it is sent** is settled by M2-01. It may not be in a URL, nor in a cookie, which a browser would send by itself.
 - **The first call** has no credential, and neither has an escalation without a task. What admits them is settled by M2-01.
   This document sets the outer limit: such a call passes the floor, names a worktree of a registered repository, sets only
-  fields that `ingest` owns, and never resolves, releases or changes a policy. An upsert with a client key that already has
-  a credential is a repeat, not a first call.
+  fields that `ingest` owns, and never resolves, releases or changes a policy. An upsert with a client key that already has a
+  credential is a repeat, not a first call. Section 5.1 says at which step this is decided.
 
 ## 9. Redaction
 
@@ -481,8 +509,16 @@ stored in V1. For the text that is stored, the guarantee is:
 
 ### 9.2 Where the filter runs
 
-Once per value, after validation and before the write. The order at ingest: check the limits on the text as it was sent,
-filter, cut where a cut is allowed (the tool input of a Claude Code call only), write, publish.
+Once per value, after validation and before the write. The order at ingest:
+
+1. Check the limits on the text as it was sent.
+2. Remove the refused characters, in the free text of a Claude Code payload only (section 12.2).
+3. Filter.
+4. Cut, where a cut is allowed: the tool input of a Claude Code call only (section 9.7).
+5. Write, then publish.
+
+Step 2 stands before step 3 because a removed character can complete a secret. In the other order a GitHub token with U+202E
+in the middle passes the filter and is then stored whole (run).
 
 | Text | Filtered in | Task |
 |---|---|---|
@@ -490,16 +526,27 @@ filter, cut where a cut is allowed (the tool input of a Claude Code call only), 
 | Text an operator types: a note, a reply, a reason, a display name | The service call that takes it, before the write. The row, the stream, the waiter, the audit row and the stored answer hold that one value, and the agent gets it too. | M1-17, M2-11, M2-15 |
 | Audit rows | `Append`. Ids, SHAs, enum values, the actor and the channel are left alone. | M1-10 |
 | Log lines, panic values and error texts | `internal/logx`, message and every attribute. No request body at level info or above. | M1-11 |
-| The stored answer of an idempotency key | Before the insert | M2-10 |
+| The text in a hook answer | The daemon, once more, after it has stripped control characters (section 7.3) | M2-48, M2-49 |
+| The stored answer of an idempotency key | Not filtered again: it is composed of values that were filtered when they were written | M2-10 |
 | Patch text of a diff | The handler, before the answer (section 9.6) | M1-28 |
 | Recordings that become fixtures | The JSON walker, before they enter the repository | M2-42 |
 
-The stream carries stored rows and the cards composed from them, and nothing else. The read routes answer from the same
-rows. The error envelope repeats no value of the request (section 10.1). The hook writes fixed text of its own on standard
-error and never the tool input.
+The stream carries stored rows and the cards composed from them, and nothing else. The read routes answer from the same rows.
+The error envelope repeats three things of the request and no more (section 10.1). The hook writes fixed text of its own on
+standard error and never the tool input.
 
-Because the limit is checked first, a stored text can be longer than its limit: a match has at least 6 characters and the
-marker has 10. No client may rely on a limit for a text it receives.
+**Default.** The stored answer of an idempotency key is not filtered. A filter over the whole body would also change typed
+values: a branch that looks like a token would read differently in the answer and in the snapshot. The card of M2-10 asks for
+a filter there; that a secret in a note is not in the stored answer holds without it, because the note was filtered first.
+
+Because the limit is checked first, a stored text can be longer than its limit: a match can be one character, as a password
+in a URL, and the marker has 10. No client may rely on a limit for a text it receives.
+
+The filter is slow. The patterns as listed took about 1.6 s for 1 MiB of code-like text on one core of the development
+machine (run), so no request may give it a text without a limit. Most limits are 2000 characters or less, and the longest
+text that has one is a policy list in an audit row, about 160,000 bytes. Three texts have none: a tool input (section 9.7), a
+patch (section 9.6) and a log value. **Default.** A log value over 131072 bytes is cut as section 9.7 cuts a string value.
+M0-27 may look for the fixed words of a pattern before it runs the pattern; that changes no result.
 
 ### 9.3 Word start and value
 
@@ -572,24 +619,33 @@ second pass that changes something. M0-27 repeats this with its own corpus.
 `internal/redact` has a walker for one JSON document. It decodes the escapes of each string value, filters it, and writes it
 back. Member names, numbers, order and nesting stay (M0-27).
 
-- The caller names the members that are typed; they are left alone.
+- The caller names the members that are typed; they are left alone. A name does not tell the type it stands in, so the walker
+  is only for a document in which each name has one class. It is not for an entity or an answer of the contract: `agentId`,
+  `label` and `reason` are typed in one type and free text in another (section 10). V1 uses it for a tool input, which has no
+  typed member, and for recordings, whose typed members M2-42 names.
 - **Default.** A string value of at least 6 characters whose member name matches `{NAME}` as a whole is replaced entirely, as
-  kind `assignment`, unless it holds `$` or a backtick. A tool input such as `{"api_key": "..."}` has no text that the
-  patterns see. `internal/logx` treats the key of an attribute the same way. The walker was not built in this task.
+  kind `assignment`. A tool input such as `{"api_key": "..."}` has no text that the patterns see. The value stays if it is a
+  reference: `$NAME` or `${...}` and nothing else, or a text with `$(` or a backtick. Another `$` does not save it, since a
+  password can hold one. `internal/logx` treats the key of an attribute the same way.
 - **Default.** The refused characters of section 12.2 are written as `\u` escapes in the JSON text that the walker returns. The
   daemon cannot refuse the input of a Claude Code call for them, and a command with a direction override would read
   differently from what it runs. A client that parses the text for display has to show them as escapes too.
+- A scratch walker with the rules of this section and of section 9.7 ran in this task. M0-27 builds the real one.
 
 ### 9.6 Diffs
 
 A patch comes from git and does not pass ingest. The plan says that the API carries redacted values only (`plan.md`,
 section 5), and finding V3-30 asks for the decision:
 
-- **Default.** `FilePatch.patch` is filtered in the handler before the answer (M1-28), and then cut at its limit at a line end.
-  Paths, SHAs and counts are typed and stay.
-- No pattern except `private_key` matches a line feed, so the lines and the counts of a hunk stay right.
-- If the filter reports the kind `private_key`, the answer is `available: false` with a fixed reason that says so, and no
-  patch. A block spans lines, and a patch with missing lines would show the reviewer something that is not in the file.
+- **Default.** The handler cuts the text of `FilePatch.patch` at its limit, at a line end, and then filters it, before the
+  answer (M1-28). Paths, SHAs and counts are typed and stay.
+- No pattern except `private_key` matches a line feed, and that one needs no end line. So a cut at a line end breaks no
+  match, and the lines and the counts of a hunk stay right.
+- The cut comes first so that `maxPatchBytes` bounds the work. M0-15 sets that number: a cap of 1 MiB would add about 1.6 s
+  to the answer (section 9.2).
+- If the filter reports the kind `private_key`, or the filtered text still holds an end line of such a block, the answer is
+  `available: false` with a fixed reason that says so, and no patch. A block spans lines, and a patch with missing lines
+  would show the reviewer something that is not in the file. The end line alone means that the hunk starts inside a block.
 - The file in the worktree is unchanged. A reviewer who needs the value opens it there. The marker in a patch can also be the
   literal text of the file.
 
@@ -600,8 +656,16 @@ The daemon stores the redacted copy and the hash, and nothing else of the input 
 
 1. It takes SHA-256 over the raw input, as received, before the filter. That is `inputHash`. The approval lets pass only a
    call with this hash.
-2. It filters the input with the walker of section 9.5.
-3. It cuts the result at 65536 bytes and sets `inputTruncated`. The filter comes first, so a cut never leaves half a secret.
+2. It filters the input with the walker of section 9.5, member by member. The walker stops at the first of two limits: 131072
+   bytes of string values read, or 65536 bytes written.
+3. If the first limit ends inside a value, the last 4096 bytes of the filtered text of that value are replaced by the marker.
+   A secret that the limit cut in two may match no pattern; it then stands at that end, unchanged.
+4. It cuts the result at 65536 bytes, never inside a marker, and sets `inputTruncated` if anything is missing.
+
+**Default.** The bound. The body may have 32 MiB, and the filter would need about 50 s for that (section 9.2, multiplied),
+while the first exchange of a gated call is answered at once (M2-48). With the bound, a payload of 26 MiB took about 0.5 s
+from the envelope to the stored copy (run). The copy is the one that a walker without the bound would write, unless more than
+131072 bytes of string values stand in front of its end.
 
 So the operator sees the filtered copy and approves the raw call. Three limits follow:
 
@@ -616,7 +680,18 @@ So the operator sees the filtered copy and approves the raw call. Three limits f
   a password in prose. They are replaced only when a secret-like name is in front of them.
 - A password given to a flag after a space, or by `curl -u`. A value under 6 characters. An unquoted value without a digit
   after a lower-case name, unless the name is a flag.
+- A value with a `$` or a backtick in it, after a name or in a URL: it stays whole, or from that character on, because a
+  shell reads a variable or a command there. In single quotes it is replaced. As the value of a JSON member with a
+  secret-like name it is replaced too, unless it holds `$(` or a backtick (section 9.5).
+- A password in a URL that holds `/`, `?`, `#`, a quote, a round bracket or an angle bracket stays; of one that holds `@`,
+  the part behind it stays. An unquoted value after a lower-case name stays whole if it holds a character such as `!`, and
+  from the `&` on if it holds `&`.
+- The body of a key block whose begin line is missing, as in the old and new text of an edit or in a hunk. A patch is
+  withheld if it shows the end line (section 9.6), and not if it shows neither line.
 - A token split over lines or strings, encoded once more, or glued to a word, as in `\nTOKEN` inside a shell string.
+- A token with a foreign character inside: a refused one in a tool input or in an operator's text, or an invisible one that
+  section 12.2 does not refuse, such as U+200B, in any text.
+- The start of a password of more than 4096 bytes that the bound of section 9.7 cuts.
 - A key in the format of PuTTY or of `ssh.com`.
 - Member names of JSON, and every typed field.
 
@@ -643,8 +718,16 @@ one. A field whose format nobody has fixed, such as the model name, is free text
 | secret | A credential. In one answer or request only; never stored, logged, audited or published. |
 
 A field whose type is not `string` or `string[]` (ids, enums, `CommitSHA`, `Timestamp`, numbers) is typed. The error envelope
-has strings outside the type tables: `error` is an enum; `message`, `reason` and `hint` are fixed. `FieldError` is in the last
-table. An error answer repeats one thing the client sent, the name of a member, and it is not stored.
+has strings outside the type tables: `error` is an enum; `message`, `reason` and `hint` are fixed. `FieldError` is in the
+last table. An error answer repeats three things that the client sent:
+
+- the name of a member, in `FieldError.field`;
+- a commit id, in `expected` of `HEAD_SHA_MISMATCH` (typed);
+- a glob pattern that does not compile, quoted in `FieldError.message` as `internal/glob` writes it. It is not filtered: the
+  answer goes to the client that sent the pattern, and it is not stored (`routes.md` section 2.4). The quoting turns refused
+  characters into escapes (run). A log line with that message is filtered like any other.
+
+`ESCALATION_NOT_OPEN` also carries a stored resolution, whose note was filtered when it was written.
 
 The contract has 136 string fields: 84 typed and 52 free text.
 
@@ -736,7 +819,7 @@ The contract has 136 string fields: 84 typed and 52 free text.
 | `ControlPollResponse` | `cursor` | typed | key, made by the daemon |
 | `HookExchangeRequest` | `hookVersion` | typed | fixed at build time of the hook |
 | `HookExchangeRequest` | `payload` | free text | Never stored or logged as a whole. Each value taken from it follows the row of the field it goes to. |
-| `HookExchangeResponse` | `stdout` | free text | Built from fixed text and values already filtered |
+| `HookExchangeResponse` | `stdout` | free text | Built from fixed text and filtered values; each text is stripped and filtered once more (section 7.3) |
 | `ResolveEscalationRequest`, `HoldRequest`, `HoldReleaseRequest`, `RepoRegisterRequest`, `RepoPolicyRequest`, `TaskBudgetRequest`, `OperatorActionRequest`, `BackupRequest`, `RepoPurgeRequest` | `idempotencyKey` | typed | key |
 | `ResolveEscalationRequest` | `optionId` | typed | key |
 | `ResolveEscalationRequest`, `HoldRequest`, `HoldReleaseRequest`, `OperatorActionRequest` | `note` | free text | filtered, in the service call |
@@ -748,7 +831,7 @@ The contract has 136 string fields: 84 typed and 52 free text.
 | `SessionLink` | `url` | typed | secret |
 | `TimelinePage` | `nextCursor` | typed | key, made by the daemon |
 | `FieldError` | `field` | typed | A path the daemon writes. The name of an unknown member is cut at 100 characters, with refused characters as escapes. |
-| `FieldError` | `message`, `patternKind` | typed | fixed |
+| `FieldError` | `message`, `patternKind` | typed | fixed. The message can quote a glob pattern (section 10.1). |
 
 ## 11. Decoding
 
@@ -763,9 +846,13 @@ which row has which.
 | Unknown member | `VALIDATION_FAILED` | Counted and ignored, except a guarded member (`tasks/wire-contract-v1/spec.md` section 4.1) | Ignored. The original text is kept while the call is handled. |
 | Name in another letter case | An unknown member | An unknown member | An unknown member |
 | Duplicate member | `INVALID_JSON` | `INVALID_JSON` | Not usable |
-| Data after the value, bad UTF-8, a syntax error | `INVALID_JSON` | `INVALID_JSON` | Not usable |
+| Data after the value, bad UTF-8, a syntax error, an empty body | `INVALID_JSON` | `INVALID_JSON` | Not usable |
+| The top-level value is no object: `null`, an array, a string, a number | `INVALID_JSON` | `INVALID_JSON` | Not usable |
 | Known member with a bad value | `VALIDATION_FAILED` | `VALIDATION_FAILED` | Reported to the caller as missing |
 | `tool_input`, `tool_response` | - | - | Kept as raw bytes |
+
+**Default.** A top-level value that is no object is `INVALID_JSON`. The contract wants an object for every body, and
+`VALIDATION_FAILED` has to name a field, which such a body does not have.
 
 **Default.** A Claude Code payload with a duplicate member is not usable, although the decoder is tolerant otherwise. The gate
 would decide on one value, and nobody knows which one the harness runs. What the daemon answers then is settled by M2-39.
@@ -787,7 +874,7 @@ A decoder returns either a complete value or an error. It never cuts, repairs or
 
 | Refusal | Code | Status |
 |---|---|---|
-| The body is not one JSON value | `INVALID_JSON` | 400 |
+| The body is not one JSON object | `INVALID_JSON` | 400 |
 | A member is unknown, missing or breaks a rule | `VALIDATION_FAILED` | 422 |
 | The body is over the limit of its row | `PAYLOAD_TOO_LARGE` | 413 |
 
@@ -805,8 +892,13 @@ Checked on go1.27.5, linux/amd64, for M1-04:
   of type `jsontext.Value` with the tag option `embed` collects the unknown members.
 - After an error the target can hold part of the body: with a second value behind the first, it held the first one. So the
   target is dropped on every error.
-- The body `null`, and a member that is `null` or missing, are no error and leave the zero value. The validation of M1-02 has to
-  tell a missing member from an empty one and refuse it.
+- A member that is `null` or missing is no error and leaves the zero value. The validation of M1-02 has to tell a missing
+  member from an empty one and refuse it.
+- The body `null` is no error either, so for a type whose members may all be null it would pass as an empty request. `[]`, a
+  string and a number are a `json.SemanticError` without a member. So the decoder looks at the first token itself:
+  `jsontext.Decoder.PeekKind` has to give `{`. If it gives `KindInvalid`, the next read returns the reason, a syntax error or
+  the error of section 11.3. The decoder then reads with `json.UnmarshalDecode`, which does not look behind the value: the
+  next `ReadToken` has to give `io.EOF`. An empty body is `io.EOF` from the first read, and no syntax error (run).
 - The decoder stops at the first unknown member. The field list of the answer names that one; the full list of M1-04 is for
   rules that the validation checks.
 - `ErrDuplicateName` and other syntax errors are a `jsontext.SyntacticError`; an unknown member is a `json.SemanticError` with
@@ -869,12 +961,16 @@ Refused in every string of a runner's request, keys included:
 all 12 characters (both compared with the tables of Go's `unicode`). The list also takes in the three marks that legitimate
 right-to-left text can hold; such a text has to be sent without them.
 
-- In the text of a Claude Code payload that becomes a card or an escalation, these characters are removed, since the daemon
-  cannot refuse it. The tool input keeps them as escapes (section 9.5). For names from git and GitHub the collectors spec
-  has its own rule.
+**Default.** Carriage return is refused as well. The contract excepts line feed and tab only, so a runner's text with Windows
+line ends is refused whole.
+
+- **Default.** In the free text of a Claude Code payload that becomes a card or an escalation, these characters are removed,
+  before the filter (section 9.2), since the daemon cannot refuse the payload. The tool input keeps them as escapes (section
+  9.5). For names from git and GitHub the collectors spec has its own rule.
 - Not refused, and so a limit of this list: other invisible characters such as U+200B and U+FEFF, line separators such as
   U+2028, and letters of one script that look like those of another.
-- An operator's own text is not checked for these characters.
+- **Default.** An operator's own text is not checked for these characters. What of it goes into a hook answer is stripped of
+  control characters (section 7.3).
 
 ### 12.3 Links
 
@@ -887,6 +983,11 @@ One rule for every field with the rule "link", also for a link that a collector 
 3. The host is not empty.
 4. It has no user name and no password. `https://github.com@evil.example/` leads to the second host, and a password in a link
    would be stored, because links are not filtered.
+
+A runner's request with a link that breaks the rule is refused whole. A collector cannot refuse what GitHub reports.
+**Default.** There `CheckProof.url` is stored as null and the case is logged, and the check itself is kept (M1-24). Without
+the check a required one could be missing, and the merge gate would block for a reason that nobody sees. A pull request whose
+link breaks the rule is not attached, and that is logged, as M1-23 does for a link of another repository.
 
 Finding V3-22 and the card of this task would also allow loopback `http:`. The contract and the card of M2-07 allow `https`
 only, and no part of V1 needs the other.
@@ -930,6 +1031,8 @@ Values that the plan, the review and the product spec leave open. Each stands un
 | `Origin` is compared as a whole, the scheme included | 4.3 | This document. The card compares host and port. | An `https` origin of the same host and port would pass. No page of the daemon has one. |
 | `Cache-Control: no-store` on every answer under `/api` | 4.5 | This document, after `stream.md`. The card names three headers. | A browser may keep diffs and tool inputs on disk. |
 | The session and the CLI do not open ingest rows | 5.1 | This document. `routes.md` lists who may call a row and leaves this case implied. | A person at the page or the CLI could report as an agent. |
+| A call without a credential on the two rows that allow one is judged after its body is validated | 5.1 | This document. `routes.md` section 2.2 has the same order for a task that only the body names. | With the refusal first, the daemon reads a client key out of a body it has not validated. |
+| The names of actor and channel in an audit row, `anonymous` for the rows of M1, and `operator` for a person in simulate mode | 5.2 | This document. The cards give `cli`, `local_socket` and `system:budget-breaker`. | Names. With `operator` in M1, a row names a person whom nobody checked, and it cannot be corrected. |
 | One generator, `rand.Text`, for the three credentials | 6 | This document. The cards name `crypto/rand`. | Another length or alphabet. No type changes. |
 | The token is in the fragment of the URL | 6.1 | This document. The card of M3-05 plans the same for LAN mode. | In a query it reaches logs, and a link preview can use it up. |
 | A link works for 15 minutes | 6.1 | This document. `routes.md` leaves it here. | Without an end, an unopened link in a journal opens the daemon until it stops. |
@@ -944,18 +1047,26 @@ Values that the plan, the review and the product spec leave open. Each stands un
 | The socket's `Host` is `signalbox.invalid` | 7.2 | This document. The card of M2-04 leaves it here. | A name of the TCP list would blur which listener a request is for. |
 | 64 KiB and 10,000 characters for the hook, stripped text and a label | 7.3 | Finding V1-23 asks for a cap; the numbers are this document's | Numbers. The largest answer of the contract, a payload and a note, stays under 57,000 bytes even if every character is an escaped surrogate pair inside a JSON string. |
 | An ingest credential has no end date | 8 | This document | A runner that works for days needs a way to renew it. |
+| The stored answer of an idempotency key is not filtered again | 9.2 | This document. The card of M2-10 filters the text in it. | A typed value that looks like a token differs between the answer and the snapshot. |
+| A log value over 131072 bytes is cut before the filter | 9.2 | This document | One long value in a log line holds a core for seconds. |
 | The three forms of V1-21 are in the list | 9.4 | This document. The review names them as missing. | They become gaps in section 9.8. |
 | The minimum lengths, and `ASIA` | 9.4 | This document. The review gives 20 for `sk-`. | Longer minimums miss short tokens; shorter ones replace words. |
 | The secret-like names and the four assignment forms | 9.4 | This document. The product spec says "env secrets". | A longer list replaces more ordinary text in diffs. |
 | A string value under a secret-like member name is replaced | 9.5 | This document. The card of M0-27 names string values only. | The credentials in the input of a tool with JSON parameters are stored. |
 | Direction and control characters become escapes in a tool input | 9.5 | This document | An approver can read another command than the one that runs. |
 | Patches are filtered, and a patch with a key block is withheld | 9.6 | This document. Section 5 of the plan asks for redacted values on the API. | Unfiltered, a reviewer sees each secret that a diff adds, and so does every other reader of the page. |
+| The filter reads at most 131072 bytes of a tool input | 9.7 | This document. M2-48 cuts the stored copy at 65536 bytes. | Without a bound the largest payload holds a core for about 50 s, longer than the hook can wait for its first answer. A smaller number shows the approver less of an input that shrinks. |
 | What makes a field typed or free text | 10.1 | Finding V1-21 lists typed kinds; the rule for keys and unknown formats is this document's | If check names are filtered, two checks can become one and a required check can be missed. |
+| A top-level value that is no object is `INVALID_JSON` | 11.1 | This document. `routes.md` names a body that is not one JSON value. | `VALIDATION_FAILED` without a field, and `null` passes as an empty heartbeat. |
 | A Claude Code payload with a duplicate member is not usable | 11.1 | This document. Finding V2-05 asks for tolerance towards new members. | The gate judges one of two values. |
 | A typed member of a payload that is no string counts as missing, and the caller is told | 11.1 | This document. The card of M1-04 leaves the typed members here. | An error for the whole payload would turn a change upstream into a failed hook; a silent empty value could pass the gate. |
 | The limits of the contract are confirmed | 12.1 | `tasks/wire-contract-v1/spec.md` proposes them | A number changes validation, fixtures and perhaps a body limit. |
 | The refused characters | 12.2 | This document. The review says "control and direction characters". | Without the three marks, right-to-left text passes more often, and a mark can still move a word. |
+| Carriage return is refused | 12.2 | The contract: control characters other than line feed and tab | A runner may send Windows line ends, and a carriage return can hide the start of a line in a terminal. |
+| Refused characters are removed from the free text of a Claude Code payload | 12.2 | This document. The contract does not say what happens to them. | A hook payload is refused for one character, or the card shows text in another order than it has. |
+| An operator's own text is not checked for refused characters | 12.2 | This document. The contract names agent-authored strings only. | A note that is pasted with such a character is refused. |
 | Links are `https` only and carry no user | 12.3 | The contract and M2-07 for the first, this document for the second | With loopback `http:`, a link can open another local program from the page. |
+| A collected check keeps its place without a link that breaks the rule | 12.3 | This document. M1-23 drops a pull request link of another repository. | A check that is dropped for its link is reported as missing and blocks a merge. |
 | Which link counts as a pull request link | 12.4 | This document. M2-07 names host, owner and name. | Every link to GitHub is refused, or a foreign pull request passes as a plain link. |
 
 ## 15. Unverified
@@ -973,7 +1084,7 @@ Values that the plan, the review and the product spec leave open. Each stands un
 
 ## 16. Open decisions
 
-Three texts of `routes.md` need a small change to agree with this document. This task does not edit that file. The proposed
+Six texts of `routes.md` need a small change to agree with this document. This task does not edit that file. The proposed
 texts:
 
 1. `routes.md` section 6, `SessionLink`, row `expiresAt`. The link always has an end (section 6.1), so the field need not be
@@ -984,9 +1095,20 @@ texts:
    whose content type is not `application/json`."
 3. `routes.md` section 2.4 does not name the caching header (section 4.5). Proposed, as a line below the table: "Every answer
    under `/api` carries `Cache-Control: no-store`."
+4. `routes.md` section 2.2 checks the access class at step 7, before the body is decoded, but only the body tells whether a
+   call without a credential is allowed (section 5.1). Proposed, as a paragraph behind the one on the task match: "On
+   `/tasks/upsert` and `/escalations` a request without any credential passes step 7 and is judged at step 9, because only
+   the body tells whether it may come without one. An unknown credential is refused at step 7."
+5. `routes.md` section 5, trigger of `INVALID_JSON`, names a body that is not one JSON value; `null` and `[]` are JSON values
+   (section 11.1). Proposed: "V2-06. The body is not one JSON object: a syntax error, another value such as `null` or an
+   array, data after the value, a duplicate member, or invalid UTF-8."
+6. `routes.md` section 4 marks as unverified that `net/http` answers malformed requests itself. It was run here (section
+   4.2), and a missing `Host` belongs to it. Proposed: "`net/http` answers a request itself, and not as JSON, when its
+   headers are malformed or too large or when an HTTP/1.1 request has no `Host` or two of them."
 
-No refusal of this document lacks a code in `routes.md`. The one refusal without a code is the connection of another account on
-the socket: it is closed before a request is read (section 7.1).
+No refusal of this document lacks a code in `routes.md`. Two kinds of refusal have none, because no handler runs: the answers
+of `net/http` itself (section 4.2), and the connection of another account on the socket, which is closed before a request is
+read (section 7.1).
 
 Left to M2-01, as `routes.md` section 10 has it: how the ingest credential is sent, what admits a first upsert, and who may open
 an escalation without a task. Section 8 sets the outer limit.
@@ -996,17 +1118,25 @@ an escalation without a task. Section 8 sets the outer limit.
 | To | What it takes from here |
 |---|---|
 | M0-13 | The file name `operator-session.json` (section 6.4). The runtime file holds no credential. |
-| M0-15 | The direction characters (section 12.2), the filter on patches and its order before the cut (section 9.6), the link rule for collected links (section 12.3) |
-| M0-27 | Section 9 as a whole. Beyond its card: the kinds `url_password`, `jwt` and `basic`, the prefix `ASIA`, the rule for member names, the escapes. New tests: `should_redact_value_when_json_member_name_is_secret_like` (new), `should_keep_command_substitution_visible_when_it_is_assigned_to_a_secret_like_name` (new) |
-| M0-29 | A fourth header, on `/api` only: `should_send_no_store_when_an_api_route_responds` (new). `Origin` is compared with its scheme. |
+| M0-15 | The direction characters (section 12.2). The patch is cut first and filtered then, and the cost of the filter is an argument for the value of `maxPatchBytes` (section 9.6). What happens to a collected link that breaks the rule (section 12.3). |
+| M0-27 | Section 9 as a whole. Beyond its card: the kinds `url_password`, `jwt` and `basic`, the prefix `ASIA`, the rule for member names, the escapes, the two limits of the walker (section 9.7). New tests: `should_filter_a_bounded_part_when_a_tool_input_is_megabytes_long` (new), `should_leave_no_half_secret_when_the_bound_cuts_a_value` (new), `should_redact_value_when_json_member_name_is_secret_like` (new), `should_keep_command_substitution_visible_when_it_is_assigned_to_a_secret_like_name` (new) |
+| M0-28 | `DisableGeneralOptionsHandler` on the server (section 4.2); M2-04 sets it for the socket too |
+| M0-29 | A fourth header, on `/api` only: `should_send_no_store_when_an_api_route_responds` (new). `Origin` is compared with its scheme. `should_refuse_options_star_when_host_is_not_allowed` (new) |
 | M1-02 | The numbers of section 12.1. A missing member has to be told from an empty one (section 11.2). |
-| M1-04 | The typed members of a Claude Code payload (section 11.1) and the behaviour of the package (section 11.2) |
-| M1-28 | `should_redact_patch_text_when_it_holds_a_secret` (new), `should_withhold_patch_when_it_holds_a_private_key_block` (new) |
+| M1-04 | The typed members of a Claude Code payload (section 11.1) and the behaviour of the package (section 11.2). `should_return_invalid_json_code_when_top_level_value_is_not_an_object` (new) |
+| M1-09 | The order of section 9.2: `should_redact_token_when_a_removed_character_stood_inside_it` (new) |
+| M1-10, M1-17 | The names of actor and channel, `anonymous` until M2-05 (section 5.2) |
+| M1-11 | A log value has a bound (section 9.2) |
+| M1-24 | `should_store_check_without_link_when_its_link_breaks_the_rule` (new) |
+| M1-28 | `should_redact_patch_text_when_it_holds_a_secret` (new), `should_withhold_patch_when_it_holds_a_private_key_block` (new), `should_withhold_patch_when_it_holds_only_the_end_of_a_key_block` (new). The cut comes before the filter (section 9.6). |
 | M2-01 | Section 8, and the split between the CLI and the hook on the socket (section 5.2) |
 | M2-03 | `should_refuse_one_time_token_when_it_has_expired` (new), `should_end_the_oldest_session_when_a_sixth_is_opened` (new) |
 | M2-04 | `should_refuse_socket_host_name_when_request_arrives_over_tcp` (new) |
-| M2-05 | An unreadable session file means no session, `UNAUTHENTICATED`, as the card of M2-03 has it. `INTERNAL_ERROR` is for a failure while a request is checked. The card of M2-05 gives the file as its example. |
+| M2-05 | An unreadable session file means no session, `UNAUTHENTICATED`, as the card of M2-03 has it. `INTERNAL_ERROR` is for a failure while a request is checked. The card of M2-05 gives the file as its example. The two rows of section 5.1 that a call without a credential can pass. |
 | M2-07 | `should_reject_link_when_it_names_a_user` (new) |
+| M2-10 | The stored answer is not filtered (section 9.2), against the card: `should_store_the_answer_unchanged_when_a_branch_resembles_a_token` (new) |
 | M2-28, M2-31 | Refused characters in a tool input are shown as escapes. The view of a permission says when the marker is in the input. |
 | M2-39, M2-44 | Section 3.4, the limits of section 7.3, and a payload that is not usable (section 11.1) |
+| M2-48 | The bound on the filtered input (section 9.7) |
+| M2-48, M2-49 | A text in a hook answer is stripped, then filtered (section 7.3) |
 | M2-66 | Section 3.3, sections 6.6 and 9.8 |

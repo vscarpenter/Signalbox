@@ -27,9 +27,10 @@ equals a foreign `Host`.
    what it does not do in a never-claim list, and names managed settings and a separate account as the route to a real
    boundary.
 2. The daemon listens on `127.0.0.1` and on a Unix socket. `--lan` and `--bind` are refused in V1 (D-04).
-3. Every request passes one floor before routing, from the first endpoint on: a `Host` list with the bound port, fetch
-   metadata and `Origin` on every method, JSON writes only, no CORS headers, three security headers. `serve --dev`
-   admits one more origin and never another `Host`.
+3. Every request that reaches a handler passes one floor before routing, from the first endpoint on (`net/http`
+   refuses malformed ones itself): a `Host` list with the bound port, fetch metadata and `Origin` on every method,
+   JSON writes only, no CORS headers, three security headers. `serve --dev` admits one more origin and never another
+   `Host`.
 4. From M2 every operator route needs an operator session, on every bind. `serve` prints a one-time link with the
    token in the URL fragment. The page exchanges it for an `HttpOnly`, `SameSite=Strict` cookie. The daemon stores a
    hash only.

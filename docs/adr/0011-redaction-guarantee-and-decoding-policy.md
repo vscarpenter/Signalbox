@@ -28,12 +28,14 @@ Checked for this record on go1.27.5, linux/amd64: `encoding/json/v2` builds with
 3. The list of patterns is explicit: private key blocks, passwords in URLs, the six GitHub prefixes, `sk-` keys at a
    word start, AWS key ids, JSON web tokens, `Bearer` and `Basic` credentials, and values assigned to secret-like
    names. There is no entropy rule. Every match becomes `[REDACTED]`.
-4. One function serves every sink: ingest, operator text, audit rows, logs, stored answers and diffs. The original is
-   not kept.
-5. A pinned call stores the filtered input and the SHA-256 of the raw input.
+4. One function serves every sink: ingest, operator text, audit rows, logs, hook answers and diffs. An answer stored
+   for a repeat is composed of values that are filtered already. The original is not kept.
+5. A pinned call stores the filtered input and the SHA-256 of the raw input. The filter reads a bounded part of the
+   input, because it needs about 1.6 s for 1 MiB.
 6. Decoding depends on the sender. Operator requests are strict. Runner requests are checked, and their unknown
    members counted. Claude Code payloads are read tolerantly. A duplicate member is refused in all three.
-7. Agent text over a limit, or with a control or direction character, is refused whole and never cut.
+7. A runner's text over a limit, or with a control or direction character, is refused whole and never cut. From Claude
+   Code text, which cannot be refused, these characters are removed before the filter runs.
 
 The patterns, the table of fields and the limits are in
 [`tasks/security-baseline/spec.md`](../../tasks/security-baseline/spec.md), sections 9 to 12 of that file.
