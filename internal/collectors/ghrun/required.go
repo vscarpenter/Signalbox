@@ -23,15 +23,17 @@ type RequiredAnswer struct {
 	// is set beside an error too.
 	RetryAfter time.Duration
 	// Pulls has an entry for each pull request, by number, that GitHub answered
-	// for in full. One that it does not find, or that has more than 100 checks,
-	// is missing here, and then nobody knows what it requires. So is one without
-	// checks when the answer holds an error, about whatever it is: GitHub says
-	// null for checks that it could not read, too.
+	// for in full. One that it does not find, that has no commit, or that has more
+	// than 100 checks, is missing here, and then nobody knows what it requires.
+	// So is one without checks when gh ended with a failure, when the status is
+	// not 200, or when the answer holds an error, about whatever it is: GitHub
+	// says null for checks that it could not read, too.
 	Pulls map[int]RequiredChecks
 }
 
 // RequiredChecks says for the checks of one pull request whether GitHub
-// requires them. A required check that did not report may not be among them.
+// requires them. A required check that did not report may not be among them, so
+// an empty list says that no check has reported, and not that none ever has to.
 type RequiredChecks struct {
 	HeadCommit string // a full object id
 	Checks     []RequiredCheck
@@ -64,13 +66,13 @@ func (r *Runner) RequiredChecks(ctx context.Context, repo Identity, numbers []in
 	}
 
 	var answer RequiredAnswer
-	err := r.call(ctx, method, repo, args, func(output []byte, _ int) error {
-		header, body, err := splitHeader(output)
+	err := r.call(ctx, method, repo, args, func(output []byte, exitCode int) error {
+		ok, header, body, err := splitHeader(output)
 		if err != nil {
 			return err
 		}
 		answer.RetryAfter = seconds(header.Get("Retry-After"))
-		answer.Pulls, err = requiredPulls(body, numbers)
+		answer.Pulls, err = requiredPulls(body, numbers, exitCode == 0 && ok)
 		return err
 	})
 	return answer, err
@@ -102,20 +104,22 @@ const requiredPullQuery = `
     }`
 
 // splitHeader takes apart what "gh api --include" prints: a status line, the
-// headers, an empty line and the body.
-func splitHeader(output []byte) (textproto.MIMEHeader, []byte, error) {
+// headers, an empty line and the body. ok says that the status is 200.
+func splitHeader(output []byte) (ok bool, header textproto.MIMEHeader, body []byte, err error) {
 	rest := bufio.NewReader(bytes.NewReader(output))
 	reader := textproto.NewReader(rest)
-	_, err := reader.ReadLine()
+	line, err := reader.ReadLine()
 	if err != nil {
-		return nil, nil, errors.New("there is no answer")
+		return false, nil, nil, errors.New("there is no answer")
 	}
-	header, err := reader.ReadMIMEHeader()
+	words := strings.Fields(line) // as in "HTTP/2.0 200 OK"
+	ok = len(words) > 1 && strings.HasPrefix(line, "HTTP/") && words[1] == "200"
+	header, err = reader.ReadMIMEHeader()
 	if err != nil {
-		return nil, nil, errors.New("the headers cannot be read") // the message of textproto quotes them
+		return false, nil, nil, errors.New("the headers cannot be read") // the message of textproto quotes them
 	}
-	body, err := io.ReadAll(rest)
-	return header, body, err
+	body, err = io.ReadAll(rest)
+	return ok, header, body, err
 }
 
 // seconds reads a header with a whole number of seconds. It returns 0 for
@@ -128,8 +132,9 @@ func seconds(value string) time.Duration {
 	return time.Duration(count) * time.Second
 }
 
-// requiredPulls reads the body of an answer to requiredQuery.
-func requiredPulls(body []byte, numbers []int) (map[int]RequiredChecks, error) {
+// requiredPulls reads the body of an answer to requiredQuery. succeeded says that
+// neither gh nor the status told of a failure.
+func requiredPulls(body []byte, numbers []int, succeeded bool) (map[int]RequiredChecks, error) {
 	var answer struct {
 		Data struct {
 			Repository map[string]jsontext.Value `json:"repository"`
@@ -139,6 +144,9 @@ func requiredPulls(body []byte, numbers []int) (map[int]RequiredChecks, error) {
 	if err := decode(body, &answer); err != nil {
 		return nil, err
 	}
+	// Without this nobody knows whether "no check" means that GitHub has none. The
+	// path in an error is not looked at, because nothing vouches for it.
+	complete := succeeded && len(answer.Errors) == 0
 	pulls := make(map[int]RequiredChecks, len(numbers))
 	for i, number := range numbers {
 		value, ok := answer.Data.Repository[fmt.Sprintf("p%d", i)]
@@ -152,8 +160,7 @@ func requiredPulls(body []byte, numbers []int) (map[int]RequiredChecks, error) {
 		if err != nil {
 			return nil, err
 		}
-		// The path in an error is not looked at, because nothing vouches for it.
-		if whole && (len(pull.Checks) > 0 || len(answer.Errors) == 0) {
+		if whole && (complete || len(pull.Checks) > 0) {
 			pulls[number] = pull
 		}
 	}
@@ -161,7 +168,7 @@ func requiredPulls(body []byte, numbers []int) (map[int]RequiredChecks, error) {
 }
 
 // requiredPull reads the answer for one pull request. It reports false when
-// there are more checks than the answer has.
+// there are more checks than the answer has, or no commit whose checks it has.
 func requiredPull(data []byte) (pull RequiredChecks, whole bool, err error) {
 	var found struct {
 		HeadCommit string `json:"headRefOid"`
@@ -179,9 +186,12 @@ func requiredPull(data []byte) (pull RequiredChecks, whole bool, err error) {
 	if !gitparse.ValidObjectID(found.HeadCommit) || found.Commits.Nodes == nil {
 		return RequiredChecks{}, false, errors.New("a pull request has no valid head commit or no list of commits")
 	}
+	if len(found.Commits.Nodes) > 1 {
+		return RequiredChecks{}, false, errors.New("a pull request has more commits than were asked for")
+	}
 	pull.HeadCommit = found.HeadCommit
 	if len(found.Commits.Nodes) == 0 {
-		return pull, true, nil
+		return pull, false, nil // the head commit can have checks all the same
 	}
 	rollup := found.Commits.Nodes[0].Commit.Rollup
 	if isNull(rollup) { // one that is missing is not null, and no JSON either
