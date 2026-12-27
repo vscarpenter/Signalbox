@@ -90,6 +90,7 @@ var scanTests = []struct {
 			"func (r runner) start() error { return r.run(proc.Spec{Tool: proc.Git}) }"), nil},
 	{"should_report_nothing_when_a_function_of_another_package_is_called_tool", "a.go", converts("proc", "other.Tool(name)"), nil},
 	{"should_report_nothing_when_another_name_is_converted", "a.go", converts("proc", `proc.Tool(("git"))`), nil},
+	{"should_report_nothing_when_the_type_of_a_literal_is_in_parentheses", "a.go", converts("proc", `(proc.Tool)("git")`), nil},
 	{"should_report_nothing_when_the_runner_uses_it", "internal/collectors/ghrun/a.go", usesConstant, nil},
 	{"should_report_nothing_when_a_test_uses_it", "internal/a/a_test.go", usesConstant, nil},
 	{"should_report_nothing_when_the_file_is_test_data", "internal/a/testdata/a.go", usesConstant, nil},
