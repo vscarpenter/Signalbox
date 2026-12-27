@@ -239,10 +239,8 @@ func TestContext(t *testing.T) {
 		dir := newDir(t)
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		_, err := Open(ctx, dir)
-		var noWAL *WALError
-		if !errors.Is(err, context.Canceled) || errors.As(err, &noWAL) {
-			t.Errorf("error = %v, want %v and nothing about the file system", err, context.Canceled)
+		if _, err := Open(ctx, dir); !errors.Is(err, context.Canceled) || err.Error() != context.Canceled.Error() {
+			t.Errorf("error = %v, want %v and nothing about the directory", err, context.Canceled)
 		}
 		wantNames(t, dir, "signalbox.lock")
 	})
