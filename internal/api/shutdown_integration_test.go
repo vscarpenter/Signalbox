@@ -332,13 +332,6 @@ func TestServeResult(t *testing.T) {
 			t.Errorf("Serve = %v, want no error", err)
 		}
 	})
-	t.Run("should_return_the_error_from_serve_when_the_listener_ends_by_itself", func(t *testing.T) {
-		s := listening(t)
-		s.listener.Close()
-		if err := s.Serve(); !errors.Is(err, net.ErrClosed) {
-			t.Errorf("Serve = %v, want %v", err, net.ErrClosed)
-		}
-	})
 	t.Run("should_close_without_an_error_when_the_listener_is_closed_twice", func(t *testing.T) {
 		// Both Shutdown and net/http close it, and an error of the second would
 		// become the result of Shutdown.

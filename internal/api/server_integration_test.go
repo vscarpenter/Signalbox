@@ -125,6 +125,16 @@ func TestListen(t *testing.T) {
 			t.Errorf("the server listens on %s, want %s", got, address)
 		}
 	})
+	t.Run("should_return_the_error_from_serve_when_the_listener_ends_by_itself", func(t *testing.T) {
+		s := testServer(t, Options{})
+		if _, err := s.Listen("127.0.0.1:0"); err != nil {
+			t.Fatalf("listen: %v", err)
+		}
+		s.listener.Close()
+		if err := s.Serve(); !errors.Is(err, net.ErrClosed) {
+			t.Errorf("Serve = %v, want %v", err, net.ErrClosed)
+		}
+	})
 }
 
 func TestWriteDeadlineOnAConnection(t *testing.T) {
