@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/vscarpenter/Signalbox/internal/private"
@@ -78,6 +79,21 @@ func TestWALCheck(t *testing.T) {
 		}
 	})
 
+	t.Run("should_fail_the_wal_test_when_a_checkpoint_cannot_copy_every_page", func(t *testing.T) {
+		// A read that began before the write keeps the older pages in place.
+		path := filepath.Join(newDir(t), "test.db")
+		writeFile(t, path, "")
+		reader := rawDB(t, path, "journal_mode(WAL)")
+		for _, statement := range []string{createRows, "BEGIN", "SELECT count(*) FROM rows"} {
+			if _, err := reader.Exec(statement); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := tryWAL(t.Context(), writerDSN(path)); err == nil || !strings.Contains(err.Error(), "a checkpoint answers") {
+			t.Errorf("error = %v, want one about the checkpoint", err)
+		}
+	})
+
 	t.Run("should_remove_the_wal_test_file_when_a_crash_left_it", func(t *testing.T) {
 		dir := newDir(t)
 		target := filepath.Join(filepath.Dir(dir), "target")
@@ -89,23 +105,34 @@ func TestWALCheck(t *testing.T) {
 		for _, suffix := range []string{"-wal", "-shm", "-journal"} {
 			writeFile(t, filepath.Join(dir, "wal-check.db"+suffix), "left by a crash")
 		}
-		closeStore(t, openStore(t, dir))
+		// SQLite would remove some of them itself, so this looks before it runs.
+		env := environmentWith(func(env *environment) {
+			env.tryWAL = func(ctx context.Context, dsn string) error {
+				wantNames(t, dir, "signalbox.lock", "wal-check.db")
+				return tryWAL(ctx, dsn)
+			}
+		})
+		if err := openWith(t, env, dir); err != nil {
+			t.Error(err)
+		}
 		wantNames(t, dir, "signalbox.db", "signalbox.lock")
 		wantUnchanged(t, before, describe(t, target))
 	})
 
 	t.Run("should_fail_and_name_the_path_when_the_wal_test_file_cannot_be_removed", func(t *testing.T) {
-		dir := newDir(t)
-		inTheWay := filepath.Join(dir, "wal-check.db")
-		if err := os.Mkdir(inTheWay, 0o700); err != nil {
-			t.Fatal(err)
+		for _, name := range []string{"wal-check.db", "wal-check.db-wal"} {
+			dir := newDir(t)
+			inTheWay := filepath.Join(dir, name)
+			if err := os.Mkdir(inTheWay, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			err := openWith(t, systemEnvironment(), dir)
+			var pathError *fs.PathError
+			if !errors.As(err, &pathError) || pathError.Path != inTheWay || pathError.Op != "remove" {
+				t.Errorf("error = %v, want that %s cannot be removed", err, inTheWay)
+			}
+			wantNames(t, dir, "signalbox.lock", name)
 		}
-		err := openWith(t, systemEnvironment(), dir)
-		var pathError *fs.PathError
-		if !errors.As(err, &pathError) || pathError.Path != inTheWay {
-			t.Errorf("error = %v, want one for the path %s", err, inTheWay)
-		}
-		wantNames(t, dir, "signalbox.lock", "wal-check.db")
 	})
 }
 
@@ -229,5 +256,17 @@ func TestPragmas(t *testing.T) {
 				})
 			}
 		}
+	})
+
+	t.Run("should_fail_when_a_pragma_cannot_be_read", func(t *testing.T) {
+		dir := newDir(t)
+		failure := errors.New("the pragma cannot be read")
+		env := environmentWith(func(env *environment) {
+			env.readPragma = func(context.Context, *sql.DB, string) (string, error) { return "", failure }
+		})
+		if err := openWith(t, env, dir); !errors.Is(err, failure) {
+			t.Errorf("error = %v, want %v", err, failure)
+		}
+		wantNames(t, dir, "signalbox.db", "signalbox.lock")
 	})
 }

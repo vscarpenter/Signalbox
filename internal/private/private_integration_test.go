@@ -99,6 +99,11 @@ func TestCreateFile(t *testing.T) {
 	})
 }
 
+// noOwner is the information about a file without its owner.
+type noOwner struct{ fs.FileInfo }
+
+func (noOwner) Sys() any { return nil }
+
 func TestCheckFile(t *testing.T) {
 	check := func(t *testing.T, path string, uid int) error {
 		t.Helper()
@@ -138,5 +143,12 @@ func TestCheckFile(t *testing.T) {
 		wantRefusal(t, check(t, link, os.Geteuid()), link+" is a symbolic link; signalbox does not use it")
 		wantRefusal(t, check(t, dir, os.Geteuid()), dir+" is not a regular file; signalbox does not use it")
 		wantRefusal(t, check(t, file, os.Geteuid()+1), file+" belongs to another user; signalbox does not use it")
+
+		info, err := os.Lstat(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantRefusal(t, private.CheckFile(file, noOwner{info}, os.Geteuid()),
+			file+" belongs to another user; signalbox does not use it")
 	})
 }

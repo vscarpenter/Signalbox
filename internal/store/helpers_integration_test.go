@@ -80,10 +80,13 @@ const createRows = "CREATE TABLE rows (value TEXT NOT NULL)"
 
 func insertRow(value string) string { return "INSERT INTO rows VALUES ('" + value + "')" }
 
-// write runs the statements in one WriteTx.
+// write runs the statements in one WriteTx. If an earlier transaction has kept
+// the writer, it fails at the deadline.
 func write(t *testing.T, s *Store, statements ...string) {
 	t.Helper()
-	if err := s.WriteTx(t.Context(), execAll(statements...)); err != nil {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if err := s.WriteTx(ctx, execAll(statements...)); err != nil {
 		t.Fatalf("WriteTx: %v", err)
 	}
 }

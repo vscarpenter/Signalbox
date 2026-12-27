@@ -116,29 +116,36 @@ func TestOpenPath(t *testing.T) {
 
 func TestNewDatabase(t *testing.T) {
 	t.Run("should_make_no_rollback_journal_when_a_database_is_new", func(t *testing.T) {
-		// SQLite cannot make a journal where a directory has its name.
-		dir := newDir(t)
-		path := filepath.Join(dir, "signalbox.db")
-		if err := os.Mkdir(path+"-journal", 0o700); err != nil {
-			t.Fatal(err)
+		for _, state := range []string{"missing", "empty"} {
+			t.Run(state, func(t *testing.T) {
+				dir := newDir(t)
+				path := filepath.Join(dir, "signalbox.db")
+				if state == "empty" {
+					writeFile(t, path, "")
+				}
+				// SQLite cannot make a journal where a directory has its name.
+				if err := os.Mkdir(path+"-journal", 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := createDatabase(t.Context(), path, os.Geteuid()); err != nil {
+					t.Errorf("createDatabase: %v", err)
+				}
+				if info, err := os.Lstat(path); err != nil || info.Size() == 0 {
+					t.Errorf("the database is %v, %v; want one that is not empty", info, err)
+				}
+				if err := os.Remove(path + "-journal"); err != nil {
+					t.Fatal(err)
+				}
+				openStore(t, dir)
+			})
 		}
-		if err := createDatabase(t.Context(), path, os.Geteuid()); err != nil {
-			t.Errorf("createDatabase: %v", err)
-		}
-		if info, err := os.Lstat(path); err != nil || info.Size() == 0 {
-			t.Errorf("the database is %v, %v; want one that is not empty", info, err)
-		}
-		if err := os.Remove(path + "-journal"); err != nil {
-			t.Fatal(err)
-		}
-		openStore(t, dir)
 	})
 
 	t.Run("should_create_no_file_when_a_connection_finds_none", func(t *testing.T) {
 		// SQLite would make the file with mode 0644.
 		dir := newDir(t)
 		path := filepath.Join(dir, "signalbox.db")
-		for _, dsn := range []string{writerDSN(path), readerDSN(path)} {
+		for _, dsn := range []string{writerDSN(path), readerDSN(path), checkDSN(path), createDSN(path)} {
 			db, err := sql.Open("sqlite", dsn)
 			if err != nil {
 				t.Fatal(err)
@@ -227,5 +234,15 @@ func TestContext(t *testing.T) {
 			t.Errorf("error = %v, want %v and nothing about the file system", err, context.Canceled)
 		}
 		wantNames(t, dir, "signalbox.lock")
+	})
+
+	t.Run("should_return_the_error_of_the_context_when_it_ends_during_the_creation", func(t *testing.T) {
+		dir := newDir(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := createDatabase(ctx, filepath.Join(dir, "signalbox.db"), os.Geteuid()); !errors.Is(err, context.Canceled) {
+			t.Errorf("error = %v, want %v", err, context.Canceled)
+		}
+		openStore(t, dir) // the empty file is no obstacle
 	})
 }

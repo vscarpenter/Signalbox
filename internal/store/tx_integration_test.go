@@ -122,14 +122,22 @@ func TestWriteTxFails(t *testing.T) {
 	t.Run("should_roll_back_when_the_context_ends_inside_the_transaction", func(t *testing.T) {
 		s := openStore(t, newDir(t))
 		write(t, s, createRows)
-		ctx, cancel := context.WithCancel(t.Context())
-		err := s.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-			err := execAll(insertRow("canceled"))(ctx, tx)
-			cancel()
-			return err
-		})
-		if !errors.Is(err, context.Canceled) {
-			t.Errorf("error = %v, want %v", err, context.Canceled)
+		// database/sql rolls back in a goroutine of its own, so the function can
+		// return before that or after it.
+		for _, after := range []bool{false, true} {
+			ctx, cancel := context.WithCancel(t.Context())
+			err := s.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+				err := execAll(insertRow("canceled"))(ctx, tx)
+				cancel()
+				limit := time.Now().Add(10 * time.Second)
+				for after && time.Now().Before(limit) && !errors.Is(execAll("SELECT 1")(t.Context(), tx), sql.ErrTxDone) {
+					runtime.Gosched()
+				}
+				return err
+			})
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("return after the rollback %v: error = %v, want %v", after, err, context.Canceled)
+			}
 		}
 		write(t, s, insertRow("a"))
 		wantText(t, s.reader, allRows, "a")
@@ -149,8 +157,13 @@ func TestWriteTxWaits(t *testing.T) {
 				runtime.Gosched()
 			}
 			cancel()
-			if err := <-waited; !errors.Is(err, context.Canceled) {
-				t.Errorf("error = %v, want %v", err, context.Canceled)
+			select {
+			case err := <-waited:
+				if !errors.Is(err, context.Canceled) {
+					t.Errorf("error = %v, want %v", err, context.Canceled)
+				}
+			case <-time.After(10 * time.Second):
+				t.Error("the call still waits 10 seconds after its context has ended")
 			}
 			return execAll(insertRow("a"))(outer, tx)
 		})
