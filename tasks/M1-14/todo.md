@@ -162,7 +162,13 @@ IMPORTANT and 4 of the severity NIT, none BLOCKING. All are fixed. The evidence 
 ## Last verified state
 
 2026-12-27, at `951b308`: all checks above pass on this part alone, on linux/amd64. The whole package passed them at
-`bed2c82`. A verification of the fixes follows; the orchestrating session records its result here.
+`bed2c82`.
+
+Verification, 2026-12-27: an Opus agent that wrote no part of the task verified this branch at `9322f6f` together with
+M1-51 at `7292335`. Verdict: pass, with nothing blocking, nothing important and five minor points, all about M1-51. Both
+trial merges onto `develop` at `3d6abcf` are clean, and `make ci` and `make test-nocgo` pass there. One claim stays
+unverified: what Apple's kernel source says, because the verifier downloads nothing. After it, only section 10 of
+`spec.md` and this file changed here.
 
 ## Open decisions
 
@@ -171,5 +177,4 @@ IMPORTANT and 4 of the severity NIT, none BLOCKING. All are fixed. The evidence 
 
 ## Next action
 
-The verification of the fixes. Then the branch of M1-51, and the merge of both into `develop` one right after the other,
-with one push.
+The orchestrating session merges this branch and the one of M1-51 into `develop`, one right after the other, with one push.
