@@ -71,8 +71,8 @@ name for the same type, so callers of `internal/datadir` see no change, and its 
    `wal`, a table and one row can be written, and `PRAGMA wal_checkpoint` answers busy 0 and as many pages copied as
    logged. Remove it.
 2. Check `signalbox.db`, `-wal`, `-shm`, `backups/` and `shadow/`, each if it exists, with `os.Lstat`.
-3. If the database has content, open it with `mode=ro`, read `user_version`, and run `PRAGMA quick_check`. M0-25 compares
-   the version here.
+3. If the database has content, open it with `mode=ro` and run `PRAGMA quick_check`. M0-25 reads `user_version` here and
+   compares it. Until then nothing would use the number, and `quick_check` fails for a damaged header too.
 4. Create the database if it is missing, and put an empty one in WAL mode.
 5. Open the writer and the reader. Read `journal_mode`, `foreign_keys` and `recursive_triggers` back on both.
 6. Check the files of step 2 again. `-wal` and `-shm` are now there.
@@ -85,6 +85,9 @@ A failed step closes what is open and returns its error. Nothing is repaired or 
 |---|---|---|
 | Writer | 1 | `_txlock=immediate`; `busy_timeout` 5000, `journal_mode` WAL, `synchronous` FULL, `foreign_keys` 1, `recursive_triggers` 1, `secure_delete` 1 |
 | Reader | At most 4, all kept | `busy_timeout` 5000, `foreign_keys` 1, `recursive_triggers` 1, `query_only` 1 |
+
+Two connections live only inside `Open`. The one of step 3 has `mode=ro` and `busy_timeout` 5000. The one of step 4 has
+`busy_timeout` 5000, `journal_mode` OFF and then `journal_mode` WAL; "Beyond the area spec" says why.
 
 ## Beyond the area spec
 
@@ -168,8 +171,8 @@ proposes a merge of store code into `main`.
   the directory, and `unlink` removes no directory. A refused `signalbox.db` always stays, also a new one: it is empty,
   and since step 1 makes a file in the same way, the next start fails there with the right message.
 - Detection: step 3 for damage, and the refusal of an empty database beside a `-wal` with content.
-- Irreversible: nothing for a database that is refused. When the daemon starts, a purge of deleted text
-  (`secure_delete`) is wanted.
+- Irreversible: nothing for a database that is refused. Once it is open, SQLite overwrites what a caller deletes
+  (`secure_delete`). That is wanted.
 - Damaged databases are refused and stay as they are. That is the default of the area spec. The owner has not answered
   the question.
 
@@ -186,26 +189,36 @@ temporary directory, never `:memory:`. A test that damages a file does so to a f
    real `go.mod` and on altered copies in memory.
 3. After `Open`, `journal_mode` is `wal` and foreign keys are on. `should_report_wal_and_foreign_keys_on_when_store_opens`
 4. Every connection of both handles has every pragma of its handle; a broken foreign key fails on the writer, and a write
-   fails on each reader. `should_enforce_foreign_keys_and_recursive_triggers_on_every_pooled_connection`. Unit:
-   `should_put_every_required_pragma_in_the_dsn_when_writer_and_reader_dsns_are_built`.
+   fails on each reader. `should_enforce_foreign_keys_and_recursive_triggers_on_every_pooled_connection`. Unit, also for
+   the two connections inside `Open`:
+   `should_put_every_required_pragma_in_the_dsn_when_writer_and_reader_dsns_are_built`. No connection makes a database
+   file: `should_create_no_file_when_a_connection_finds_none`.
 5. The database, `-wal` and `-shm` have mode 0600 under the umasks 000, 022 and 0277.
    `should_create_database_files_with_mode_0600_when_umask_is_permissive`
 6. Twenty writers and twenty readers at once: each write commits, and no caller sees a busy error, under the race
-   detector. `should_serialise_writers_when_two_goroutines_write_under_race_detector`
+   detector. `should_serialise_writers_when_two_goroutines_write_under_race_detector`. A write transaction has the lock
+   before its first write: `should_hold_the_write_lock_from_the_start_when_a_write_transaction_begins`.
 7. A reader sees a committed row, and not one that is not committed.
    `should_let_reader_see_committed_row_when_writer_is_idle`
 8. Rows survive `Close` and a kill. `should_keep_committed_rows_when_store_is_closed_and_reopened`,
    `should_keep_committed_rows_when_the_process_is_killed`
 9. A failed WAL test names the directory, and neither `signalbox.db` nor `wal-check.db` is there afterwards.
-   `should_refuse_with_directory_named_when_write_and_checkpoint_check_fails`. The test itself finds a connection that has
-   no WAL, a checkpoint that is busy and one that copies too little: `should_fail_the_wal_test_when_...`. It removes what
-   a crash left, and works after it: `should_remove_the_wal_test_file_when_a_crash_left_it`.
+   `should_refuse_with_directory_named_when_write_and_checkpoint_check_fails`. A database that was there is as before:
+   `should_leave_the_database_files_alone_when_the_wal_test_fails`. The test itself finds a connection that has no WAL and
+   a checkpoint that copies too little: `should_fail_the_wal_test_when_the_database_has_no_log`,
+   `should_fail_the_wal_test_when_a_checkpoint_cannot_copy_every_page`, and in the unit tier
+   `should_fail_the_wal_test_when_the_checkpoint_is_busy_or_copies_too_little`. It removes what a crash left, and works
+   after it: `should_remove_the_wal_test_file_when_a_crash_left_it`. What it cannot remove is named:
+   `should_fail_and_name_the_path_when_the_wal_test_file_cannot_be_removed`.
 10. A database file, `backups/` or `shadow/` with a loose mode, of another type or of another user is refused, and
     everything on disk is as before. `should_refuse_when_a_database_file_backups_or_shadow_has_a_loose_mode`,
-    `should_refuse_when_a_database_file_backups_or_shadow_is_something_else`. A side file that gets a loose mode while
-    `Open` runs is refused too: `should_refuse_when_a_side_file_is_loose_after_the_open`.
+    `should_refuse_when_a_database_file_backups_or_shadow_is_something_else`,
+    `should_refuse_a_database_when_it_belongs_to_another_user`. So is a new file that is not private, and nothing stays:
+    `should_refuse_and_leave_nothing_when_a_new_file_is_not_private`. A side file that gets a loose mode while `Open` runs
+    is refused too: `should_refuse_when_a_side_file_is_loose_after_the_open`.
 11. A pragma with another value is refused with its name and both values.
-    `should_refuse_when_a_pragma_reads_back_another_value`, for each of the three pragmas on each handle.
+    `should_refuse_when_a_pragma_reads_back_another_value`, for each of the three pragmas on each handle. One that cannot
+    be read fails the open: `should_fail_when_a_pragma_cannot_be_read`.
 12. The database is where it should be for a path with special characters.
     `should_open_the_intended_file_when_data_directory_path_has_a_question_mark_hash_or_percent`. A relative path fails:
     `should_fail_when_the_directory_is_not_an_absolute_path`.
@@ -213,27 +226,37 @@ temporary directory, never `:memory:`. A test that damages a file does so to a f
     `should_refuse_connection_when_a_pragma_value_holds_two_statements`
 14. A transaction that fails, panics or ends its goroutine leaves no row, and the next one works.
     `should_roll_back_and_free_the_writer_when_transaction_function_fails_or_panics`. The same when the context ends inside
-    it: `should_roll_back_when_the_context_ends_inside_the_transaction`.
+    it, with the error of the context: `should_roll_back_when_the_context_ends_inside_the_transaction`.
 15. A waiting `WriteTx` returns when its context ends. `should_stop_waiting_when_the_context_ends_before_the_writer_is_free`.
     A nested one returns at once: `should_refuse_a_write_transaction_when_it_is_inside_another`.
-16. `Close` with an open read loses nothing: `should_keep_every_row_when_store_is_closed_while_a_read_is_open`.
+16. `Close` with an open read loses nothing: `should_keep_every_row_when_store_is_closed_while_a_read_is_open`. A call
+    after `Close` fails: `should_fail_when_the_store_is_used_after_close`.
 17. A second `Open` in the same process takes no lock from the first: while a write transaction is open, another process
     still cannot write. `should_keep_the_lock_of_a_writer_when_the_store_is_opened_again_in_the_process`
 18. A new database has no rollback journal at any moment, and an empty one is opened like a new one.
-    `should_open_an_empty_database_file_like_a_new_one`. Check by hand: watch the directory during the first `Open`, and
-    kill first starts at different moments; each next start works.
+    `should_make_no_rollback_journal_when_a_database_is_new`, `should_open_an_empty_database_file_like_a_new_one`. Check
+    by hand: watch the directory during the first `Open`, and kill first starts at different moments; each next start
+    works. When the context ends, `Open` returns its error and blames neither the file system nor the database:
+    `should_return_the_error_of_the_context_when_it_ends_during_the_open`,
+    `should_return_the_error_of_the_context_when_it_ends_during_the_creation`.
 19. Part 2. A damaged page and a damaged header are refused, with a `-wal` of a killed process and without one.
     `signalbox.db` and `-wal` are byte-identical afterwards. The error has the path, the reason and the newest finished
     backup, or says that there is none. `should_refuse_to_open_when_quick_check_fails_on_a_corrupted_file`,
-    `should_name_the_newest_finished_backup_when_the_database_is_damaged`
+    `should_name_the_newest_finished_backup_when_the_database_is_damaged`,
+    `should_not_say_that_there_is_no_backup_when_the_backups_cannot_be_listed`
 20. Part 2. A missing or empty database beside a `-wal` with content is refused, and nothing changes.
-    `should_refuse_and_keep_the_log_when_the_database_beside_it_is_missing_or_empty`
-21. Part 2. A database that is locked or has a rollback journal is not called damaged.
-    `should_not_call_the_database_damaged_when_it_cannot_be_checked`
+    `should_refuse_and_keep_the_log_when_the_database_beside_it_is_missing_or_empty`. An empty `-wal` alone is no reason to
+    refuse: `should_open_a_new_database_when_an_empty_log_is_all_that_is_left`.
+21. Part 2. A database that is locked or has a rollback journal is not called damaged, and neither is one whose check the
+    context ended. `should_not_call_the_database_damaged_when_it_cannot_be_checked`,
+    `should_tell_damage_from_a_lock_and_a_missing_file_when_sqlite_answers_with_an_error`,
+    `should_return_the_error_of_the_context_when_it_ends_during_the_check`
 22. `internal/private`: a new file has 0600 under any umask, an existing name is not touched, and a file whose mode does
     not hold is refused. `should_create_an_empty_file_with_mode_0600_when_the_umask_takes_or_leaves_bits`,
-    `should_leave_what_has_the_name_when_a_file_is_created`, `should_refuse_a_new_file_when_it_is_not_private`. The tests
-    of `internal/datadir` pass without a change.
+    `should_leave_what_has_the_name_when_a_file_is_created`, `should_refuse_a_new_file_when_it_is_not_private`. The rule
+    for a file that exists: `should_refuse_a_file_when_its_mode_is_not_0600`,
+    `should_refuse_what_is_no_file_or_belongs_to_another_user_when_it_is_checked`. The tests of `internal/datadir` pass
+    without a change.
 23. The store tests pass with `-race` and with cgo off. `go list -deps ./cmd/signalbox | grep modernc` prints nothing.
 
 Commands, from the repository root:
