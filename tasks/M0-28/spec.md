@@ -91,7 +91,7 @@ limit of the row; handler. This is the order of `routes.md` section 2.2.
 | `METHOD_NOT_ALLOWED` | 405 | The path exists under another method |
 | `PAYLOAD_TOO_LARGE` | 413 | The body is over the limit of the row; `limitBytes` is that limit |
 | `INTERNAL_ERROR` | 500 | A panic |
-| `SHUTTING_DOWN` | 503 | A request reaches the chain after step 1 |
+| `SHUTTING_DOWN` | 503 | A request reaches the chain between step 1 and step 3 of the shutdown |
 
 One function writes `ErrorEnvelope` and one `PayloadTooLargeError`. Both take the status from one table, which M1-03
 completes. A code without a status is a mistake in the code and ends as `INTERNAL_ERROR`. An error answer drops the headers
@@ -112,9 +112,16 @@ first and returns the same result, or the error of its own context when that end
 
 ### Split point and delivery
 
-Part 1 is everything but the request id and the body limit. Part 2 adds these two with their tests: the header and the id in
-`PanicReport`, the column of the row, the 413 and its writer. Part 1 builds and passes its tests alone. When the production
-code of both passes 400 lines, the branch goes into `develop` in two merges, both before M0-29 starts.
+The commits are in three parts, and each part builds and passes its tests without the next one:
+
+1. Routing, error answers, the server with its settings, the listener and the recovery.
+2. The shutdown: the four steps, the shutting-down check and the once-only close of the listener.
+3. The request id and the body limit with their tests: the header and the id in `PanicReport`, the column of the row, the
+   413 and its writer.
+
+The card has its split point before part 3. Parts 1 and 2 together already pass 400 lines of production code, so that split
+does not help. The branch goes into `develop` in two merges, back to back and before M0-29 starts: first the last commit of
+part 1, then the tip of the branch. Each merge brings at most 400 lines.
 
 ## Constraints
 
@@ -135,7 +142,8 @@ code of both passes 400 lines, the branch goes into `develop` in two merges, bot
 | A panic after a part of the answer: a written byte, a final status or a flush | Reported. Nothing is added, and the connection is cut, so that the client sees a failure and not a short answer that looks whole. An informational status (1xx) is no part of the answer. |
 | `http.ErrAbortHandler` | Passed on to `net/http`, which cuts the connection. No report and no envelope. |
 | A handler that ignores its context at shutdown | `Shutdown` returns at the deadline with its error, after step 4. The handler's goroutine lives on until it returns; its connection is closed. |
-| A request on a connection that was open before the shutdown | The shutting-down envelope, as long as the connection lives. Step 3 closes idle connections. |
+| A request on an open connection between step 1 and step 3 | The shutting-down envelope. |
+| A request on an open connection after step 3 has begun | No answer: `net/http` closes the connection and calls no handler (read in its source, and run). It closes idle connections at the start of step 3. A client sees a closed connection, as after the end of the daemon. |
 | A connection that was opened and has sent nothing, as a browser opens one ahead of time | `net/http` counts it as busy for its first 5 s. It delayed a shutdown by 5.3 s (run). So the deadline that M0-35 gives should be well above 5 s. |
 | `Shutdown` before `Listen` or before `Serve` | The steps run. A later `Listen` is refused with `http.ErrServerClosed`, and a later `Serve` returns at once. |
 | A second `Listen` | An error; the first listener stays. |
@@ -188,32 +196,33 @@ All tests are in `internal/api`. "I" marks the integration tier, with a real lis
 | # | Criterion | Proved by |
 |---|---|---|
 | 1 | An unknown path under `/api` is the JSON 404. | `should_return_json_404_when_api_path_is_unknown` |
-| 2 | An unclean path under `/api` is the JSON 404 and never a redirect. | `should_return_json_404_when_api_path_is_not_clean` |
-| 3 | A wrong method is the JSON 405 with the methods in `Allow`; `HEAD` works on a `GET` row. | `should_return_json_405_with_allow_header_when_method_is_wrong`, `should_serve_head_when_the_row_is_a_get` |
+| 2 | An unclean path under `/api` is the JSON 404 and never a redirect. | `should_return_json_404_when_api_path_is_not_clean`, `should_leave_the_path_to_the_router_when_it_is_outside_api` |
+| 3 | A wrong method is the JSON 405 with the methods in `Allow`; `HEAD` works on a `GET` row. | `should_return_json_405_with_allow_header_when_method_is_wrong`, `should_leave_head_out_of_allow_when_the_path_has_no_get`, `should_serve_head_when_the_row_is_a_get` |
 | 4 | A row gets its request with the path values, and the real table builds. | `should_call_the_handler_with_path_values_when_a_row_matches`, `should_build_the_router_when_the_real_table_is_registered` |
 | 5 | No file but `routes.go` registers a pattern, and that file only rows and the catch-all. | `should_fail_when_a_registered_pattern_is_missing_from_the_route_table`, `should_find_no_other_registration_when_the_package_is_scanned` |
 | 6 | Every error answer of the package is `application/json`, with the code and status of `routes.md`: unknown path, unclean path, wrong method, panic, body too large, shutting down. | `should_answer_with_code_and_status_of_the_contract_when_a_request_fails` |
 | 7 | An error answer has no header of the planned answer. A code without a status or a text that is no JSON ends as `INTERNAL_ERROR`. | `should_drop_headers_of_the_planned_answer_when_an_error_is_written`, `should_return_internal_error_when_an_error_answer_cannot_be_written` |
-| 8 | A panic gives the envelope without the panic text, and the reporter gets the value and the stack. | `should_return_internal_error_envelope_when_handler_panics`, `should_return_internal_error_envelope_when_handler_panics_after_an_informational_status` |
+| 8 | A panic gives the envelope without the panic text, and the reporter gets the value and the stack. | `should_return_internal_error_envelope_when_handler_panics`, `should_return_internal_error_envelope_when_handler_panics_with_nil`, I: `should_return_internal_error_envelope_when_handler_panics_after_an_informational_status` |
 | 9 | After a part of the answer nothing is added and the client sees a cut answer. | `should_abort_and_add_nothing_when_handler_panics_after_a_part_of_the_answer`, I: `should_cut_the_connection_when_handler_panics_after_a_part_of_the_answer` |
 | 10 | `http.ErrAbortHandler` reaches `net/http` without a report. | `should_abort_without_a_report_when_handler_panics_with_err_abort_handler` |
 | 11 | Timeouts, header limit and `DisableGeneralOptionsHandler` are set, and no server-wide write timeout. | `should_set_header_and_idle_timeouts_and_no_write_timeout_when_server_is_built` |
 | 12 | Each request has the default write deadline from its arrival, and a handler can clear it and flush through the middleware. | `should_set_the_default_write_deadline_when_a_request_arrives`, I: `should_allow_flush_and_write_deadline_through_middleware_when_handler_uses_response_controller`, I: `should_cut_the_answer_when_the_default_write_deadline_has_passed` |
 | 13 | A missing option stops the start. | `should_panic_when_a_required_option_is_missing` |
-| 14 | Only a literal loopback address is accepted, and nothing listens after a refusal. | `should_refuse_to_listen_when_address_is_not_loopback` |
+| 14 | Only a literal loopback address is accepted, and nothing listens after a refusal. | `should_refuse_to_listen_when_address_is_not_loopback`, I: `should_accept_every_literal_loopback_address_when_listening` |
 | 15 | The bound address is reported. A busy port is the error of the system. | I: `should_report_the_bound_address_when_port_zero_is_given`, I: `should_return_the_error_of_the_system_when_the_port_is_busy` |
 | 16 | `Serve` without a listener, a second `Listen` and a `Listen` after the shutdown are errors. | `should_return_an_error_when_serve_is_called_without_a_listener`, `should_refuse_to_listen_when_shutdown_has_begun`, I: `should_keep_the_first_listener_when_listen_is_called_twice` |
-| 17 | A request in flight completes with its context alive, a request after step 1 gets the envelope, and a new connection fails. | I: `should_finish_in_flight_request_and_refuse_new_ones_when_shutdown_starts` |
+| 17 | A request in flight completes with its context alive, a request between step 1 and step 3 gets the envelope, a later one gets no answer, and a new connection fails. | I: `should_finish_in_flight_request_and_refuse_new_ones_when_shutdown_starts`, I: `should_answer_shutting_down_when_a_request_arrives_between_the_first_and_the_third_step` |
 | 18 | The steps run in the order listener, streams, drain, final closers, and the result is nil before the deadline. | I: `should_run_shutdown_steps_in_order_when_a_long_request_is_open` |
 | 19 | When the deadline passes, the base context ends, the result is the deadline error and the final closers have run. | I: `should_cancel_base_context_when_drain_deadline_passes` |
 | 20 | A handler that ignores its context, or waits for a body, does not hold `Shutdown`. | I: `should_return_when_a_handler_ignores_its_context`, I: `should_end_a_handler_that_waits_for_a_body_when_drain_deadline_passes` |
-| 21 | A second `Shutdown` runs no step again. | `should_run_each_step_once_when_shutdown_is_called_again`, I: `should_return_its_own_deadline_error_when_a_second_shutdown_waits` |
+| 21 | A second `Shutdown` runs no step again. | `should_run_each_step_once_when_shutdown_is_called_again`, `should_return_its_own_deadline_error_when_a_second_shutdown_waits` |
 | 22 | Every final closer runs, and all their errors are in the result. | `should_run_every_final_closer_when_one_fails` |
-| 23 | Part 2: every answer has an id that the server made, also a panic answer, and its report has the same one. | `should_return_a_request_id_when_any_response_is_written` |
-| 24 | Part 2: ids made at the same time differ. | `should_make_different_ids_when_requests_arrive_at_the_same_time` |
-| 25 | Part 2: a body over the limit is the 413 with the limit, for a declared length without a call of the handler, and for a chunked body. | `should_reject_body_with_payload_too_large_when_over_route_limit`, `should_pass_the_whole_body_when_it_is_exactly_the_limit`, `should_leave_the_answer_to_the_handler_when_a_read_fails_for_another_reason` |
-| 26 | Part 2: the connection closes after the 413 of a chunked body. A body that nobody reads does not change the answer. | I: `should_close_the_connection_when_a_chunked_body_is_over_the_limit`, I: `should_keep_the_answer_and_close_the_connection_when_a_long_body_is_never_read` |
-| 27 | Part 2: a client that waits for `100 Continue` is not asked for a body that is too large, and is asked for one that fits. | I: `should_not_ask_for_the_body_when_its_declared_length_is_over_the_limit` |
+| 23 | `Serve` returns nil when the shutdown begins, and at once after it. Any other end of the listener is an error. Closing the listener twice is none. | I: `should_return_nil_from_serve_when_shutdown_begins`, I: `should_return_nil_from_serve_when_shutdown_came_first`, I: `should_return_the_error_from_serve_when_the_listener_ends_by_itself`, I: `should_close_without_an_error_when_the_listener_is_closed_twice` |
+| 24 | Part 3: every answer has an id that the server made, also a panic answer, and its report has the same one. | `should_return_a_request_id_when_any_response_is_written` |
+| 25 | Part 3: ids made at the same time differ. | `should_make_different_ids_when_requests_arrive_at_the_same_time` |
+| 26 | Part 3: a body over the limit is the 413 with the limit, for a declared length without a call of the handler, and for a chunked body. | `should_reject_body_with_payload_too_large_when_over_route_limit`, `should_pass_the_whole_body_when_it_is_exactly_the_limit`, `should_leave_the_answer_to_the_handler_when_a_read_fails_for_another_reason` |
+| 27 | Part 3: the connection closes after the 413 of a chunked body. A body that nobody reads does not change the answer. | I: `should_close_the_connection_when_a_chunked_body_is_over_the_limit`, I: `should_keep_the_answer_and_close_the_connection_when_a_long_body_is_never_read` |
+| 28 | Part 3: a client that waits for `100 Continue` is not asked for a body that is too large, and is asked for one that fits. | I: `should_not_ask_for_the_body_when_its_declared_length_is_over_the_limit` |
 
 Checks, from the repository root. Each exits 0, except the last four, which print nothing:
 
