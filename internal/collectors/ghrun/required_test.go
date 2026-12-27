@@ -222,6 +222,7 @@ func TestNoCheckOfAFailedCall(t *testing.T) {
 		"should_return_no_check_when_the_host_speaks_an_older_protocol":                            {"HTTP/1.1 200 OK", 0, "", true},
 		"should_leave_out_a_pull_request_without_checks_when_the_status_is_403":                    {"HTTP/2.0 403 Forbidden", 1, "gh: API rate limit exceeded\n", false},
 		"should_leave_out_a_pull_request_without_checks_when_the_status_is_502":                    {"HTTP/2.0 502 Bad Gateway", 1, complaint, false},
+		"should_leave_out_a_pull_request_without_checks_when_200_is_not_the_status":                {"HTTP/2.0 502 after 200 ms", 0, "", false},
 		"should_leave_out_a_pull_request_without_checks_when_gh_ended_well_and_the_status_is_403":  {"HTTP/2.0 403 Forbidden", 0, "", false},
 		"should_leave_out_a_pull_request_without_checks_when_the_status_says_that_a_part_is_there": {"HTTP/2.0 206 Partial Content", 0, "", false},
 		"should_leave_out_a_pull_request_without_checks_when_the_status_line_has_no_status":        {"HTTP/2.0", 0, "", false},
