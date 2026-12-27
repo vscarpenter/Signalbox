@@ -1,0 +1,189 @@
+# M0-14 · Draft the security baseline area spec
+
+Task notes and hand-off record. The deliverables are `tasks/security-baseline/spec.md`,
+`docs/adr/0010-loopback-threat-model-and-operator-session.md` and
+`docs/adr/0011-redaction-guarantee-and-decoding-policy.md`, with small corrections to
+`tasks/wire-contract-v1/spec.md`, each in a commit of its own.
+
+## Risk
+
+Routine. Reason: documentation only. No code, schema, dependency, CI file or settings file changes. The spec sets the floor
+for authentication, secrets handling and redaction. It binds nothing until the owner approves it at gate M0-18, and the
+high-risk tasks that build on it (M0-27, M0-29, M0-32, M1-04, M2-03 to M2-05, M2-07) start after that gate.
+
+## Branch and git status recorded before editing
+
+- Worktree: `.claude/worktrees/M0-14` (a linked worktree of the repository).
+- Branch: `docs/spec-security-baseline`, cut from `develop` at `d9ffdbe`.
+- `git status --short --branch` printed `## docs/spec-security-baseline` and nothing else (clean), on 2026-12-26.
+
+## Goal
+
+Write one document that says what Signalbox defends against and what it never claims, which checks a request must pass, how
+the operator session and the local socket work, and how text is redacted, decoded and limited. The redaction package
+(M0-27), the middleware (M0-29), ingest (M0-32), the decoders (M1-04) and the session and socket work of M2 build on it.
+
+## Scope
+
+1. `tasks/security-baseline/spec.md`: scope, acceptance criteria, verification steps and the tasks it covers; the threat
+   model and the never-claim list; the access classes; the request floor; the operator session; the socket; the ingest
+   credential; the redaction guarantee, the pattern families and the class of every string field; the decoding policy; the
+   limits on text; the defaults for the owner; the open decisions.
+2. ADR-0010 and ADR-0011, both `Proposed`, for gate M0-18.
+3. Corrections to `tasks/wire-contract-v1/spec.md`, only for the link rule, the numbers of its section 3.9 and the stored
+   tool input of a pinned call.
+
+## Out of scope
+
+- The route table and the error codes (M0-11), the fields (M0-10), the file modes of the data directory (M0-13), the
+  environment of subprocesses and git safety (M0-15).
+- Go code: M0-27, M0-29, M1-04, M2-03, M2-04, M2-05.
+- LAN mode, `--lan`, `--bind`, bearer tokens and scopes (M3-05). The tool-risk policy (M2-01, M2-47). The wording an operator
+  reads (M2-66).
+- `tasks/wire-contract-v1/routes.md`, `stream.md` and `lifecycle.md`: what this spec needs from them stands under its open
+  decisions, with the text.
+- The plan (`tasks/v1-plan/`), `AGENTS.md`, `CLAUDE.md`, `.claude/`, the index of `docs/adr/README.md`.
+
+## Plan
+
+- [x] Read the card, the brief, the wire contract, the plan sections it cites and the cards of the tasks that use the spec.
+- [x] Write these notes.
+- [x] Write the check script in the session's scratch directory and see it fail.
+- [x] Check the statements about the Go standard library with small programs.
+- [x] Write the spec and the two records.
+- [x] Correct `tasks/wire-contract-v1/spec.md`, run its checks after each correction, commit each alone.
+- [x] Run the check script, the commands of the card, the record checks, the checks of the wire contract and the Go checks.
+- [x] Commit, and write the review material.
+
+## Acceptance criteria
+
+1. The spec opens with scope, acceptance criteria, verification steps and the covered tasks.
+2. Every access class of `routes.md` has its checks, and every refusal has a code from the table of `routes.md`.
+3. The never-claim list has every item the card names, the runtime limits included.
+4. The request floor states the hosts, the fetch metadata and `Origin` rules, the content type, the headers, the order and
+   the one development exception, and why `http.CrossOriginProtection` alone is not enough.
+5. The operator session, the socket and the ingest credential are exact enough to build M2-03, M2-04 and M2-06 from.
+6. Every string field of the wire contract has a class, compared field by field with the type tables.
+7. Every pattern family has a binding pattern, a construction rule as its positive example and a negative example. The three
+   forms of finding V1-21 are in the list or named as a gap.
+8. The decoding policy and the body limit are stated per sender class, checked against the local toolchain.
+9. The limits on agent-authored text, the list of refused code points and the link rule are stated, and agree with
+   section 3.9 of `tasks/wire-contract-v1/spec.md`.
+10. `--lan` and `--bind` are rejected in V1.
+11. Each unverified statement says so and names the task that settles it.
+12. Every default stands in one table with its source and what changes otherwise.
+13. No token-shaped literal stands in any file or commit message of this task.
+14. ADR-0010 and ADR-0011 pass the four checks of `docs/adr/README.md`.
+15. The checks of the wire contract documents still pass, and the diff holds no Go or TypeScript file.
+
+## Assumptions
+
+- The defaults of the owner decisions hold: D-04 (a), LAN mode is not in V1, and D-09 (a), a cooperative agent, the request
+  floor from the first endpoint, the operator session on every bind from M2, decoding per sender, an explicit pattern list.
+- A choice that the plan, the review and the product spec leave open is made in the spec and listed there as a default, for
+  the owner to approve or change at gate M0-18.
+- The drafts of M0-13 and M0-15 are not merged. The spec names their paths and does not depend on their text.
+
+## The checks
+
+A Python script in the session's scratch directory reads the spec, the two records, the wire contract and the plan. It is not
+in the repository. It has 27 checks. The ones the orchestrating session asked for:
+
+| Asked for | What the script does |
+|---|---|
+| Every access class of `routes.md` has its checks | Reads the class names from `routes.md`, wants one filled row for each |
+| Every string field of the wire contract has a class | Reads all 136 fields of type `string` or `string[]` from the type tables and compares type and field by name, in both directions, without duplicates; recounts the totals of the text |
+| Each pattern family has a positive and a negative example | Wants both cells for all nine kinds. The patterns, with the name lists put in, have to be the ones the scratch program ran, character for character |
+| The never-claim list covers the items of the card | Wants a phrase for each item, and the five runtime triggers |
+| `--lan` and `--bind` are rejected | Wants the sentence in the section about the address |
+| No token-shaped literal | Searches the spec, the records and these notes for the shapes of the pattern list; the shapes are put together at run time |
+
+The others compare codes and statuses with `routes.md`, limits with section 3.9 of the contract, defaults and unverified
+statements with their tables, every section, task, finding, decision and test name with its source, and the form of the text.
+
+## Red run
+
+2026-12-26 22:44 PST, before the spec, the records and the corrections of the contract existed: exit 1,
+`3 of 27 checks pass; 136 string fields in the contract`. The three that passed (`no_literals`, `references`, `hygiene`) had
+no text to look at yet. First messages: `a deliverable is missing`, then one failure for each of the other 23 checks.
+
+While the text was written, seven details of the script were changed because the script was wrong and not the text: the name
+placeholders of the patterns, the smallest size of a rule cell (`key`), a constant of the platform that is not an error code,
+the spelling of `SessionLink.expiresAt`, the row of the contract that holds the link rule, a reference to an RFC, and the
+line length (128 where 125 stood; `routes.md` has lines of 126).
+
+The first form of the corrections of the contract cited section numbers of the new spec, and the checks of the contract refused
+that (28 of 29). The corrections name headings instead.
+
+## Green run
+
+2026-12-26 22:54 PST, after the text was written, and again on the committed text: `27 of 27 checks pass; 136 string fields in the contract`.
+
+A second script planted 30 faults, one at a time, in a copy of the documents. The first run caught 26. Of the four misses,
+one fault was planted wrongly, and three checks were too weak (`lan`, `decoding`, `references`) and were made stricter.
+Then: `30 of 30 planted faults caught`, and the real documents still passed 27 of 27.
+
+| Check | Result |
+|---|---|
+| The commands of the card, with the search for literals extended to AWS key ids | The three files are listed; nothing else is printed |
+| The four checks of `docs/adr/README.md` | Nothing is printed |
+| The checks of `tasks/wire-contract-v1/spec.md`, after each of the two corrections | 29 of 29 |
+| The checks of `routes.md` and `stream.md` | 21 of 21 |
+| The checks of `lifecycle.md` | 15 of 15 |
+| `gofmt -l cmd internal tools`, `go vet ./...`, `go build ./...`, `go test -race -count=1 ./...`, the build without cgo, and `make fmt-check vet test-unit test-integration test-nocgo` | All exit 0; `gofmt` prints nothing |
+
+## What the scratch programs showed
+
+go1.27.5, linux/amd64, `GOFLAGS=-mod=mod`, standard library only, listeners on `127.0.0.1` or on a socket in a temporary
+directory. Section 11.2, 4.6, 7.1 and 9.4 of the spec use these.
+
+- `encoding/json/v2` and `encoding/json/jsontext` build without a setting. `go env GOEXPERIMENT` is empty; the toolchain has the
+  experiment on by default (`internal/buildcfg`). With `GOEXPERIMENT=nojsonv2` the build fails.
+- v2 with `RejectUnknownMembers(true)` refuses an unknown, duplicate or wrong-case member, a second value, trailing text,
+  invalid UTF-8 and a lone surrogate. It accepts white space at the end, a member that is `null`, and the body `null`. After an
+  error the target can hold part of the body. The classic decoder with `DisallowUnknownFields` accepted a duplicate, a wrong case,
+  trailing data and invalid UTF-8.
+- `http.MaxBytesReader` passes a body of exactly the limit. Over it, `errors.As` finds the `*http.MaxBytesError` through v2.
+- `http.CrossOriginProtection` passes a cross-site `GET`, a `POST` whose foreign `Origin` equals a foreign `Host`, a `POST` with
+  neither header, and a `POST` with `Sec-Fetch-Site: same-origin` and a foreign `Origin`.
+- A Unix socket gets its mode from the umask (0777 with umask 0). The peer's user comes from `syscall.GetsockoptUcred`. A path
+  of 107 bytes works, one of 108 fails. For darwin the function is not in `syscall`; that was a build only, nothing ran there.
+- The pattern list: 43 positive and 48 negative texts pass, each with a second pass; 54,763 dictionary words after "Basic", none
+  replaced; 40 seconds of fuzzing without a failure.
+- Not run: any browser, any other platform, any real token, the JSON walker of section 9.5.
+
+## Deviations
+
+- Links are `https` only. The card would allow `http` on loopback; the wire contract and the card of M2-07 do not.
+- `Origin` is compared with its scheme. The card names host and port.
+- Every answer under `/api` has a fourth header, `Cache-Control: no-store`. The card names three.
+- The pattern list goes beyond the start list of the card: URL passwords, JSON web tokens, `Basic` and the prefix `ASIA`.
+- The stored input of a pinned call needed no correction in `tasks/wire-contract-v1/spec.md`: its section 4.2 already says it.
+- No line that a script writes was changed (section 5.3, section 15 and the counts line of that file).
+
+## Follow-ups
+
+- The nine tests marked "(new)" in the spec are not in the cards of M0-27, M0-29, M1-28, M2-03, M2-04 and M2-07. Their task
+  specs take them from section 17 of the spec.
+- The card of M2-05 names an unreadable session file as a case for the internal-error code, and the card of M2-03 says that no
+  session is valid then. The spec follows M2-03 (its section 17).
+- The three texts proposed for `routes.md` need a hand of the orchestrating session or of M0-18.
+
+## Last verified state
+
+On 2026-12-26 I ran every check of the table above on the text of this branch and saw the results given there. An
+independent review and a verification follow; the orchestrating session records their results.
+
+## Open decisions
+
+Section 14 of the spec has the defaults for the owner, section 16 the open decisions with the proposed text. None blocks this
+task. Those that change another document:
+
+1. `routes.md`: `SessionLink.expiresAt` always has a value (15 minutes).
+2. `routes.md`: the trigger of `UNSUPPORTED_MEDIA_TYPE` names four methods.
+3. `routes.md`: the caching header under `/api`.
+
+## Next action
+
+The independent review of the branch, then the merge into `develop` by the orchestrating session, then the owner's decision at
+gate M0-18.
