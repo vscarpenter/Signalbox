@@ -21,6 +21,11 @@ ifneq ($(words $(VERSION)),1)
 $(error VERSION must be one word such as 1.2.3, not "$(VERSION)")
 endif
 
+# The build recipe reads the version from its environment and never from its own text, so that
+# no character of the value reaches the shell as code. The recipe refuses a value with any
+# character outside letters, digits, ".", "_", "+" and "-".
+export SIGNALBOX_BUILD_VERSION := $(VERSION)
+
 # The Go variable that the linker sets. The linker ignores a name that matches no variable, so
 # a renamed module or package has to be renamed here as well.
 VERSION_SYMBOL := github.com/vscarpenter/Signalbox/internal/buildinfo.Version
@@ -36,7 +41,12 @@ GOFMT_PATHS := cmd internal $(wildcard tools web/*.go)
 # cgo is off for every build, so that a build on any machine is the pure Go binary that
 # cross-compiles. With cgo on, a native build can link against the system C library.
 build:
-	CGO_ENABLED=0 go build -ldflags '-X $(VERSION_SYMBOL)=$(VERSION)' ./cmd/signalbox
+	@case "$$SIGNALBOX_BUILD_VERSION" in \
+		*[!A-Za-z0-9._+-]*) \
+			echo 'build: VERSION may hold only letters, digits and the characters . _ + -' >&2; \
+			exit 1 ;; \
+	esac
+	CGO_ENABLED=0 go build -ldflags "-X $(VERSION_SYMBOL)=$$SIGNALBOX_BUILD_VERSION" ./cmd/signalbox
 
 # The race detector needs cgo and a C compiler such as gcc. The product itself does not.
 test: vet

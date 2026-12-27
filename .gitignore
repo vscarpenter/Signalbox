@@ -14,9 +14,12 @@ web/node_modules/
 web/dist/*
 !web/dist/.placeholder
 
-# Coverage reports: /coverage/ for the Go code, web/coverage/ for the web code.
+# Coverage reports: /coverage/ for the Go code, web/coverage/ for the web code. The two file
+# names are the profiles that `go test -coverprofile` is most often given in the root.
 /coverage/
 web/coverage/
+/coverage.out
+/cover.out
 
 # Claude Code: the linked worktrees of tasks that run in parallel, and one person's own settings.
 # The shared setup (AGENTS.md, CLAUDE.md, the rest of .claude/) and tasks/ stay tracked.

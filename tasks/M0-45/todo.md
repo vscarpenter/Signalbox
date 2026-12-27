@@ -182,11 +182,30 @@ with Go 1.27.0 or later, and could replace the candidates in its command list:
 - `make vet`: `go vet ./...`.
 - `make fmt-check`: fails and lists the files that `gofmt` would change.
 
+## Review
+
+An independent reviewer read and ran commit `3cda041` on 2026-12-26 and reported no blocking or important
+finding, and two minor ones. An independent verifier then passed the task and reproduced both. Both are fixed in
+a follow-up commit on this branch:
+
+| Finding | Before | After |
+|---|---|---|
+| The `VERSION` guard counted words only, and the recipe put the value inside single quotes, so a one-word value with a quote ran as shell code. | `make build "VERSION=1';pwd;'"` printed the working directory (red). | The recipe reads the value from its environment and refuses any character outside letters, digits, `.`, `_`, `+` and `-`: the same command stops with exit status 2, runs nothing and builds no binary. `1"x`, `1/2` and a value with a backquote are refused as well; `v1.2.3-rc.1+build_7` builds and prints itself (green). |
+| A coverage profile in the repository root was not ignored. | `coverage.out` in the root was listed as untracked. | `.gitignore` also names `/coverage.out` and `/cover.out`. |
+
+After the fix all 33 checks of the task's check script pass again. One limit remains and is by design of
+`make`: a value given on the command line is expanded by `make` itself before any recipe runs, so
+`VERSION='a$(shell)b'` builds version `ab`. The release workflow (M2-65) must validate a tag name before it
+passes it to `make`.
+
+Not checked here: macOS, GNU Make 3.81, and Go 1.27.0 to 1.27.4. Only GNU Make 4.4.1 and Go 1.27.5 on
+linux/amd64 are installed on this machine. The scheduled macOS job of M2-65 is the first check there.
+
 ## Resuming From Here
 
 - Last verified state: 2026-12-26, branch `chore/build-targets`, on top of `12b845c`. `Makefile`, `.gitignore`
-  and this file are committed there, and every check above passed on that content. Nothing is pushed. No
-  independent reviewer has read the diff yet.
+  and this file are committed there, reviewed and verified, and every check above passed on that content.
+  Nothing is pushed.
 - Open decisions, none of which blocks this task:
   - Whether the two `.claude/` ignore entries stay (see "Differences from the task card").
   - Whether to make the proposed edit to `AGENTS.md`.
@@ -197,4 +216,5 @@ with Go 1.27.0 or later, and could replace the candidates in its command list:
     `.gitignore`.
   - Go code in a new top-level directory other than `tools` has to be added to `GOFMT_PATHS` in the
     `Makefile`. So does Go code in a directory below `web/`.
-- Next action: independent review.
+- Next action: merge into `develop`. The line in `tasks/v1-plan/todo.md` is ticked by the session that
+  keeps the plan, once the plan files are tracked.
