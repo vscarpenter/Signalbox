@@ -41,6 +41,7 @@ contract.
 - [x] Commit
 - [x] Independent review of `d8f1c54`; its twelve findings fixed (section Review)
 - [x] Verification of `c64ad1b`; its five findings fixed (section Review, second round)
+- [x] Final verification of `de3556e`: passed; its five NIT points closed (section Points of the final verification)
 
 ## Acceptance criteria
 
@@ -125,7 +126,7 @@ Two corrections during the work, both found by running something:
 - `check-ignore`, which the card of M2-56 runs through `gitrun`, is on neither list, so criterion 1 is not met for this
   one command. It is handed to M2-40 and M2-56 in section 13 of the spec: its flags belong to the installer spec, and
   it cannot take the fixed flags as they are.
-- Size: the change has about 1,450 lines, all of them document text (spec 1,135, record 78, notes 235); the card estimated
+- Size: the change has about 1,500 lines, all of them document text (spec 1,148, record 78, notes 271); the card estimated
   570 (spec 490, record 80). It is larger because the spec also holds what the card did not count: 31 git commands with
   their full flags, the measurements behind the private index, and the tables of defaults, unverified statements and
   hand-overs. The first draft already had 1,052 lines, so the review is not the cause.
@@ -214,22 +215,57 @@ the row of M1-15 mentions that name; the defect run showed it. A third script ha
 - M1-25: its card names `remaining` and `reset`; the reserve as a share needs `limit` too.
 - The tests that the review asked for are named in section 13 of the spec, for M1-16 to M1-19, M1-23, M1-28 and M1-29.
 
+## Points of the final verification
+
+An independent verifier read `de3556e` and passed it. Five points of severity NIT stayed, each a place where two builders
+could choose differently. All five are closed in the spec; ADR-0014 did not change.
+
+| Point | What was open | Change |
+|---|---|---|
+| 1 | "A card without a pull request has no check rows" was not marked as a default | The rule stays and is the new default CD-25; it is about rows of source `github` and `signalbox`, since a runner may report its own (7.3, 11). Rows for M1-24 and M1-46 (13) |
+| 2 | Whether a failed H6 fails the GitHub pass | It does not, as for H2 (6.7); 5.3 names H2 and H6 as an exception |
+| 3 | Who adds the parser of the raw records | M1-16 adds `ParseRaw`, because A9 needs it, and M1-28 reuses it (4.6, 13) |
+| 4 | The limit under "What stays open" of the first review stood in these notes only | Step 5 of 4.1 and U-10, for M1-17 |
+| 5 | G9 was said to give the identity that git would use | It gives `user.name` and `user.email`; a commit can carry other values (4.12) |
+
+Run on git 2.56.1 in scratch repositories for points 4 and 5:
+
+- With `author.name` and `author.email` set, a commit carried them while G9 printed the `user` values. With
+  `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL` set too, the commit carried those, and G9 printed the same as before.
+- From a linked worktree of a repository whose separate git directory is `store/.git`, G3 lists `store` first, G2 there
+  prints `store` and the common directory, and `diff-files` lists every file as deleted. With `store.git` instead, G2
+  fails there with exit 128, as section 4.1 says.
+
+Two cards now differ from the spec, and section 13 says so: M1-28 (it adds the parser) and M1-46 (its first three
+scenarios of AC-M1-3 name no pull request).
+
+| Check, 2026-12-27 00:22 PST, on the final files | Result |
+|---|---|
+| The three check scripts, unchanged | 22 of 22, 16 of 16 and 5 of 5 |
+| The scripts of M0-10 and M0-12 | 29 of 29 and 15 of 15 |
+| The same five on the files of `develop` with the three files of this branch laid over them | The same results |
+| The four checks of `docs/adr/README.md`; the loops of section 1.5 | Print nothing |
+| The links of the three files | No problem |
+
+No script has a check for these five points, so the scripts show only that nothing else broke. The defect runs and the
+`make` targets were not repeated: no script and no Go file changed.
+
 ## Last verified state
 
-2026-12-26 23:40 PST, on the corrected files of the second round: the three check scripts (22 of 22, 16 of 16 and 5 of 5) and
-the two defect runs; the commands of the card's Verify line; the four checks of `docs/adr/README.md`; the scripts of
-M0-10 and M0-12 (29 of 29 and 15 of 15); `make fmt-check`, `make vet`, `make test`, `make test-nocgo` and the build with
-and without cgo, exit 0. Nothing was run on git 2.45.0, on macOS, or against GitHub.
+2026-12-27 00:22 PST, on the files with the five points closed: the checks of the table above. From the second round,
+2026-12-26 23:40 PST, and not repeated: the two defect runs; `make fmt-check`, `make vet`, `make test`, `make test-nocgo`
+and the build with and without cgo, exit 0. Nothing was run on git 2.45.0, on macOS, or against GitHub.
 
 ## Open decisions
 
-- For gate M0-18: the 24 defaults in section 11 of the spec. The ones with the widest effect are CD-1 (option D with its
+- For gate M0-18: the 25 defaults in section 11 of the spec. The ones with the widest effect are CD-1 (option D with its
   blind spot), CD-4 (environment names), CD-12 (no risk level on a card, which changes a shape of `spec.md`), CD-14 (a
-  missing base shown as `failing`) and CD-23 (a repository without required checks blocks each merge review while
-  `requireCiForMerge` is on).
+  missing base shown as `failing`), CD-23 (a repository without required checks blocks each merge review while
+  `requireCiForMerge` is on) and CD-25, which is new (where `gh` never worked, a card without a pull request has no "CI"
+  row; the other choice is a "CI" row on every card of such a repository).
 - For M1-01: the changes to `spec.md` that section 13 of the spec lists. That file was not edited here.
 
 ## Next action
 
-A check of the fixes of the second round, then the merge into `develop` by the orchestrating session. ADR-0014 stays
-`Proposed` until gate M0-18, and its result section stays open until M1-15.
+The merge into `develop` by the orchestrating session. ADR-0014 stays `Proposed` until gate M0-18, and its result section
+stays open until M1-15.
