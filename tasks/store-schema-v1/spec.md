@@ -1622,8 +1622,8 @@ that card that the set no longer holds. Besides the jobs of section 4, no other 
 
 ## 8. Recovery plan
 
-**Confirmed by the owner on 2026-12-27**, as this section stands at commit `c419532`. Section 8.5 has the words. A change
-of what this plan says or promises goes to the owner again before it counts as confirmed.
+**Confirmed by the owner on 2026-12-27**, as this section stands at commit `c419532`. Section 8.5 has the words. A
+change of what this plan says or promises goes to the owner again before it counts as confirmed.
 
 ### 8.1 Affected records
 
@@ -1806,10 +1806,10 @@ where it was issued.
 | Could you follow section 8.3 alone, at a bad moment? | Confirmed as it stands |
 | Are the irreversible steps of section 8.4 acceptable, above all that nothing backs up a database between two updates? | Confirmed as it stands |
 
-On 2026-12-27 the session gave the owner a summary of this section with the four questions, named this file, and asked: "Do
-you confirm the recovery plan in section 8 as it stands, or would you change any of the four points?" The owner
-answered: "yes - I confirm the recovery plan in section 8 as it stands". That one answer is read as the answer to all
-four. It approves no merge into `main`, no restore on real data and no program of the dependency sheet.
+On 2026-12-27 the session gave the owner a summary of this section with the four questions, named this file, and
+asked: "Do you confirm the recovery plan in section 8 as it stands, or would you change any of the four points?" The
+owner answered: "yes - I confirm the recovery plan in section 8 as it stands". That one answer is read as the answer to
+all four. It approves no merge into `main`, no restore on real data and no program of the dependency sheet.
 
 ## 9. Defaults and owner decisions
 
