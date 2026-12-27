@@ -9,8 +9,7 @@ differ. Decision record: [ADR-0004](../../docs/adr/0004-contract-source-of-truth
 Gate: "Gate M0-18 record" in [`tasks/v1-plan/todo.md`](../v1-plan/todo.md) approves the area specs as they are on
 `develop` at `0800fa5`, under the owner's standing approval and not in the owner's own words.
 
-Approval: standing approval from the owner of 2026-12-26 (plan section 1); reviewed independently together with the
-change.
+Approval: standing approval from the owner of 2026-12-26 (plan section 1); reviewed independently together with the change.
 
 ## Goal
 
