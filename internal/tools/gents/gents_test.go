@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json/jsontext"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -363,6 +364,24 @@ func TestOut(t *testing.T) {
 		if got := info.Mode().Perm(); got != 0o644 {
 			t.Errorf("mode = %o, want 644", got)
 		}
+	})
+	t.Run("should_keep_the_old_text_for_a_reader_when_the_file_is_replaced", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "api.ts")
+		writeFile(t, path, "old text\n")
+		reader, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer reader.Close()
+		// The new file is made beside the old one, so the run needs no other directory.
+		t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
+		if status, message := call(smallContract(), "-out", path); status != 0 {
+			t.Fatalf("exit status %d, message %q, want 0", status, message)
+		}
+		if got, err := io.ReadAll(reader); err != nil || string(got) != "old text\n" {
+			t.Errorf("the reader gets %q, %v, want the old text", got, err)
+		}
+		wantOnlyFile(t, path, smallContractFile)
 	})
 	t.Run("should_leave_existing_file_unchanged_when_generation_fails", func(t *testing.T) {
 		type Priced struct {
