@@ -28,6 +28,12 @@ type Error struct {
 	cause  error
 }
 
-func (e *Error) Error() string { return "" }
+func (e *Error) Error() string {
+	text := "ghrun: " + e.Method + ": " + string(e.Kind)
+	if e.cause != nil {
+		text += ": " + e.cause.Error()
+	}
+	return text
+}
 
-func (e *Error) Unwrap() error { return nil }
+func (e *Error) Unwrap() error { return e.cause }

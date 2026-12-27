@@ -224,8 +224,12 @@ func TestLargeAnswer(t *testing.T) {
 	eachMethod(t, "should_return_an_error_when_the_answer_is_over_the_cap", func(t *testing.T, m method) {
 		r, gh := fakeRunner(t)
 		probe(t, r)
-		// A whole answer that is one byte too long.
-		gh.Answer(fakegh.Answer{Stdout: m.healthy + strings.Repeat("\n", r.options.MaxOutputBytes-len(m.healthy)+1)})
+		r.options.MaxOutputBytes = len(m.healthy)
+		gh.Answer(fakegh.Answer{Stdout: m.healthy})
+		if _, err := m.call(t.Context(), r, identity(t)); err != nil {
+			t.Errorf("answer that fills the cap: %v", err)
+		}
+		gh.Answer(fakegh.Answer{Stdout: m.healthy + "\n"})
 		got, err := m.call(t.Context(), r, identity(t))
 		checkKind(t, err, KindFailed)
 		checkZero(t, got)

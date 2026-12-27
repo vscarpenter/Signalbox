@@ -11,7 +11,9 @@
 package ghrun
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"sync/atomic"
 	"time"
 
@@ -31,7 +33,12 @@ type Options struct {
 }
 
 // DefaultOptions returns the options for a data directory, an absolute path.
-func DefaultOptions(dir string) Options { return Options{} }
+func DefaultOptions(dir string) Options {
+	return Options{
+		Dir: dir, Timeout: 30 * time.Second, MaxOutputBytes: 8 << 20, MaxErrorBytes: 64 << 10,
+		OpenListLimit: 100, MergedListLimit: 100, RequiredQueryPulls: 10,
+	}
+}
 
 // Runner starts gh. Its methods can be called at the same time.
 type Runner struct {
@@ -43,4 +50,48 @@ type Runner struct {
 
 // New returns a Runner that takes its places from pool, which is the pool
 // GitHub of proc.Pools.
-func New(pool proc.Pool, options Options) *Runner { return &Runner{options: options} }
+func New(pool proc.Pool, options Options) *Runner {
+	find := func() (string, error) { return proc.Find(proc.GitHubCLI) }
+	return &Runner{run: pool.Run, find: find, options: options}
+}
+
+// call runs one command of gh about repo and hands what it printed to read,
+// which says in words of this package what is wrong with it.
+//
+// The answer decides and not the exit code: gh can end with a failure and have
+// printed a whole answer.
+func (r *Runner) call(ctx context.Context, method string, repo Identity, args []string, read func([]byte) error) error {
+	fail := func(kind Kind, cause error) error { return &Error{Method: method, Kind: kind, cause: cause} }
+	path, _ := r.path.Load().(string)
+	switch {
+	case repo == Identity{}:
+		return fail(KindRefused, errors.New("the repository has no identity"))
+	case path == "":
+		return fail(KindRefused, errors.New("no probe has found gh"))
+	}
+	result, err := r.run(ctx, proc.Spec{
+		Method: method, Tool: proc.GitHubCLI, Path: path, Args: args, Dir: r.options.Dir,
+		Timeout: r.options.Timeout, MaxStdout: r.options.MaxOutputBytes, MaxStderr: r.options.MaxErrorBytes,
+	})
+	exit, ended := errors.AsType[*proc.Error](err)
+	if err != nil && !(ended && exit.Kind == proc.KindExitCode) {
+		return fail(KindFailed, err)
+	}
+
+	problem := read(result.Stdout)
+	switch {
+	case problem == nil:
+		return nil
+	case saysRateLimit(result.Stderr):
+		return fail(KindRateLimited, err)
+	case err != nil:
+		return fail(KindFailed, err)
+	}
+	return fail(KindUnreadable, problem)
+}
+
+// saysRateLimit looks for the words that GitHub uses for its limits. Nothing
+// else is ever taken from standard error, because it could hold a token.
+func saysRateLimit(stderr []byte) bool {
+	return bytes.Contains(bytes.ToLower(stderr), []byte("rate limit"))
+}

@@ -17,13 +17,13 @@ func hosts(accounts ...string) string {
 	return `{"hosts":{"github.com":[` + strings.Join(accounts, ",") + `]}}`
 }
 
-func account(state string, active bool, login string) string {
+func accountJSON(state string, active bool, login string) string {
 	return fmt.Sprintf(`{"state":%q,"active":%t,"login":%q}`, state, active, login)
 }
 
 func TestProbeAnswer(t *testing.T) {
 	t.Run("should_report_the_active_login_when_there_are_several_accounts", func(t *testing.T) {
-		output := hosts(account("error", false, "first"), account("success", true, "second"), account("success", false, "third"))
+		output := hosts(accountJSON("error", false, "first"), accountJSON("success", true, "second"), accountJSON("success", false, "third"))
 		got, err := printing(fakegh.Answer{Stdout: output}).Probe(t.Context(), identity(t))
 		if want := (Status{State: StateReady, Login: "second"}); got != want || err != nil {
 			t.Errorf("probe = %+v, %v; want %+v", got, err, want)
@@ -31,16 +31,16 @@ func TestProbeAnswer(t *testing.T) {
 	})
 	t.Run("should_report_a_failed_call_when_the_probe_has_no_clear_answer", func(t *testing.T) {
 		for output, want := range map[string]Kind{
-			hosts(account("timeout", true, "somebody")):  KindFailed,
-			hosts(account("paused", true, "somebody")):   KindUnreadable,
-			hosts(account("Success", true, "somebody")):  KindUnreadable,
-			hosts(account("", true, "somebody")):         KindUnreadable,
-			hosts(account("success", false, "somebody")): KindUnreadable,
+			hosts(accountJSON("timeout", true, "somebody")):  KindFailed,
+			hosts(accountJSON("paused", true, "somebody")):   KindUnreadable,
+			hosts(accountJSON("Success", true, "somebody")):  KindUnreadable,
+			hosts(accountJSON("", true, "somebody")):         KindUnreadable,
+			hosts(accountJSON("success", false, "somebody")): KindUnreadable,
 			hosts("null"):  KindUnreadable,
 			`{"hosts":[]}`: KindUnreadable,
-			`{"hosts":{"github.com":{"state":"success"}}}`:                                            KindUnreadable,
-			`{"hosts":{"github.com":[{"state":"success","active":true,"login":7}]}}`:                  KindUnreadable,
-			`{"hosts":{"github.com":[],"github.com":[` + account("success", true, "somebody") + `]}}`: KindUnreadable,
+			`{"hosts":{"github.com":{"state":"success"}}}`:                                                KindUnreadable,
+			`{"hosts":{"github.com":[{"state":"success","active":true,"login":7}]}}`:                      KindUnreadable,
+			`{"hosts":{"github.com":[],"github.com":[` + accountJSON("success", true, "somebody") + `]}}`: KindUnreadable,
 		} {
 			got, err := printing(fakegh.Answer{Stdout: output}).Probe(t.Context(), identity(t))
 			checkKind(t, err, want)

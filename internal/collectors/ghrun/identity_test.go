@@ -34,7 +34,7 @@ func TestNewIdentity(t *testing.T) {
 	t.Run("should_refuse_an_identity_when_a_part_is_not_valid", func(t *testing.T) {
 		// Not valid in any part.
 		bad := []string{"", "-a", "--repo=x", "a/b", "a b", " a", "a ", "a\n", "a\tb", "a\x00", "a:b", "a@b", "a\\b", "a%2fb",
-			"{owner}", "é", "a\u202eb", ".", "..", "$a", "a;b", "a=b", "a?b", "a#b"}
+			"{owner}", "é", "\u212a", "a\u202eb", ".", "..", "$a", "a;b", "a=b", "a?b", "a#b"}
 		badHosts := append([]string{"a-", "a.-b", "a-.b", "a..b", ".a", "a.", "a_b", "github.com:443", "user@github.com",
 			"a." + label + "a", longHost + "a"}, bad...)
 		badNames := append([]string{long + "a"}, bad...)
