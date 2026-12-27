@@ -42,7 +42,7 @@ Out of scope: section 5 of the spec names the owner of each item.
 - [x] `docs/testing.md`
 - [x] Break each rule in a copy; the marker run; project checks
 - [x] Independent review and its fixes
-- [ ] Move the lists to M1-52 and the required checks to M1-53; run everything on what is left
+- [x] Move the lists to M1-52 and the required checks to M1-53; run everything on what is left
 - [ ] Verification of the three parts, by an agent that wrote none of them
 - [ ] Merge into `develop`, directly followed by M1-52 and M1-53
 
@@ -110,6 +110,32 @@ The same commands with `-race`, exit 0:
    small cap.
 3. After each fix of the review: `ok` for all three packages, both tiers.
 
+## Each rule broken in a copy
+
+A script outside the repository changed one rule at a time in a copy of the module and ran both tiers of the three
+packages, each run with a temporary directory of its own. The unchanged copy passed first. The PATH of the runs held Go
+and the marker program below, and no real `gh`. There are three lists: 190 changes of the implementer, 18 of the reviewer
+and 67 of the fixer to what the fixes added. On this part alone, at `d91cff2`:
+
+| List | Changes that apply here | A test fails |
+|---|---|---|
+| Implementer | 114 | 114 |
+| Reviewer | 11 | 9 |
+| Fixer | 49, one of them only for the core: a null member is accepted | 48 |
+
+The others are about files of M1-52 and M1-53, or the text they change is gone. `tasks/M1-53/todo.md` has the run on the
+whole. These three go unnoticed and stay:
+
+| Change | Why it stays |
+|---|---|
+| Reviewer: the words of a rate limit count only beside a non-zero exit code | No rule says which kind an unreadable answer with exit code 0 and such words has |
+| Reviewer: an end by a signal counts as no answer | No rule names a signal. The JSON decides, and a cut one is unreadable. |
+| Fixer: the scan leaves out a directory that it cannot read | The walk reads the same directory again and gives the error itself |
+
+- 12 of the implementer's changes got past the tests at first. Commit `be6387f` adds what was missing for them. 5 of the
+  fixer's did, and `37f6dfd` adds a row for each. The same changes then failed a test.
+- The reviewer's finding R-5 named two more, which are with the parts that they belong to.
+
 ## Review
 
 An independent agent reviewed the whole at `68991a0` on 2026-12-27: 5 important findings and 3 nits, none blocking. The
@@ -132,10 +158,39 @@ R-5 in `tasks/M1-52/todo.md`.
   marker. Then `go test -race -count=1 -tags=integration ./...` ran for the whole module with that `PATH`: exit 0 and no
   marker.
 - The proof can fail: with the change "the fake does not replace the PATH" in the copy, the marker was written 67 times.
+- On this part alone, at `d91cff2`, every check below ran with such a program first on the `PATH`: no marker. With the
+  change above it was written 37 times.
+
+## Checks
+
+On this part alone, at `d91cff2`, on linux/amd64, all exit 0: `go build ./...`, `CGO_ENABLED=0 go build -o /dev/null
+./cmd/signalbox`, `make ci`, `make test`, `make test-nocgo`, `go test -race -count=15 -tags=integration` for the three
+packages, and `GOOS=darwin GOARCH=arm64 go vet -tags=integration` for them. After the first removal, `c94f97f`, `go
+build`, `go vet` and both tiers of the three packages under the race detector exit 0 too.
+
+These print nothing: `gofmt -l cmd internal tools`, `git diff --stat develop...HEAD -- go.mod go.sum`, `git diff --check
+develop...HEAD`, `git status --porcelain`.
+
+Statements covered in `ghrun`: 100 %. The fake runs as a process of its own, which the count does not see.
+
+Not checked: macOS, where only `go vet` was run for it, a release of Go other than 1.27.5, and a real `gh`.
+
+## Size
+
+By `wc -l`, with comments and blank lines, against `develop`:
+
+| Part | Lines |
+|---|---|
+| Production code: `decode.go` 36, `error.go` 39, `host.go` 172, `identity.go` 48, `runner.go` 96 | 391 |
+| Only tests import it: `fakegh.go` 190, `program.go` 257, `toolscan.go` 178 | 625 |
+| Canned answers, those for M1-52 and M1-53 included | 163 |
+| Tests | 1,190 |
+| `docs/testing.md` | 21 |
 
 ## Deviations
 
-- Size, and the split above. The whole has 893 lines of production code by `wc -l` after the fixes, 874 before them.
+- Size, and the split above. The whole has 893 lines of production code by `wc -l` after the fixes, 874 before them. M1-52
+  brings 279 of them and M1-53 223.
 - The first commit holds this file beside the spec, not the spec alone.
 - The tests in `be6387f` came after the code they check. A broken copy showed each of them failing. The same holds for
   the five rows that the fixer added last.
@@ -178,8 +233,10 @@ The area spec was followed.
 
 ## Last verified state
 
-`b65f17f`, the whole with the fixes of the review: both tiers of the three packages pass. The parts are not cut yet.
+`d91cff2`: every check above. The commit after it changes this file only. An independent verification of the three parts
+follows.
 
 ## Next action
 
-Take the required checks out, then the lists, and run every check on what is left.
+The verification. Then the orchestrating session merges this branch, `feat/gh-pull-lists` and `feat/gh-required-checks`
+into `develop`, in this order. M1-23 comes next.
