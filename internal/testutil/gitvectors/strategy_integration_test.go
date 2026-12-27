@@ -5,6 +5,7 @@ package gitvectors_test
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -40,7 +41,8 @@ func observe(t *testing.T, r *gitvectors.Repository, s strategy) (*collector, ou
 	c.pass()
 	end := clock.System().Now()
 	return c, outcome{
-		vector: r.Vector.ID, strategy: s.name, fired: c.fired, changes: r.Changes(),
+		vector: r.Vector.ID, strategy: s.name, changes: r.Changes(),
+		fired: slices.Compact(slices.Sorted(slices.Values(c.fired))),
 		first: between.Sub(begin), second: end.Sub(between), size: c.size(),
 	}
 }
@@ -148,11 +150,16 @@ func TestPlantedBareRepository(t *testing.T) {
 func TestOperatorPrograms(t *testing.T) {
 	t.Run("should_start_the_programs_of_the_operator_when_a_shadow_directory_is_used", func(t *testing.T) {
 		t.Parallel()
-		c, o := observe(t, gitvectors.OperatorPrograms().Plant(t), shadowDirectory)
-		slices.Sort(c.fired)
-		want := []string{"A2: operator-hook", "A3: operator-filter", "A3: operator-hook", "A9: operator-hook"}
-		if got := slices.Compact(c.fired); !slices.Equal(got, want) {
-			t.Errorf("the collector started %q, want %q", got, want)
+		r := gitvectors.OperatorPrograms().Plant(t)
+		_, o := observe(t, r, shadowDirectory)
+		// Which command starts them is in the table. A later git can differ there.
+		started := map[string]bool{}
+		for _, fired := range o.fired {
+			_, program, _ := strings.Cut(fired, ": ")
+			started[program] = true
+		}
+		if got := slices.Sorted(maps.Keys(started)); !slices.Equal(got, r.Vector.Programs) {
+			t.Errorf("the collector started %q, want %q", got, r.Vector.Programs)
 		}
 		t.Log(o)
 	})
@@ -238,8 +245,7 @@ func (o outcome) String() string {
 	}
 	programs := "none"
 	if len(o.fired) != 0 {
-		slices.Sort(o.fired)
-		programs = strings.Join(slices.Compact(o.fired), ", ")
+		programs = strings.Join(o.fired, ", ")
 	}
 	return fmt.Sprintf("| %s | %s | %s | %s | %s | %d, %d ms | %.1f KiB |", o.vector, o.strategy, programs, locks, index,
 		o.first.Milliseconds(), o.second.Milliseconds(), float64(o.size)/1024)

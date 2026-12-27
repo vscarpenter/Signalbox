@@ -2,22 +2,135 @@
 
 package gitvectors_test
 
+import (
+	"crypto/sha256"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/vscarpenter/Signalbox/internal/proc"
+)
+
 var inPlaceRows = []string{
 	"G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8", "G9", "G10", "G11", "G12", "G13", "G14", "G15", "G16", "G17",
 	"G18", "G21",
 }
 
-// shadowDirectory is strategy A of section 3.6 of the area spec.
+// shadowDirectory is strategy A of section 3.6 of the area spec: the commands
+// that read the working tree use a git directory of the daemon, which has its
+// own configuration and index and borrows the objects of the repository.
 var shadowDirectory = strategy{
 	name:   "A",
-	rows:   append(inPlaceRows[:len(inPlaceRows):len(inPlaceRows)], "A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10"),
-	names:  func(*collector, *worktree) {},
-	counts: func(*collector, *worktree) {},
+	rows:   slices.Concat(inPlaceRows, []string{"A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10"}),
+	names:  shadowNames,
+	counts: shadowCounts,
 }
 
-// privateIndex is strategy D of that section.
+// privateIndex is strategy D of that section: the commands that read the
+// working tree run in place on a copy of the index.
 var privateIndex = strategy{
 	name:  "D",
-	rows:  append(inPlaceRows[:len(inPlaceRows):len(inPlaceRows)], "G19", "G20"),
-	names: func(*collector, *worktree) {},
+	rows:  slices.Concat(inPlaceRows, []string{"G19", "G20"}),
+	names: privateIndexNames,
+}
+
+// shadow is the directory of a worktree under A.
+func (c *collector) shadow(w *worktree) string {
+	return filepath.Join(c.data, fmt.Sprintf("%x", sha256.Sum256([]byte(w.root))))
+}
+
+// inShadow runs git in the shadow directory of a worktree, with the two inert
+// settings that A8 copies from the repository.
+func (c *collector) inShadow(row string, w *worktree, args ...string) []byte {
+	c.t.Helper()
+	dir := c.shadow(w)
+	env := proc.GitEnv{
+		CeilingDirectories: filepath.Dir(w.root), Dir: dir, WorkTree: w.root, IndexFile: filepath.Join(dir, "index"),
+	}
+	return c.run(row, dir, env, slices.Concat(globalFlags, w.copied, args)...)
+}
+
+func shadowNames(c *collector, w *worktree) {
+	c.t.Helper()
+	settings := c.at("A8", w.root, "config", "--null", "--get-regexp", `^core\.(autocrlf|filemode)$`)
+	for setting := range strings.SplitSeq(strings.TrimSuffix(string(settings), "\x00"), "\x00") {
+		w.copied = append(w.copied, "-c", strings.Replace(setting, "\n", "=", 1))
+	}
+	if _, err := os.Stat(c.shadow(w)); err != nil {
+		c.run("A1", c.data, proc.GitEnv{}, slices.Concat(globalFlags,
+			[]string{"init", "--quiet", "--bare", "--template=", c.shadow(w)})...)
+		info := filepath.Join(c.shadow(w), "objects", "info")
+		c.check(os.MkdirAll(info, 0o700))
+		c.check(os.WriteFile(filepath.Join(info, "alternates"), []byte(w.commonDir+"/objects\n"), 0o600))
+	}
+	c.load(w)
+	c.inShadow("A3", w, "update-index", "-q", "--refresh")
+	w.uncommitted = c.names(c.inShadow("A4", w, diffArgs("diff-files --name-only -z", "--")...))
+}
+
+// load fills the shadow index with the tree of HEAD and the staged new files,
+// unless it holds them already.
+func (c *collector) load(w *worktree) {
+	c.t.Helper()
+	add := []string{"update-index", "--add", "--replace"}
+	for _, record := range w.stagedRecords {
+		if record.letter == "A" || record.letter == "R" {
+			add = append(add, "--cacheinfo", strings.Join([]string{record.mode, record.blob, record.path}, ","))
+		}
+	}
+	if state := fmt.Sprint(w.head, add); c.loaded[w.root] != state {
+		c.inShadow("A2", w, "read-tree", w.head)
+		c.inShadow("A9", w, add...)
+		c.loaded[w.root] = state
+	}
+}
+
+func shadowCounts(c *collector, w *worktree) {
+	c.t.Helper()
+	against := []string{"--end-of-options", w.head, "--"}
+	const counts = "diff-index -M -l1000 --numstat -z"
+	w.workingCounts = c.counts(c.inShadow("A6", w, diffArgs(counts, "--end-of-options", w.base, "--")...))
+	c.inShadow("A6", w, diffArgs(counts, against...)...)
+	for _, record := range c.records(c.inShadow("A5", w, diffArgs("diff-index -M -l1000 --raw -z", against...)...)) {
+		row, command, paths := "A7", "diff-index -p --full-index", []string{record.path}
+		if record.former != "" {
+			row, command, paths = "A10", "diff-index -M -l1000 -p --full-index", []string{record.former, record.path}
+		}
+		w.patches[record.path] = string(c.inShadow(row, w, diffArgs(command, slices.Concat(against, paths)...)...))
+	}
+}
+
+func privateIndexNames(c *collector, w *worktree) {
+	c.t.Helper()
+	index := c.copyIndex(w, time.Unix(0, 0))
+	w.uncommitted = c.names(c.withIndex("G19", w, index, diffArgs("diff-files --name-only -z", "--")...))
+	c.withIndex("G20", w, index, diffArgs("diff-files --raw -z", "--")...)
+}
+
+// withIndex runs git in place with another index.
+func (c *collector) withIndex(row string, w *worktree, index string, args ...string) []byte {
+	c.t.Helper()
+	env := proc.GitEnv{CeilingDirectories: filepath.Dir(w.root), IndexFile: index}
+	return c.run(row, w.root, env, slices.Concat(globalFlags, args)...)
+}
+
+// copyIndex copies the index of a worktree into the data directory and gives
+// the copy a time. At the time 0 git compares no content of a file whose
+// recorded size and time are right. See section 3.6 of the area spec.
+func (c *collector) copyIndex(w *worktree, to time.Time) string {
+	c.t.Helper()
+	content, err := os.ReadFile(filepath.Join(w.gitDir, "index"))
+	c.check(err)
+	index := filepath.Join(c.data, fmt.Sprintf("index-%x", sha256.Sum256([]byte(w.root))))
+	c.check(os.WriteFile(index, content, 0o600))
+	c.check(os.Chtimes(index, to, to))
+	info, err := os.Stat(index)
+	c.check(err)
+	if !info.ModTime().Equal(to) {
+		c.t.Fatalf("the copy of the index has the time %v, want %v", info.ModTime(), to)
+	}
+	return index
 }

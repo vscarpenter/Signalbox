@@ -67,6 +67,7 @@ type worktree struct {
 	committedCounts         []gitparse.NumStat
 	workingCounts           []gitparse.NumStat // against the merge base
 	patches                 map[string]string  // by the new name
+	copied                  []string           // the settings of A8, as options of git
 }
 
 // record is one record of a command with --raw -z.

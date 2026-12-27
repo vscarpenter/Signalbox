@@ -1,0 +1,62 @@
+//go:build integration
+
+package gitvectors_test
+
+import (
+	"fmt"
+	"os"
+	"testing"
+
+	"github.com/vscarpenter/Signalbox/internal/testutil/gitfix"
+	"github.com/vscarpenter/Signalbox/internal/testutil/gitvectors"
+)
+
+// BenchmarkLargeRepository gives the times and the disk use of ADR-0014 for a
+// worktree of 5000 files. No test runs it:
+//
+//	go test -tags=integration -run '^$' -bench . ./internal/testutil/gitvectors/
+func BenchmarkLargeRepository(b *testing.B) {
+	r := gitvectors.Plain().Plant(b)
+	for i := range 5000 {
+		name := fmt.Sprintf("tree/%02d/file %d.txt", i%100, i)
+		r.Write(gitfix.MainWorktree+"/"+name, gitvectors.Lines(name, 100))
+	}
+	r.Git(gitfix.MainWorktree, "add", "tree")
+	r.Git(gitfix.MainWorktree, "commit", "--quiet", "--message=tree", "--", "tree")
+	r.Git(gitfix.MainWorktree, "repack", "-a", "-d", "--quiet")
+	root := r.Path(gitfix.MainWorktree)
+
+	measure := func(name string, s strategy, step func(*collector, *worktree)) {
+		b.Run(s.name+"/"+name, func(b *testing.B) {
+			c := newCollector(b, r, s)
+			defer func() { c.check(os.RemoveAll(c.data)) }()
+			w := c.inPlace(root, gitvectors.BaseRef)
+			s.names(c, &w)
+			for b.Loop() {
+				step(c, &w)
+			}
+			b.ReportMetric(float64(c.size())/1024, "KiB")
+			b.ReportMetric(0, "ns/op")
+			b.ReportMetric(float64(b.Elapsed().Milliseconds())/float64(b.N), "ms/op")
+			if len(c.failures) != 0 {
+				b.Errorf("failed commands: %q", c.failures)
+			}
+		})
+	}
+	names := func(c *collector, w *worktree) { c.strategy.names(c, w) }
+	measure("names_when_the_shadow_directory_is_new", shadowDirectory, func(c *collector, w *worktree) {
+		c.check(os.RemoveAll(c.shadow(w)))
+		clear(c.loaded)
+		names(c, w)
+	})
+	measure("names_when_head_moved", shadowDirectory, func(c *collector, w *worktree) {
+		clear(c.loaded)
+		names(c, w)
+	})
+	measure("names_when_nothing_moved", shadowDirectory, names)
+	measure("counts_and_patches", shadowDirectory, shadowCounts)
+	measure("names", privateIndex, names)
+	measure("commands_that_both_run_in_place", privateIndex, func(c *collector, w *worktree) {
+		c.inPlace(root, gitvectors.BaseRef)
+	})
+}
