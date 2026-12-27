@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -263,7 +264,8 @@ func TestOriginCheck(t *testing.T) {
 	})
 	t.Run("should_refuse_every_method_when_origin_is_foreign", func(t *testing.T) {
 		for _, request := range []string{"HEAD /api/v1/meta", "GET /api/v1/stream", "PUT /api/v1/repos",
-			"PATCH /api/v1/repos", "DELETE /api/v1/repos", "OPTIONS /api/v1/repos", "TRACE /api/v1/meta"} {
+			"PATCH /api/v1/repos", "DELETE /api/v1/repos", "OPTIONS /api/v1/repos", "TRACE /api/v1/meta",
+			"PROPFIND /api/v1/repos", "MADE-UP /api/v1/repos"} {
 			method, target, _ := strings.Cut(request, " ")
 			for _, origin := range []string{"null", "http://evil.example"} {
 				g.wantRefusal(t, g.ask(method, target, with("Origin", origin)), "FORBIDDEN_ORIGIN")
@@ -309,6 +311,7 @@ func TestOriginCheckAndPaths(t *testing.T) {
 			"//api/v1/meta", "///api", "/./api/v1/meta", "/x/../api/v1/meta", "/x/%2e%2e/api/v1/meta", "/../api/v1/meta",
 			"/api/../x", "/api/..", "/api/v1/%2e%2e/v1/meta", "/api%2Fv1/meta", "/api%2fv1/meta", "/%2Fapi/v1/meta",
 			"/%61pi/v1/meta", "/%61%70%69/v1/meta", "http:/api/v1/meta", "http:///api/v1/meta",
+			"/x%2Fy/../api/v1/meta", "//api/%2e%2e", // under /api only when they are cleaned before they are decoded
 		} {
 			t.Run(target, func(t *testing.T) {
 				g.wantRefusal(t, g.ask("GET", target, foreign), "FORBIDDEN_ORIGIN")
@@ -317,6 +320,57 @@ func TestOriginCheckAndPaths(t *testing.T) {
 					g.wantRefusal(t, g.ask("CONNECT", target, foreign), "FORBIDDEN_ORIGIN")
 				}
 			})
+		}
+	})
+	t.Run("should_count_a_path_as_one_under_api_when_the_router_does", func(t *testing.T) {
+		router := newRouter([]route{{method: "GET", path: "/api/v1/meta", handler: say("meta")}})
+		// The router speaks for /api when it runs the row, answers in JSON, or
+		// redirects to a path under /api.
+		speaksForAPI := func(r *http.Request) bool {
+			answer := httptest.NewRecorder()
+			router.ServeHTTP(answer, r)
+			to, err := url.Parse(answer.Header().Get("Location"))
+			if err != nil {
+				t.Fatalf("%s %s: Location: %v", r.Method, r.RequestURI, err)
+			}
+			return answer.Code == http.StatusOK || answer.Header().Get("Content-Type") == "application/json" ||
+				to.Path == "/api" || strings.HasPrefix(to.Path, "/api/")
+		}
+		// Every path of one to three of the segments, with each start and each end.
+		segments := []string{"api", "%61pi", "x", "x%2Fy", "..", "%2e%2e", ".", "v1"}
+		var paths []string
+		starts := []string{"/", "//"}
+		for range 3 {
+			var longer []string
+			for _, start := range starts {
+				for _, segment := range segments {
+					longer = append(longer, start+segment+"/")
+					paths = append(paths, start+segment, start+segment+"/", start+segment+"/v1/meta")
+				}
+			}
+			starts = longer
+		}
+		spoke := 0
+		for _, target := range paths {
+			for _, method := range []string{"GET", "CONNECT"} { // the router does not clean the path of a CONNECT
+				r := newRequest(method, target, nil)
+				if !speaksForAPI(r) {
+					continue
+				}
+				spoke++
+				if !underAPI(r) {
+					t.Errorf("%s %s: the router takes it for a path under /api, and the check does not", method, target)
+				}
+			}
+		}
+		if len(paths) != 3504 || spoke < 1000 {
+			t.Errorf("the router spoke for /api in %d requests with %d paths, want at least 1000 with 3504", spoke, len(paths))
+		}
+	})
+	t.Run("should_count_a_path_as_one_under_api_when_it_cannot_be_decoded", func(t *testing.T) {
+		// No request that net/http accepts has such a path.
+		if !spellsAPI("/x", "/%zz") {
+			t.Error("a path that cannot be decoded is outside /api, want it under /api")
 		}
 	})
 	t.Run("should_leave_the_origin_alone_when_the_path_is_outside_api", func(t *testing.T) {
@@ -351,7 +405,7 @@ func TestContentTypeCheck(t *testing.T) {
 				"application/problem+json", "application/json/x", "application/json, text/plain", "application/json text/plain",
 				"text/plain, application/json", "text/plain; application/json", "application/json; charset", "application/json; =",
 				"application/json; charset=utf-16", "application/json; charset=", `application/json; charset=""`,
-				"application/json; charset=iso-8859-1",
+				"application/json; charset=iso-8859-1", "application/json; charset=utf8",
 				"application/json; charset=utf-8; charset=utf-16", "application/json; charset=utf-16; charset=utf-8",
 			} {
 				t.Run(fmt.Sprintf("%s %q", method, value), func(t *testing.T) {

@@ -194,6 +194,7 @@ func TestHeadersOnAConnection(t *testing.T) {
 	t.Run("should_refuse_a_foreign_origin_when_the_path_of_the_wire_is_unclean", func(t *testing.T) {
 		for _, target := range []string{
 			"//api/v1/meta", "/x/../api/v1/meta", "/api%2Fv1/meta", "/%61pi/v1/meta", "/api/../api/v1/meta", "http:/api/v1/meta",
+			"/x%2Fy/../api/v1/meta", "//api/%2e%2e",
 		} {
 			server := startWire(t)
 			answer, body := server.exchange(t, dial(t, server.address),

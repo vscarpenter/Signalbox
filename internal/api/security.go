@@ -98,8 +98,12 @@ func absentOrOneOf(r *http.Request, name string, values ...string) bool {
 // every path that the router could clean or decode to one under /api, so that
 // the two cannot disagree.
 func underAPI(r *http.Request) bool {
-	for _, decoded := range []string{r.URL.Path, path.Clean(r.URL.Path)} {
-		if decoded == "/api" || strings.HasPrefix(decoded, apiCatchAll) {
+	return spellsAPI(r.URL.Path, r.URL.EscapedPath())
+}
+
+func spellsAPI(decoded, escaped string) bool {
+	for _, spelling := range []string{decoded, path.Clean(decoded)} {
+		if spelling == "/api" || strings.HasPrefix(spelling, apiCatchAll) {
 			return true
 		}
 	}
