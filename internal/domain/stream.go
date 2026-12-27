@@ -37,6 +37,9 @@ type StreamEvent struct {
 
 // NewStreamEvent returns the event for data, under the name that belongs to
 // its type.
+//
+// Pass a value, never a pointer or nil. A pointer compiles, but Data then
+// returns the pointer, and a type switch on the value types skips it. Nil panics.
 func NewStreamEvent(data StreamData) StreamEvent {
 	return StreamEvent{name: data.streamEventName(), data: data}
 }

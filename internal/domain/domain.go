@@ -1,10 +1,15 @@
 // Package domain holds the types of the wire contract, which
 // tasks/wire-contract-v1/spec.md defines.
 //
-// The primitives are ids, timestamps, money and token counts. Each has one JSON
-// form and one storage form. JSON goes through encoding/json/v2 with its default
-// options. A decoder refuses a value that breaks a rule, and null as well: a
-// nullable field is a pointer, which the JSON package sets to nil by itself.
+// The primitives are ids, timestamps, dates and money. Each has one JSON form,
+// and all but dates have one storage form. The other types of the contract are
+// enums, which are strings from a fixed list, and structs.
+//
+// JSON goes through encoding/json/v2 with its default options. The decoder of a
+// primitive or of TokenCounts refuses a value that breaks a rule, and null as
+// well. The other types have no decoder of their own: an enum keeps any text,
+// and null in a member that is no pointer gives its zero value without an error.
+// A nullable field is a pointer, which the JSON package sets to nil by itself.
 package domain
 
 import (
