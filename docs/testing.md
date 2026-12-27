@@ -36,6 +36,24 @@ date, so your own git configuration has no effect and the same steps give the sa
 - Without git on the `PATH` such a test fails. It is never skipped.
 - The tests that build git fixtures expect `TMPDIR`, when it is set, to be an absolute path.
 
+## GitHub CLI
+
+A test of code that runs `gh` calls [`fakegh.New(t)`](../internal/testutil/fakegh/fakegh.go) first, in the integration
+tier. The `PATH` then holds only a fake `gh`, and the test cannot reach the network or your own login. Never start
+the real `gh` in a test.
+
+- The fake gives a healthy answer to each command of section 6.3 of the
+  [collectors spec](../tasks/collectors/spec.md). `Answer` replaces one, `Calls` returns what was called, and
+  `Remove` takes the program away.
+- A call that breaks a rule, such as one that names no repository, fails the test, even when the code under test
+  drops the error.
+- The `PATH` holds no git either. Build the git fixture before the call of `fakegh.New`, and give the code under
+  test a path of git that was found before it.
+- The canned answers are written by hand. Do not put a recording of a real answer there: it can hold a private
+  name or a token.
+- Only `internal/collectors/ghrun` may start `gh`. A [scan of the source](../internal/collectors/ghrun/scan_test.go)
+  fails, with file and line, when other code that is not a test does.
+
 ## Time
 
 - Code takes a [`clock.Clock`](../internal/clock/clock.go). The program passes `clock.System()`.
