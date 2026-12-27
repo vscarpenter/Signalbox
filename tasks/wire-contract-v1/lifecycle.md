@@ -154,9 +154,9 @@ The first row that applies decides. `clientKey` wins over `taskId`, and `taskId`
 |---|---|---|---|---|
 | 1 | Any | Null | Null | Refused with the validation error that names `worktreePath` (`spec.md` section 8.1). Nothing is stored. |
 | 2 | Known | Null, or the card of that key | Any | The card of the client key. |
-| 3 | Known | Any other id | Any | Refused with the validation error that names `taskId`. Nothing is stored. |
+| 3 | Known | Any other id | Any | Refused. Nothing is stored. A caller that presents the credential of the client key gets `FORBIDDEN`: that credential belongs to the card of the key, and the task match comes before this table (`routes.md` sections 2.2 and 2.6). A request that passes the task match gets the validation error that names `taskId`. |
 | 4 | New | An existing card | Any | That card. The client key now belongs to it. |
-| 5 | New | Unknown id | Any | Refused with the not-found code. Nothing is stored. |
+| 5 | New | Unknown id | Any | Refused with the not-found code. Nothing is stored. A caller that presents the credential of a task gets `FORBIDDEN` instead, as for every task id that is not its own (`routes.md` section 2.6). |
 | 6 | New | Null | In a registered repository (section 4.2) | The card of the pair, created if there is none (source `api`). The end of section 3.1 gives its first stage. |
 | 7 | New | Null | In no registered repository | Refused with the code that names `signalbox repo add`. Nothing is stored. |
 
@@ -364,7 +364,7 @@ the column of its stored stage and returns to that stage when its last escalatio
 | `session_start` on `queued` gives `working` | An agent now works in the worktree. A runner that is still waiting reports `queued` again. | `ignored`: a queued card with a running Claude session stays in Queued. |
 | `runner_working` on `in_review` is ignored | The open pull request decides. The turn state shows that the agent works on it. | `working`: the next poll moves the card back, so it flips once a minute. |
 | `runner_queued` on `failed` gives `queued` | It is the one way a runner can retry: `queued`, then `working`. A late `working` cannot revive a failed card. | `ignored`: a failed card comes back only through a new pull request. |
-| `worktree_removed` on `in_review` is ignored | The work is not over: the pull request is open. A person, or Claude Code when it cleans up worktrees it made, can remove the worktree during the review, and a branch switch sends this event too. The card ends when the pull request does. | `canceled`: a card with an open pull request sits in Done until the merge moves it to `done`. |
+| `worktree_removed` on `in_review` is ignored | The work is not over: the pull request is open. A person, or Claude Code when it cleans up worktrees it made, can remove the worktree during the review, and a branch switch sends this event too. The card ends when the pull request does. While its worktree is gone, its merge review cannot be approved or overridden (`routes.md` section 3.4). | `canceled`: a card with an open pull request sits in Done until the merge moves it to `done`. |
 | `pull_request_merged` on `canceled` and `failed` gives `done` | The merge is the stronger fact. The result does not depend on whether the poll or the worktree pass came first. | `ignored`: a merged card can stay "Canceled". |
 | `session_start` on a finished card is ignored | `/clear` or a new session after the merge must not reopen the card. New work there shows its turn state and returns to the board's open columns with a new pull request. | A stage change: each `/clear` after a merge reopens the card. |
 | `pull_request_opened` on `done`, `failed` and `canceled` gives `in_review` | The work is not over: a pull request is open. The event comes only when that pull request is new to the card or was reopened (section 6.1). | `ignored`: the card stays in Done, and can leave the board after 7 days while its pull request is open. |
@@ -381,7 +381,11 @@ transaction. It publishes after the commit.
 | A cell with a stage that is finished | Written | The time of the event, also from one finished stage to another | One `stage_changed` | The turn table; every live runner session ends |
 | A cell with a stage that is not finished | Written | Null | One `stage_changed` | The turn table |
 | `ignored`, and the turn table changes a turn | Unchanged | Unchanged | Nothing | The turn table |
-| `ignored`, and no turn changes | Nothing is written and nothing is published | Unchanged | Nothing | Unchanged |
+| `ignored`, and no turn changes | `ApplyLifecycle` writes nothing and publishes nothing | Unchanged | Nothing | Unchanged |
+
+The table is about the stage, the turn and the timeline. An accepted heartbeat or hook event also sets
+`Session.lastEventAt` and `TaskCard.lastHeartbeatAt` (`spec.md` section 7.3), also when the result is `ignored`.
+That change is published like a heartbeat, as `stream.md` says for hook events.
 
 An unknown stage or event is an error and changes nothing. An open awaiting-input item ends as section 9.4 says;
 other open escalations keep their own end rules (M2-01). Enforcement is no lifecycle result: M2-17 derives it.
@@ -564,14 +568,16 @@ leave a card out. The first row that applies decides. The review asks for a peri
 
 | Card | Listed |
 |---|---|
-| On the default branch (TI-3, TI-7) | While a session is live, an escalation is open or a hold on the task is in force. So the card of `main`, which is `canceled` whenever a session makes a branch there, does not fill the Done column. |
+| On the default branch (TI-3, TI-7) | While a session is live, an escalation is open or a hold of scope `task` on it is in force. A repo or fleet hold alone does not list it: the freeze banner shows that hold. So the card of `main`, which is `canceled` whenever a session makes a branch there, does not fill the Done column. |
 | Not finished, `stopped` included | Always. A stopped card is still locked out; hiding it would hide that. |
 | Finished | Until 7 days after the later of `completedAt` and the newest `Session.lastEventAt` of the card, and as long as it has an open escalation |
 
 The reason for 7 days: a Monday review still shows last week's results, and the snapshot, which is sent on every
 connect, stays bounded. Metrics do not depend on it; they count merges and spend, not listed cards. The period is a
-constant in V1. The Done column shows the 20 newest cards at first (M1-34). A client that is connected keeps a
-card until its next snapshot, so no removal event is needed.
+constant in V1. The Done column shows the 20 newest cards at first (M1-34). Each card says with
+`TaskCard.inTaskList` whether the list holds it (`spec.md` section 7.3). A card that leaves the list is sent once
+more on the stream, with the value false, and a connected client removes it, as `stream.md` says for removals. So
+no removal event is needed.
 
 ### 9.3 Attention rules
 
@@ -636,7 +642,12 @@ Two cards overlap when all of these hold:
 | Card without a worktree | A card in review whose worktree is gone keeps its last set. |
 | Ignore list | The default is the common lockfiles, matched by file name at any depth. The list is in `tasks/collectors/spec.md` (M0-15). |
 | Effect | A warning only: `TaskCard.conflictingTaskIds`, a badge and the timeline event `lock_conflict`. No escalation, no hold, no blocked call. |
-| How often | One `lock_conflict` per card each time its intersecting set changes: the shared paths, or the cards it shares them with. An unchanged pass or a restart records none (M1-21). |
+| How often | One `lock_conflict` per card each time the set of cards it overlaps with changes, also when that set becomes empty. A change of the shared paths alone, between the same cards, records none. An unchanged pass or a restart records none (M1-21). |
+
+**Default.** The set that counts is the set of cards. When two cards that overlap come to share one more path, no
+event is recorded: the card and the badge show the overlap as before. The timeline says when an overlap began, when
+another card joined or left it, and when it ended. The review asks for one event per change of the intersecting set
+(V3-07). The plan compares the cards (M1-21), and the store keeps the cards of the last event.
 
 ## 11. Identity policy
 
@@ -678,8 +689,9 @@ product spec, the review nor the plan gives.
 | The other seven results of section 6.3, above all: a removed worktree does not cancel a card in review | 6.3 | This document. D-07 names a removed worktree as a cause of `canceled` and does not mention an open pull request. | One cell each. |
 | When the daemon's own answer ends a turn, it sends `interrupt` itself | 7.2 | This document | Without a Stop or an Interrupt from Claude Code, a stopped session shows a running turn, then stale and offline. |
 | A runner that is finished reports `queued` | 7.3 | This document | An `idle` member in `ReportedStage`, before M1-05. |
-| Finished cards are listed for 7 days; a card on the default branch only while it has a live session, an open escalation or a hold | 9.2 | This document; the review asks for a period | The period is a number. Without the second rule the Done column fills with canceled cards of `main`. |
+| Finished cards are listed for 7 days; a card on the default branch only while it has a live session, an open escalation or a hold of scope `task` | 9.2 | This document; the review asks for a period | The period is a number. Without the second rule the Done column fills with canceled cards of `main`. If a repo or fleet hold listed such a card too, every freeze would bring the cards of `main` back onto the board. |
 | The awaiting-input item does not block "mark done", and does not open while a hold is in force | 9.4 | This document | A card with a killed idle session cannot be closed by the operator. A paused card asks for an answer that its session cannot take. |
+| A change of the shared paths alone records no `lock_conflict`; a change of the set of cards records one | 10 | This document, with the card of M1-21. The review asks for one event per change of the intersecting set (V3-07). | An event on each card whenever the shared paths change, and the store has to keep the paths of the last event beside the cards. |
 
 ## 13. Unverified statements
 
@@ -713,14 +725,14 @@ Values that the rules need and the wire does not carry. M0-13 chooses the final 
 
 | To | What it takes from here |
 |---|---|
-| M0-11 | The snapshot and the task list leave cards out as section 9.2 says. |
-| M0-13 | The five values above. A spend event names the card of the session at that time, and the cost of a card is the sum of the increases of its events (section 4.3), not the newest counters of the sessions attached now. A purge of one repository removes the earlier events of a session that moved to another; the increase of the next event must stay right, for example as a stored value of its own. The key of a card can change (TI-7, TI-11). The unique key over repository, path and branch must treat a null branch as a value: a plain SQLite unique index accepted two rows with a null branch. |
+| M0-11 | The snapshot and the task list leave cards out as section 9.2 says. The route that marks a task done has the exception of section 9.4. |
+| M0-13 | The five values above. What a runner declared as its agent id and role, kept for each session, so that the card shows the values of the session that SE-5 picks. A spend event names the card of the session at that time, and the cost of a card is the sum of the increases of its events (section 4.3), not the newest counters of the sessions attached now. A purge of one repository removes the earlier events of a session that moved to another; the increase of the next event must stay right, for example as a stored value of its own. The key of a card can change (TI-7, TI-11). The unique key over repository, path and branch must treat a null branch as a value: a plain SQLite unique index accepted two rows with a null branch. |
 | M0-15 | The default lockfile list. A list result that says whether it is complete. |
 | M1-08 | The cost of section 4.3. A card without an attached session keeps its agent and harness (SE-5). |
 | M1-12 | The event names and both tables. Its state needs the prompt ids, the last reported stage, the session's source and "moved here". Sections 6.5 and 7.4 are test cases. Ending runner sessions on a finished stage is one more effect. |
 | M1-18 | TI-3, TI-5 to TI-8 and TI-11, and the `.git` rule of CW-2, which its card does not list. TI-5 narrows "a detached worktree is keyed by its path" and "record a detached HEAD with a null branch". The resolver tells its caller when an enumeration is needed and starts no process itself. |
 | M1-23 | TI-12. A card that keeps its branch by TI-5 is still polled by that branch; only a card with a null branch is skipped. A merged or closed pull request is found by number for a card in review whose worktree is gone. Which merged pull request that was never seen open belongs to a card is its own rule. |
-| M2-01 | The order of section 3.2. The exception of section 9.4 for M2-71. The budget breaker (M2-20) reads the cost of section 4.3. |
+| M2-01 | The order of section 3.2. The exception of section 9.4 for M2-71. The code that refuses an upsert during a failed enumeration (CW-7): it allows another try, and `routes.md` has no code for it yet. The budget breaker (M2-20) reads the cost of section 4.3. |
 | M2-06 | SE-7, SE-8 and section 7.3, which belongs in the runner guide. An upsert during a failed enumeration (CW-7). |
 | M2-18 | The conditions and the order of section 9.4. |
 | M2-39 | The answer to a gating event when the resolver says "unknown" (CW-7, CW-8), and the time for an enumeration. |

@@ -359,6 +359,11 @@ touches a column. The branch still starts at `7bdd08f`; `develop` was not merged
 sides. Not verified: the statements in section 11 of the spec, among them a power loss during a backup, and anything on
 macOS. The changes of the closing round have not been read by a second person or agent.
 
+2026-12-27, the cross-review: it added two columns to `sessions` (`declared_agent_id`, `declared_agent_role`) and
+changed sentences of the spec. On the changed files the first three check scripts gave `21 of 21`, `14 of 14` and
+`8 of 8 checks pass`. The fourth compares the SQL with `2c7a4e1`; with the two columns added to what it expects it gave
+`9 of 9 checks pass`.
+
 ## Open decisions
 
 For the owner at gate M0-18:
@@ -367,12 +372,13 @@ For the owner at gate M0-18:
   standing approval does not cover it.
 - **Needs decision: a damaged database.** Default: refuse to start and change nothing. Alternative: move it aside and
   start empty with a banner (section 3.4).
-- The 34 defaults of section 9.2. Nine came with the review: they are the rows on unfinished copies, on the purge (two),
+- The 35 defaults of section 9.2. Nine came with the review: they are the rows on unfinished copies, on the purge (two),
   on refusals without a target, on the spend increment, on the control counter, on the columns for M2-46 and M2-52, on
   `RepoHealth.updatedAt` and on a repeated `repo add`. Five came with the verification: the names of the five values
   from `lifecycle.md`, `turn_changed_at` before the first turn, the counted values on the session, the purge that
   forgets a session, and the four constant members. One went: that the card key covers finished cards is a rule of
-  `lifecycle.md` (TI-1).
+  `lifecycle.md` (TI-1). One came with the cross-review: what a runner declares as its agent id and role is stored for
+  each session, and the card shows the identity of the session that SE-5 picks.
 - For M0-12 as well: a purge of the repository that a session **is** on forgets its counters, so its next report counts
   in full on the new card (section 5.5). Section 14 of `lifecycle.md` rules only on the repository a session came from.
 

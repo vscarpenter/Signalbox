@@ -10,7 +10,8 @@ Section 1 of `routes.md` explains the notation: "L344", "V2-02", "D-09", "M0-33"
 ## 1. The protocol in short
 
 1. A client opens `GET /api/v1/stream`. The first event is a full `snapshot`. It replaces everything the client holds.
-2. After it come whole entities, each under its own event name. The client replaces the entity it has under that id.
+2. After it come whole entities, each under its own event name. The client replaces the entity it has under that id, or
+   removes a card that says that the task list leaves it out (section 4.1).
 3. A `keep_alive` event with the server time arrives every 15 s.
 4. When anything goes wrong, the stream ends. The client connects again and starts at step 1. Nothing is replayed.
 
@@ -24,7 +25,7 @@ There is no other way to resume: no event id, no `Last-Event-ID`, no delta and n
 |---|---|
 | Media type | `text/event-stream`, UTF-8, with `Cache-Control: no-store` (**default**). |
 | Access | Operator class, with the request checks of every route (`routes.md` section 2.2). `EventSource` cannot send an `Authorization` header (review V2-02), so a browser uses the session cookie from M2-03 on. |
-| Subscribe first | The server subscribes before it builds the snapshot. An event published in between is sent after the snapshot. It can repeat what the snapshot already holds, which is harmless because events are whole entities; it can never be lost (M0-30). |
+| Subscribe first | The server subscribes before it builds the snapshot. An event published in between is sent after the snapshot. It can repeat what the snapshot already holds, which is harmless because events are whole entities; it can never be lost (M0-30). It can also be the last event of a card that the snapshot already leaves out: that card has `inTaskList` false, and a client does not add it (section 4.1). |
 | Same content | The first event holds what `GET /api/v1/snapshot` returns at that moment. One builder serves both (M0-33). |
 | Snapshot fails | The answer is an error envelope with the status of its code, and no stream opens. |
 | `Last-Event-ID` | Ignored. A request that carries it gets a snapshot like any other. |
@@ -38,7 +39,9 @@ members that `spec.md` section 4.4 names. No unsaved or unredacted value reaches
 
 An event is two lines and an empty line: `event:` with the name, then `data:` with one JSON object on one line. The server sends
 no `id:` and no `retry:` line. The name stands in the `event:` line and not in the JSON, because the contract has no member whose
-type depends on another member (ADR-0004). In Go the envelope of M0-21 is the pair of name and entity.
+type depends on another member (ADR-0004). The error envelope is the one exception: there `error` selects the type of the
+answer, because the product spec fixes that shape (`routes.md` section 4). In Go the envelope of M0-21 is the pair of name and
+entity.
 
 ```text
 event: keep_alive
@@ -63,9 +66,10 @@ to keep its clock on server time (M1-34).
 
 ### 2.4 Coalescing and order
 
-- For one task, at most one heartbeat or spend event goes out once per second. The first goes out at once. Later ones inside
-  that second replace the one that is held, and the newest is sent when the second ends (M0-30).
-- Every other change of a task goes out at once and drops the held heartbeat of that task, so an older card never follows a
+- Three kinds of write are coalesced: a heartbeat, a spend report, and a hook event that changes nothing on its card but times
+  and activity (section 3.2). For one task, at most one `task` event of these kinds goes out once per second. The first goes
+  out at once. Later ones inside that second replace the one that is held, and the newest is sent when the second ends (M0-30).
+- Every other change of a task goes out at once and drops the held event of that task, so an older card never follows a
   newer one.
 - Events leave in the order of the commits, whoever wrote (M0-32).
 
@@ -74,10 +78,11 @@ to keep its clock on server time (M1-34).
 Each connection has a bounded buffer. When it is full, the server closes that stream and no other; the publisher never waits
 (M0-30). The client connects again and gets a snapshot.
 
-**Default.** The buffer holds 1024 events. A fleet hold sends one `freeze` event, and for each covered task one timeline event
-and one card, in one burst (M2-14). It also answers every waiter, and each one that detaches is an `escalation` event (section
-3.2). With 200 tasks and one waiter each, the number in the load test of M2-64, that is 601 events. A buffer of 256 would close
-the stream of every open page at the moment the operator stops the fleet.
+**Default.** The buffer holds 1024 events. A fleet hold sends one `freeze` event, one timeline event for each covered task that
+is not finished, and one card for each covered task that the list holds, in one burst (M2-14). It also answers every waiter,
+and each one that detaches is an `escalation` event (section 3.2). With 200 tasks that are not finished and one waiter each,
+the number in the load test of M2-64, that is 601 events. A buffer of 256 would close the stream of every open page at the
+moment the operator stops the fleet.
 
 ## 3. Events
 
@@ -111,20 +116,24 @@ A committed write publishes the changed entity first and each affected card once
 (M1-49). **Default.** The timeline events written with it go between the two. The writer names the affected tasks; it never publishes by itself (M0-32).
 
 **Default.** A `task` event is published only for a card that the task list holds before the change or after it (`lifecycle.md`
-section 9.2). So the last change of a card that drops out of the list is still published, and so is a card that comes back into
-the list. A card that the list has left out and still leaves out gets no event. Where a row below says "every task", it means
-every such task.
+section 9.2). Every card says with `inTaskList` whether the list holds it (`spec.md` section 7.3). So the change that takes a
+card out of the list is still published, with `inTaskList` false, and a client removes that card (section 4.1). A card that
+comes back into the list is published too. A card that the list has left out and still leaves out gets no event, and no client
+has it in its store. Where a row below says "every task", it means every such task.
 
 | Stored change | Published, in this order | From |
 |---|---|---|
 | A repository is registered | `repo`, then `repo_health`, because the snapshot has a health entity for every repository | M1-17, M1-09 |
+| A repeated `repo add` changes the path, the default branch or the GitHub identity of a repository (`tasks/store-schema-v1/spec.md` section 7.4) | `repo`; then `task` for every task of the repository when the default branch changed, because the list rule reads that branch | M1-17 |
 | A collector changes a fact or an audit value of a repository | `repo` | M1-26 |
 | The policy of a repository changes | `repo`, then `task` for every task of the repository, because caps, protected paths and overlaps follow from it | M2-21 |
 | The health of a collector changes | `repo_health` | M1-09, M1-20 |
 | A task is created, or a fact of it changes: worktree, branch, HEAD, diff, pull request, title, health flags, budget cap | `task` | M1-48, M2-21 |
 | A lifecycle event changes the stage or the turn of a task | `timeline_event` when the stage changed, then `task` | M1-48 |
 | A heartbeat or a spend report is accepted | `task`, coalesced (section 2.4); `metrics` when a figure changed | M0-32, M2-06, M1-29 |
-| A session starts, changes or ends | `task` of its card | M1-09, M2-45 |
+| A hook event is accepted and changes nothing on its card but times and activity: `lastHeartbeatAt`, `Session.lastEventAt`, `Enforcement.lastCheckedAt`, the runtime members of the evidence, and `currentStep`, `lastAction` and `lastActionAt` where the hook reports them | `task`, coalesced like a heartbeat (section 2.4) | M2-45, M2-46, M2-51 |
+| A session starts or ends, or a stored member of it other than `lastEventAt` changes | `task` of its card | M1-09, M2-45 |
+| A session moves to another card (`lifecycle.md` CW-4, TI-6) | `task` of the card it left, then `task` of the card it joined | M2-45, M1-18 |
 | A check is stored or changes | `timeline_event` when one was stored, then `task` of its card | M1-09, M2-07 |
 | An escalation opens, is pinned again, is resolved or expires, or its merge gate changes | `escalation`, `timeline_event` when one was stored, then `task` of its card when it has one | M2-08, M2-12, M2-13 |
 | Runtime: `resolvable` of an open escalation changes, because a waiter attached or the grace period ended | `escalation`, then `task` of its card when it has one | M2-08 |
@@ -136,24 +145,38 @@ every such task.
 | A control command or a standing hold is acknowledged | `task` of its card | M2-16, M2-49 |
 | A merge is recorded | `metrics`; the change of the card is a lifecycle event | M1-23, M1-29 |
 | The day window ends, with no stored change | `metrics`, once | M1-29 |
+| The listing period of a finished card ends, with no stored change: its `inTaskList` turns false | `task`, once | M1-49 |
+
+Three rows name `metrics`, and they are not the only writes that change a figure. Whatever row applies, `metrics` follows when
+a figure of `FleetMetrics` changed (M1-29). Besides a merge and a spend report, such a write is: a merge review is resolved
+(M2-13); a repository is registered, or its GitHub identity changes; the first complete merge listing of a repository arrives
+(M1-23); and the health of a GitHub collector changes, because it decides whether the merge figures are known (`spec.md`
+section 7.1).
 
 The three rows that start with "Runtime" come from runtime state and not from a stored value (`spec.md` section 4.4). They take
 the same path as the others, so their place in the order is kept. Two rules belong to them:
 
 - **Default.** `waiterAttached` is published on its own. For a hook permission it changes twice in each wait window, while
   `resolvable` stays true. A client offers actions by `resolvable` and `allowedActions`, never by `waiterAttached`.
-- **Default.** A hook event that leaves the badge as it was publishes nothing on that account (M2-51). `lastCheckedAt` and the
-  evidence of the sessions then travel with the next `task` event of the card. Until that event an open page can show an older
-  time of the last check than a new snapshot does, and never a newer one.
+- **Default.** A hook event that leaves the badge as it was publishes nothing on that account (M2-51). It still moves times of
+  the card, so it is published like a heartbeat: coalesced, at most one `task` event per second for the task (section 2.4).
+  `lastCheckedAt` and the evidence of the sessions travel with that event. So an open page is at most one second behind a new
+  snapshot in these times, and never ahead of it.
+
+**Default.** The end of a listing period is published. A finished card leaves the list when its period ends (`lifecycle.md`
+section 9.2), and no write marks that moment. The daemon then publishes the card once, with `inTaskList` false, on the same path
+as the other rows. It is the one `task` event with `inTaskList` false that no write causes. With it, an open page holds the
+cards that a new snapshot would hold.
 
 ### 3.3 Removals
 
-There is no removal event (**default**). In V1 a card does not go away while it matters: a removed worktree cancels its card and
-keeps it (`lifecycle.md`). The snapshot and the task list leave cards out as `lifecycle.md` section 9.2 says. A card that drops
-out of them gets no event for that, and a connected client keeps it until its next snapshot. Two things remove data. The daily
-retention trims old timeline rows, and an open page may keep showing them until its next snapshot. A purge (M2-62) removes the
-cards of a repository, so the daemon ends every open stream after the commit, with the call that M1-31 adds for the stream drop,
-and each client starts from a snapshot without them.
+There is no removal event (**default**). In V1 no card row is deleted except by a purge: a removed worktree cancels a card that
+is queued or working and leaves every other card in its stage (`lifecycle.md` section 6.2). The snapshot and the task list leave
+cards out as `lifecycle.md` section 9.2 says. A card that drops out of them is sent once more, as a `task` event with
+`inTaskList` false (section 3.2), and a connected client removes it (section 4.1). So no event needs a name of its own, and
+every event stays a whole entity. Two things remove data. The daily retention trims old timeline rows, and an open page may keep
+showing them until its next snapshot. A purge (M2-62) removes the cards of a repository, so the daemon ends every open stream
+after the commit, with the call that M1-31 adds for the stream drop, and each client starts from a snapshot without them.
 
 ## 4. Client rules
 
@@ -162,6 +185,11 @@ and each client starts from a snapshot without them.
 - The client replaces its store on every `snapshot`. An entity that the new snapshot lacks is gone.
 - Any other event replaces the one entity with its id. `repo_health` is keyed by `repoId`; `freeze` and `metrics` are single
   entities. An entity the client does not know yet is added.
+- One event takes an entity out of the store: a `task` event whose card has `inTaskList` false. The client removes the card
+  with that id. It adds no card when it holds none with that id. A control that waited for a change of that card ends.
+- So the store holds only cards of the task list. For an id that the store does not hold, a view may ask
+  `GET /api/v1/tasks/{id}` once (M1-38). **Default.** A card that comes back with `inTaskList` false is no entity of the store,
+  and no event updates it while the list leaves it out. The view shows it with the time of the read and offers no action on it.
 - The client ignores an event name and a member it does not know. It keeps an entity with an unknown enum value (`spec.md`
   section 3.8). It drops an event whose data is not valid JSON and keeps the stream (M0-38).
 - After a snapshot, an open Timeline tab loads its first page again: events of the gap are in no snapshot. Events that arrive on
@@ -250,7 +278,8 @@ Every view reads the store that the stream fills. Four things hold for all views
 | Loading | The drawer with a loading state, when the address names a task before the first snapshot. Inside it, the diff list, a patch and a timeline page each load on their own. | `tasks`; the diff and timeline routes | M1-38, M1-40, M1-41 |
 | Empty | "No changes against the base"; a task without events; the transcript tab, which says that capture is not part of V1 and sends no request | `TaskDiff`, `TimelinePage` | M1-40, M1-41 |
 | Data | Four tabs: proof, worktree and locks, timeline, transcript | `tasks`, `escalations`, `repos`, `TaskDiff`, `FilePatch`, `TimelinePage` | M1-38 to M1-41, M2-31 |
-| Error: no such task | "Task not found", with a close button | `tasks` | M1-38 |
+| Data: a card outside the task list | The card that `GET /api/v1/tasks/{id}` returned with `inTaskList` false, with the time of the read and a note that the task list leaves it out. No action is offered, and no event updates it while the list leaves it out (section 4.1). | The answer of the route | M1-38, M2-31, M2-32, M2-71 |
+| Error: no such task | "Task not found", with a close button | `tasks`, then the answer `NOT_FOUND` of `GET /api/v1/tasks/{id}` | M1-38 |
 | Error: a request failed | The message with Retry, for the diff or the timeline page alone; loaded rows stay | The error envelope | M1-40, M1-41 |
 | Error: patch unavailable | The reason of the server (`available: false`), or "too large" with the part that is shown | `TaskDiff`, `FilePatch` | M1-40 |
 | Error: HEAD moved | "HEAD moved, reload", or "New commits since you reviewed" beside an approval, with both commits | `HEAD_SHA_MISMATCH` | M1-40, M2-30 |
@@ -293,7 +322,7 @@ for one `GET /api/v1/metrics` after each snapshot only if this document leaves t
 | Daemon unreachable | The global banner with the freeze sentence; every view offline | Connection state `offline` | M1-35 |
 | Unauthorised | A page that asks the person to open the link from the terminal, in place of the views | `UNAUTHENTICATED` on a read | M2-03, M2-26 |
 | Frozen | The freeze banner above every view; the strip on each covered card | `FreezeState.holds`, `TaskCard.control` | M2-33, M1-36 |
-| Action pending | The pressed control, until the stream delivers the change | A request that has no answer, or an answer without its event yet | M2-26, M2-29 |
+| Action pending | The pressed control, until the stream delivers the change. A card that arrives with `inTaskList` false delivers it too: the card leaves the store, and the control ends (section 4.1). | A request that has no answer, or an answer without its event yet | M2-26, M2-29 |
 | Action failed | The bar or the dialog that sent it, with the message; nothing else changes | An error envelope or a network failure | M2-29, M2-32 |
 | Escalation resolved elsewhere | The bar: "Resolved elsewhere" with the resolution, "Answered in the terminal", or "Gate lapsed"; no retry | `ESCALATION_NOT_OPEN` with `resolution` or `expiryOutcome`, or the `escalation` event | M2-29, M2-28 |
 
@@ -306,10 +335,12 @@ for one `GET /api/v1/metrics` after each snapshot only if this document leaves t
 | A buffer of 1024 events for each connection | 2.5 | This document. M0-30 takes the number from here. | A smaller buffer closes streams during a large freeze; a larger one costs memory for a stalled client. |
 | No event for a check or a session | 3.1 | This document. They are members of the card (`spec.md` section 7.3). | Two more events repeat what the card says, and a client would have to merge them. |
 | A change of `waiterAttached` alone is published, as the escalation without its card | 3.2 | This document. M2-08 publishes a change of `resolvable` only. | Without it an open page shows a waiter that is gone, or none where one waits. With it an open hook gate costs two events in each wait window. |
-| A new `lastCheckedAt` waits for the next event of the card | 3.2 | M2-51 publishes the card only when the value of the badge changes; the wording for the time is this document's. | An event for each gated tool call. |
+| A hook event that changes only times and activity is published like a heartbeat: coalesced, at most one card per second for a task | 3.2 | L312 calls the report of a hook a heartbeat, and L415 shows the heartbeat age on the card. M0-30 gives the second. M2-51 publishes the card for the badge only when its value changes. | Published at once, each tool call sends a card. Not published, the heartbeat age and the time of the last check grow on an open page while the agent works. |
 | Timeline events go out before the cards of the same write | 3.2 | This document. M1-49 fixes only the changed row before the cards. | Nothing for a client: it keys every entity by id. |
-| A `task` event only for a card that the list holds before or after the change | 3.2 | This document. `lifecycle.md` section 9.2 says which cards the list leaves out and does not speak of events. | Without it every change of a card that the list leaves out brings the card back on an open page until its next snapshot, and a freeze publishes an event for each stored card, however old, against the buffer of section 2.5. |
-| No removal event; a purge ends the streams | 3.3 | This document. M2-62 asks whether this file defines removals. | Without the end of the streams a purged card stays on an open page until its next reconnect. |
+| A `task` event only for a card that the list holds before or after the change; the change that takes a card out carries `inTaskList` false, and a client removes the card | 3.2 | This document. `lifecycle.md` section 9.2 says which cards the list leaves out and does not speak of events. | Without the rule every change of a card that the list leaves out brings the card back on an open page, and a freeze publishes an event for each stored card, however old, against the buffer of section 2.5. Without the member an open page keeps a card that left the list and gets no further event for it. |
+| The end of the listing period of a finished card is published, once, with `inTaskList` false | 3.2 | This document. `lifecycle.md` section 9.2 ends the period by the clock, and no write marks that moment. | Without it a finished card stays on an open page after its period and misses every later change that names many cards: a freeze, a policy change, a new conflict set. |
+| No removal event: a card that leaves the list is sent once more and says so; a purge ends the streams | 3.3 | This document. M2-62 asks whether this file defines removals. | A removal event is a new event name whose data is no whole entity. Without the end of the streams a purged card stays on an open page until its next reconnect. |
+| A card that a view read by its id while the list leaves it out is shown with the time of the read and offers no action | 4.1 | This document. The card of M1-38 reads such a card once and does not load it again. | With actions on it, a control waits for an event that never comes, because the list holds the card neither before nor after the change. |
 | Back-off from 1 s, doubled, at most 30 s | 4.2 | This document. M0-38 asks for a cap and names no number. | Another start value moves the moment a page reads "offline". |
 
 The 15 s of the keep-alive, the one second of the coalescing, the 45 s of the watchdog, the five retries and the 30 to 60 s of a
