@@ -10,7 +10,7 @@
 
 This sheet lists every third-party thing the V1 plan brings into Signalbox for milestones M0 to M2: one
 Go module that brings 24 more, 14 npm packages that resolve to 147, one browser download of two archives,
-three GitHub Actions and seven external tools. That is 51 rows. For each it gives the exact version, the
+three GitHub Actions and eight external tools. That is 52 rows. For each it gives the exact version, the
 licence, why it is needed, what was considered instead, the first task that needs it, and how it is
 installed and audited.
 
@@ -19,7 +19,7 @@ package to the repository. The approval itself is recorded by gate M0-17, on its
 state file `tasks/v1-plan/todo.md`. This sheet does not record it.
 
 To approve, the owner reads sections 6 to 10 and answers the eight questions in
-[section 18](#18-decisions-asked-of-the-owner-at-gate-m0-17). That section first sorts the 51 rows by how
+[section 18](#18-decisions-asked-of-the-owner-at-gate-m0-17). That section first sorts the 52 rows by how
 far the plan's own approval list already names them. A struck row sends the task in its "First task" column
 back to planning. No agent substitutes another package.
 
@@ -170,8 +170,9 @@ them. It is not legal advice.
 
 The check date in this sheet is 2026-12-26 Pacific time. Every version, licence, date and SHA below was
 read from its registry in the first three hours of 2026-12-27 UTC, from a Linux x86-64 machine. That is one
-day for every source in the table: no fact here is older. Requests were unauthenticated and carried only
-public package names and versions.
+day for every source in the table: no fact here is older. The row `sqlite3` was added later, and
+[10.2](#102-tools-the-plan-uses-and-its-list-does-not-name) says when and how it was read. Requests were
+unauthenticated and carried only public package names and versions.
 
 | Facts | Source | How it was read |
 |---|---|---|
@@ -719,17 +720,23 @@ A workflow names an action like this, and in no other way:
 Rules and notes:
 
 1. No workflow uses an action that has no row here, and none uses a tag or a branch in place of the SHA.
-2. `actions/setup-go` at this SHA reads `go-version-file: go.mod`. Its README says that it uses the
+2. `actions/setup-go` at this SHA can read `go-version-file: go.mod`. Its README says that it uses the
    `toolchain` directive when there is one and the `go` directive otherwise. With `go 1.27.0` and no
-   `toolchain` line it is asked for 1.27.0. Which patch release CI should run is
-   `tasks/foundation-ci/spec.md`'s to decide.
+   `toolchain` line it is asked for 1.27.0. So `tasks/foundation-ci/spec.md`, section 6.2, does not use
+   that input: CI asks for `go-version: '1.27'` with `check-latest: true`.
 3. Inputs that exist at these SHAs, read from each `action.yml`: `persist-credentials` and `fetch-depth`
-   (`actions/checkout`); `go-version-file`, `check-latest`, `cache` and `cache-dependency-path`
-   (`actions/setup-go`); `node-version`, `node-version-file`, `cache`, `package-manager-cache` and
-   `cache-dependency-path` (`actions/setup-node`).
+   (`actions/checkout`); `go-version`, `go-version-file`, `check-latest`, `cache` and
+   `cache-dependency-path` (`actions/setup-go`); `node-version`, `node-version-file`, `check-latest`,
+   `cache`, `package-manager-cache` and `cache-dependency-path` (`actions/setup-node`). M0-19 and M0-41
+   read the inputs they use again when they write the workflow.
 4. The runner image `ubuntu-24.04` (M0-19) is not pinned by this sheet. What it carries is unverified.
 5. Finding V2-30 names a "workflow lockfile" as another way to pin actions. It was not examined:
    unverified. Full SHAs are what the plan and M0-19's tests use.
+6. The Purpose cells of `actions/setup-go` and `actions/setup-node` stay word for word as they were when
+   gate M0-17 recorded the two rows on 2026-12-26: a change to an approved row needs the owner's own words.
+   Two of their statements are behind `tasks/foundation-ci/spec.md`, section 6.2. CI asks for the newest Go
+   1.27 release and not for the one that `go.mod` names (rule 2), and the `cross` job of M2-65 uses
+   `actions/setup-node` beside `web` and `e2e`. Section 18 puts the change of the two cells to the owner.
 
 ## 10. Tools that are used and not vendored
 
@@ -753,13 +760,19 @@ differ. The plan's reason against pnpm, yarn and bun is "not on the CI image or 
 On the machine this sheet was written on, pnpm and yarn are not installed and bun is (`command -v`). The
 reason in the `npm` row does not depend on that.
 
-### 10.2 A tool the plan uses and its list does not name
+### 10.2 Tools the plan uses and its list does not name
 
 | Name | Version | Licence | Use | Purpose | Alternative considered | First task | Install |
 |---|---|---|---|---|---|---|---|
 | make | 4.4.1 | `GPL-3.0-or-later` | development | Runs the `Makefile` targets that M0-45 adds and CI calls | None: the product spec plans a `Makefile` (line 470) | M0-45 | `system-tool` |
+| sqlite3 | 3.54.1 | `blessing`. SQLite is in the public domain. | development: tasks try the restore commands with it. An operator can use it for a restore; the product never runs it. | Checks a backup before a restore moves any file, and the restored database after it (`tasks/store-schema-v1/spec.md`, section 8.3) | The way without it in the same section: a damaged backup then shows only at the next start, after the files were moved | M0-25 | `system-tool` |
 
-It is GNU Make. It is on this sheet so that the owner sees it; question 6 in section 18 asks for it.
+`make` is GNU Make. It is on this sheet so that the owner sees it; question 6 in section 18 asks for it.
+
+`sqlite3` is the command-line program of SQLite, not the Go driver of section 6. The row was added on
+2026-12-27, after the record of gate M0-17 ([section 18](#18-decisions-asked-of-the-owner-at-gate-m0-17)).
+Its version was read on that day from the program on the development machine, and its licence from the
+licence file of its system package. No task installs it.
 
 ### 10.3 Accepted versions
 
@@ -769,9 +782,10 @@ It is GNU Make. It is on this sheet so that the owner sees it; question 6 in sec
 | `gcc` | Any that `go test -race` accepts | Unverified which is the oldest | M0-19, on the runner |
 | `node` | `^22.12.0 \|\| ^24.0.0 \|\| >=26.0.0` | [Section 11](#11-node-and-npm-policy) | `engine-strict`, at every install |
 | `npm` | 11.10.0 or newer to create or change the lockfile | `min-release-age` first appears in npm 11.10.0, per npm's changelog | M0-36 records `npm --version` |
-| `git` | 2.45.0 or newer | The collectors pass `--no-lazy-fetch` on every call (task M1-16). The release notes of git 2.45.0 introduce that option, and git ends with status 129 on a global option it does not know (run on 2.56.1). ADR-0014 (M0-15) records the reason. Corrected on 2026-12-26, after the review of the plan. | M1-16 reads `git version` at start-up. M1-13 ran its fixtures on 2.56.1; a run on 2.45.0 itself waits for CI (M0-19). |
+| `git` | 2.45.0 or newer | The collectors pass `--no-lazy-fetch` on every call (task M1-16). The release notes of git 2.45.0 introduce that option, and git ends with status 129 on a global option it does not know (run on 2.56.1). ADR-0014 (M0-15) records the reason. Corrected on 2026-12-26, after the review of the plan. | M1-16 reads `git version` at start-up. M1-13 ran its fixtures on 2.56.1. M0-19 runs them once on 2.45.0 (`tasks/foundation-ci/spec.md`, section 6.4). |
 | `gh` | Unverified | Optional at run time | M1-22 |
 | `make` | Unverified | 4.4.1 is what was checked | M0-45 |
+| `sqlite3` | 3.38 or newer | The tables are `STRICT` and use JSON functions (`tasks/store-schema-v1/spec.md`, section 8.3) | M0-25 records `sqlite3 --version` |
 
 The licences of `gcc`, `git` and `make` are copyleft. Signalbox runs these programs as separate processes
 and does not link or redistribute them.
@@ -921,7 +935,7 @@ So until the owner approves the package:
 2. No agent adds the package. No file declares its own substitute types for Node modules.
 3. The gap is written in M0-40's notes: a type error under `web/e2e/` is found only when the suite runs.
 
-If the owner approves it (question 8 in section 18), this is the row. It is not one of the 51:
+If the owner approves it (question 8 in section 18), this is the row. It is not one of the 52:
 
 | Package | Version | Terms | What it is |
 |---|---|---|---|
@@ -997,7 +1011,7 @@ that is needed.
 | 8 | The macOS browser archives, and the licences inside them | M0-40, when first run on macOS |
 | 9 | Whether Playwright's ffmpeg build enables any GPL part of FFmpeg | Not planned. The program is never linked or redistributed. |
 | 10 | The contents of the `ubuntu-24.04` runner image, and which Go patch release CI runs | M0-09 and M0-19 |
-| 11 | The oldest `gh`, `gcc` and `make` that work. For `git` the floor is 2.45.0 ([10.3](#103-accepted-versions)); that the collectors and the fixtures run on 2.45.0 itself is unverified | M1-22, M0-19, M0-45; for `git`, M0-19 |
+| 11 | The oldest `gh`, `gcc` and `make` that work. For `git` the floor is 2.45.0 ([10.3](#103-accepted-versions)); that the collectors and the fixtures run on 2.45.0 itself is unverified | M1-22, M0-19, M0-45; for `git`, M0-19 with the fixtures and M1-15 with the commands of the collectors |
 | 12 | Any browser other than Chromium 161, and the floor versions of section 12 | No task in the plan |
 | 13 | Packages that tools other than Vite bundle into their own files | Not planned |
 | 14 | The "workflow lockfile" that finding V2-30 mentions | Not planned; full SHAs are used |
@@ -1008,14 +1022,14 @@ that is needed.
 
 The plan, section 1, holds a standing approval of 2026-12-26 with the session's reading of it. That reading
 covers the approval list in plan section 4 and the default of each decision. This sheet goes further in
-places, so the 51 rows fall into three groups. The sort is an aid for the gate, which decides; this sheet
+places, so the 52 rows fall into three groups. The sort is an aid for the gate, which decides; this sheet
 records no approval.
 
 | Group | Names | What gate M0-17 needs |
 |---|---|---|
 | Named in plan section 4, at the version or range it gives, if it gives one: 21 rows | `modernc.org/sqlite`, `modernc.org/libc`; `react`, `react-dom`, `vite`, `@vitejs/plugin-react`, `tailwindcss`, `@tailwindcss/vite`, `typescript`, `@types/react`, `@types/react-dom`, `vitest`, `@biomejs/biome`, `@playwright/test`, `@axe-core/playwright`; the tools `go`, `gcc`, `node`, `npm`, `git`, `gh` | The record quotes the standing approval and names plan section 1 as its reading |
 | Covered by the wording of plan section 4, with the exact pin added by this sheet: 15 rows | `@vitest/coverage-v8`: the version. `actions/checkout`, `actions/setup-go`, `actions/setup-node`: the tag and the SHA. `chromium-headless-shell`: which Chromium build (question 4), and its version. The ten other modules in the driver's `go.mod`, with their versions: `modernc.org/mathutil`, `modernc.org/memory`, `modernc.org/fileutil`, `golang.org/x/sys`, `github.com/dustin/go-humanize`, `github.com/google/uuid`, `github.com/google/pprof`, `github.com/remyoudompheng/bigfft`, `github.com/mattn/go-isatty`, `github.com/ncruces/go-strftime` | Each pin written out in full and marked "pinned after the approval was given", so that the owner can object |
-| Outside the wording of plan section 4: 15 rows | The 13 modules that only the module graph names: `github.com/hashicorp/golang-lru/v2`, `golang.org/x/mod`, `golang.org/x/sync`, `golang.org/x/tools`, `modernc.org/cc/v4`, `modernc.org/ccgo/v4`, `modernc.org/gc/v2`, `modernc.org/gc/v3`, `modernc.org/goabi0`, `modernc.org/opt`, `modernc.org/sortutil`, `modernc.org/strutil`, `modernc.org/token`. `ffmpeg`, which comes with the browser install. `make` (question 6). | The owner's own words |
+| Outside the wording of plan section 4: 16 rows | The 13 modules that only the module graph names: `github.com/hashicorp/golang-lru/v2`, `golang.org/x/mod`, `golang.org/x/sync`, `golang.org/x/tools`, `modernc.org/cc/v4`, `modernc.org/ccgo/v4`, `modernc.org/gc/v2`, `modernc.org/gc/v3`, `modernc.org/goabi0`, `modernc.org/opt`, `modernc.org/sortutil`, `modernc.org/strutil`, `modernc.org/token`. `ffmpeg`, which comes with the browser install. `make` (question 6). `sqlite3`, added after the record of the gate. | The owner's own words |
 
 The questions divide in the same way. Questions 1 and 2 are the default of D-03, and question 8 follows plan
 section 4, which leaves `@types/node` out. D-03 does not name the defaults of the other five, so each needs
@@ -1023,6 +1037,19 @@ the owner's own answer: 3 (the seven-day window, which holds M0-36 back until 20
 shell only), 5 (no Go audit on every CI build, against the playbook), 6 (GNU Make) and 7 (Node 26 in CI).
 Settings that bring in nothing, such as `engine-strict` or the oldest npm that may change the lockfile, are
 not in the groups; the owner can object to any of them in the same record.
+
+Two things came up on 2026-12-27, after the record of gate M0-17 had listed the 51 rows of the day before.
+The owner decides on both:
+
+- `sqlite3` is a new row ([10.2](#102-tools-the-plan-uses-and-its-list-does-not-name)). It is open until the
+  owner approves or strikes it. Until it is approved, the tasks use the way without the program
+  (`tasks/store-schema-v1/spec.md`, section 8.3). If the owner strikes the row, the rule of the introduction
+  does not apply to it: M0-25 does not go back to planning, and the tasks keep the way without the program.
+- The Purpose cells of `actions/setup-go` and `actions/setup-node` ([section 9](#9-github-actions)) are behind
+  `tasks/foundation-ci/spec.md`, section 6.2: CI asks for the newest Go 1.27 release and not for the one that
+  `go.mod` names, and the `cross` job of M2-65 uses `actions/setup-node` beside `web` and `e2e`. The two rows
+  stay as the record has them, and rule 6 of section 9 says what differs. The owner decides whether the two
+  cells change. Versions and commits are those of the record.
 
 Each question has a default, and the plan is written on the defaults. Gate M0-17 records the owner's answers.
 
