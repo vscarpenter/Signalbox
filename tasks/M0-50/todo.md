@@ -49,6 +49,7 @@ Also the prefixes `ABIA` and `ACCA`, and new measurements of the passes and of t
 - [x] Fuzz both targets for 60 seconds; project checks
 - [x] Independent review; four findings
 - [x] Fix them: spec, tests with a red run, code; compare, measure and break on purpose again
+- [x] Independent verification; six findings, all taken up
 
 ## Acceptance criteria
 
@@ -61,7 +62,8 @@ None confirmed by the owner. They are in `spec.md`, section 3.4.
 
 ## Red and green
 
-On 2026-12-27, with Go 1.27. The first four by the implementer, the last three by the fixer.
+On 2026-12-27, with Go 1.27. The first four by the implementer, the next three by the fixer, the last two by the second
+fixer.
 
 | Run | Result |
 |---|---|
@@ -72,6 +74,8 @@ On 2026-12-27, with Go 1.27. The first four by the implementer, the last three b
 | After the review, at `4242333`: the new tests, the code of `6244ad0` | exit 1. 11 tests fail on their assertions, and with them 4 seeds of `FuzzRedact` and 3 of `FuzzJSON`. Typical lines: `the filtered text of 10 bytes is not the expected one of 103 bytes`, `ran out true, error <nil>, want only the second line to be the marker` |
 | `TestShellStrings` at `d6bc4eb`: one expected text corrected, one case more, still the code of `6244ad0` | exit 1: `the filtered text of 43 bytes is not the expected one of 22 bytes` |
 | The whole package at `3e1bc11`: the code | exit 0, 100 % |
+| After the verification, at `20cd097`: the new cases, the code of `3e1bc11` | exit 1, `should_keep_a_command_visible_when_it_stands_behind_a_value_that_ends_with_a_backslash`: `the filtered text of 22 bytes is not the expected one of 63 bytes` |
+| The same at `bdbc0e7`: the code | exit 0, 100 % |
 
 The 12 tests of the first run:
 
@@ -200,8 +204,40 @@ as they are, as a JSON string, as a JSON string in a JSON string and in shell qu
 change none of them. Nor do 3,112,928 lines of the Go source tree.
 
 **A correction of a test.** The first commit of the tests expected that a command stays visible behind `\'` and then an
-apostrophe of a shell. That was wrong: behind that apostrophe the shell is inside a string again, and nothing runs. Bash
-read 340 built commands exactly as the rule does. The next two commits correct the sentence in 9.3 and the test.
+apostrophe of a shell. The next two commits took that back, because the shell is then inside a string again. That was wrong
+inside double quotes, which none of the 340 commands had that bash read for it. The verification found it (V-1).
+
+## Verification
+
+An independent agent verified `9a06798` on 2026-12-27 and did not pass it: three important findings and three small ones. The
+second fixer reproduced the first three with the verifier's programs. The orchestrating session decided to take up all six.
+
+| Finding | Severity | Action | Evidence |
+|---|---|---|---|
+| V-1: a command behind an apostrophe of a shell is hidden, and a shell runs it inside double quotes | important | Form 1, behind a value that ends with a backslash, fixed. Forms 2 and 3, a `$()` between single quotes inside double quotes or a here-document, are in 9.3 and 9.8. The wrong sentences are corrected. | Red and green: `should_keep_a_command_visible_when_it_stands_behind_a_value_that_ends_with_a_backslash` |
+| V-2: 9.8 names one way in which a command that runs is hidden, and there are more | important | Text: the three ways with examples | Each example was filtered |
+| V-3: 9.8 leaves out usual forms of a secret in source code | important | Text: one item in 9.8. `spec.md` no longer says that 9.8 has them all. | Each example was filtered |
+| V-4: a name in capitals with a space behind the equals sign | small | Text of 9.8 | `X_TOKEN= ` and nine letters stays |
+| V-5: three commit subjects are too long | small | Deviation 9 | |
+| V-6: deviation 1 names the wrong section | small | Deviation 1 corrected | |
+
+**The fix of V-1 is longer than the finding says.** To drop `stops = inString` is not enough. The first pass then ends the
+value in front of the apostrophe, the marker takes the place of the `\'`, and the next pass goes on over the command as
+before. So the value ends at the last `\'` if a `$` or a backtick stops the search. Otherwise it ends as before: with the
+`\'` in every case, the letters of `'a\'bcdefg\'\''` would stay.
+
+**Checks at `bdbc0e7`**, by the second fixer. After it only these notes changed.
+
+| Check | Result |
+|---|---|
+| `make ci`, `make test-nocgo` | exit 0 each |
+| `FuzzRedact`, `FuzzJSON`, 60 s each | exit 0, 11,738 and 113,207 executions |
+| The rules of `develop` at `8a858e4` against the new ones, with the verifier's programs | 299,998 built texts, 3,145,728 sequences of five pieces, 115,072 JSON documents and 22,120 cut key blocks: nothing that `develop` hides is shown, except backslashes in front of a quote. Where the passes of `develop` ran out, it was compared with what it hides in 400. A second filtering changes nothing. |
+| All 262,144 sequences of six out of eight pieces (quotes, backslashes, apostrophes, a command, letters) behind a name and a single quote | Nothing that `develop` hides is shown. Against `9a06798` 134 texts show more, each of them because a command stands in it, and none shows less. |
+| 60,000 built commands that bash read | Of the `$()` that run and that `develop` shows, 499 are hidden. For 496 the single quote in front stands inside double quotes or a here-document (forms 2 and 3 of V-1). For 3 a value stands inside another one. |
+| The table of section 9.4 against the code | All 16 rows are the same |
+| 13 changes to the lines of the fix, each made on purpose in a copy | Each makes a test fail |
+| The merge into `develop` at `8a858e4`, in a scratch clone | no conflict, `make ci` exit 0 |
 
 ## Harmless text that is newly hidden
 
@@ -228,15 +264,16 @@ Against the base `468d9c4`:
 
 | Files | Added | Removed |
 |---|---|---|
-| Production code: `patterns.go`, `redact.go`, `json.go` | 182 | 27 |
-| Tests: 7 files, one of them new | 426 | 11 |
+| Production code: `patterns.go`, `redact.go`, `json.go` | 190 | 27 |
+| Tests: 7 files, one of them new | 433 | 11 |
 
-By `wc -l` the four production files of the package have 742 lines, and 587 at the base.
+By `wc -l` the four production files of the package have 750 lines, and 587 at the base.
 
 ## Deviations
 
-1. The card names sections 9.2, 9.4, 9.5, 9.7 and 9.8. Sections 9.3 and 9.6, the list of tasks in section 2 and the test
-   names in section 14 changed too, because they repeat the rules or the numbers.
+1. The card names sections 9.2, 9.4, 9.5, 9.7 and 9.8. Sections 9.3 and 9.6 changed too, and with them the list of tasks in
+   section 2, the test names in 2.5, the defaults in 14 and the open decision in 16, because they repeat the rules or the
+   numbers. Section 14 has three new defaults.
 2. The card estimates 60 lines of production code. It took 209 changed lines. The end of a value in escaped quotes depends
    on the number of backslashes, and Go's patterns cannot count. And each line now settles on its own. The limit is 400.
    With tests and Markdown the change is over 400 lines.
@@ -253,6 +290,8 @@ By `wc -l` the four production files of the package have 742 lines, and 587 at t
    hidden, and only in that case. When this was written, the owner had not been told.
 8. `should_replace_the_whole_value_when_the_passes_run_out` keeps its name, because cards of the plan name it. Its text has
    one line, so the line is the whole value.
+9. Three commit subjects have more than 72 characters: `ffed520` (74), `4242333` (74) and `43e6b3a` (75). Commits of this
+   branch are not amended.
 
 ## For other tasks
 
@@ -265,10 +304,17 @@ By `wc -l` the four production files of the package have 742 lines, and 587 at t
 - M1-28: `Report.RanOut` still means that no patch is sent, also if only one line ran out.
 - M2-42: an array under a secret-like name loses its strings. A typed name covers them.
 
+## Follow-ups
+
+- Proposed by the session on 2026-12-27, not decided: the person who approves a call should see that a hidden part can itself
+  be a command. Report would say whether a replaced value held white space, a quote or one of ; & | < > ( ) or a line end,
+  and the approval view would show a note at that marker. It belongs before M1-05, and it goes with the open question of
+  section 16 of the area spec on a flag.
+
 ## Last verified state
 
-`43e6b3a`, by the fixer on 2026-12-27, with the checks above. After it only these notes changed. The review read
-`6244ad0`; nobody but the fixer has read the commits after it. No verification has read this branch.
+`bdbc0e7`, by the second fixer on 2026-12-27, with the checks under "Verification". The review read `6244ad0`, and the
+verification read `9a06798`. Nobody but the second fixer has read the commits after it.
 
 ## Open decisions
 
@@ -283,4 +329,4 @@ By `wc -l` the four production files of the package have 742 lines, and 587 at t
 
 ## Next action
 
-The verification of the branch against `spec.md` and section 9 of the area spec. Findings go into this file.
+The verification of the commits after `9a06798`. Findings go into this file.
