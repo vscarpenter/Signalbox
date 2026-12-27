@@ -12,10 +12,11 @@ Baseline, recorded before the first edit (2026-12-26): `git status --short --bra
 `assets/signalbox_logo.svg` and `signalbox-spec.md`. There was no Go code, no manifest and no `docs/`
 directory.
 
-This file stands alone. The V1 plan and the review of the product spec are not on this branch: it starts from
-`main`, and they are tracked on the integration branch under `tasks/v1-plan/`. So the task's scope and tests
-lines are quoted below, and each finding is stated in a sentence where it is used. The scratch programs named
-below were never part of the repository; what they did and what they printed is written out here.
+This file stands alone. The V1 plan and the review of the product spec are not on this branch, which starts
+from `main`. The plan names its own files under `tasks/v1-plan/`, and on 2026-12-26 they were still drafts
+outside the repository. So the task's scope and tests lines are quoted below, and each finding is stated in
+a sentence where it is used. The scratch programs named below were never part of the repository; what they
+did and what they printed is written out here.
 
 ## Task as given by the plan
 
@@ -137,16 +138,19 @@ Each is a choice of this task, not something the plan fixed. The owner has confi
 
 ## Assumptions
 
-- The plan's files are `tasks/v1-plan/plan.md`, `tasks/v1-plan/todo.md` and `tasks/v1-plan/spec-review.md` on
-  the integration branch. The documents name them as text, not as links, because they are not on this
-  branch and a link would not resolve here. The same holds for the playbook path under `.claude/`.
+- The plan's files will be `tasks/v1-plan/plan.md`, `tasks/v1-plan/todo.md` and
+  `tasks/v1-plan/spec-review.md`. Those are the names the plan and its state file use for themselves. They
+  were not tracked anywhere on 2026-12-26: the integration branch `develop` held the agent rules and the Go
+  module only (`git ls-tree -r --name-only develop`). The documents name them as text, not as links, so
+  nothing dangles until they are tracked.
+- The playbook path under `.claude/` is also named as text. It is not on this branch; it is on `develop`.
 - The plan's state file records "Next decision record: ADR-0027" beside the next free task ids. Rule 4 of the
   README tells a task that takes a new number to change that line too.
 - The Date of a record is the day it was written. The playbook says only `YYYY-MM-DD`.
 - Deciders is written as a role ("Repository owner"), to keep a personal name out of the repository.
 - "One page" (finding V4-11) is taken as a goal, not a count. See "Deviations" for ADR-0003.
-- The module's `go.mod` declares `go 1.27.0`. It is not on this branch; it was read in the main checkout,
-  where task M0-01 wrote it.
+- The module's `go.mod` declares `go 1.27.0`. It is not on this branch; `git show develop:go.mod` printed
+  it, and task M0-01 wrote it.
 
 ## Checks
 
@@ -447,10 +451,12 @@ Self-review, 2026-12-26. No independent reviewer ran inside this task.
 
 ## Resuming From Here
 
-- Last verified state (2026-12-26): the four files are committed on `docs/adr-scaffold`
-  (`git log --oneline -- tasks/M0-02/todo.md` shows the commit). On that tree the script printed
-  `19 checks, 0 failed`, the four README commands printed nothing, and the broken-copy run printed
-  `34 mutants, 0 missed; the README commands noticed 20`. Nothing is pushed and no pull request is open.
+- Last verified state (2026-12-26): the four files are committed on `docs/adr-scaffold`;
+  `git log --oneline main..docs/adr-scaffold` lists the commits. The first, `fb76b70`, holds the three
+  documents. A second corrects two statements in these notes about where the plan files are. On the
+  committed tree the script printed `19 checks, 0 failed`, the four README commands printed nothing, and the
+  broken-copy run printed `34 mutants, 0 missed; the README commands noticed 20`. Nothing is pushed and no
+  pull request is open.
 - Open decisions, none of which blocks a task:
   1. Whether ADR-0003 stays `Accepted` on the two bases it names, or becomes `Proposed` until the owner
      says so. Only its Status line would change.
