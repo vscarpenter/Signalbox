@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -16,6 +17,15 @@ import (
 const (
 	oldBackup = "20261226T204100.250Z-v1.db"
 	newBackup = "20261227T080000.000Z-v2.db"
+
+	// What a refusal says about the files. The second text is for a database
+	// that had a rollback journal with content beside it.
+	notChanged     = "signalbox has not changed it"
+	canHaveChanged = "SQLite first tried to undo an unfinished write in it, which can have changed signalbox.db " +
+		"and signalbox.db-wal and removed signalbox.db-journal"
+
+	adviceForJournal = "it is missing, but signalbox.db-journal has content: put signalbox.db back, " +
+		"or move that journal away before a backup takes its place"
 )
 
 // overwrite writes content into an existing file.
@@ -45,8 +55,9 @@ func makeBackups(t *testing.T, dir string, names ...string) string {
 }
 
 // wantDamaged checks the error for the database in dir, whose reason has the
-// text reason. backup is the end of the message.
-func wantDamaged(t *testing.T, err error, dir, reason, backup string) {
+// text reason. changed is notChanged or canHaveChanged, and backup is the end of
+// the message.
+func wantDamaged(t *testing.T, err error, dir, reason, changed, backup string) {
 	t.Helper()
 	path := filepath.Join(dir, "signalbox.db")
 	var damaged *DamagedError
@@ -58,7 +69,7 @@ func wantDamaged(t *testing.T, err error, dir, reason, backup string) {
 		t.Errorf("the error has the path %q and the reason %q, want %q and one line with %q",
 			damaged.Path, damaged.Reason, path, reason)
 	}
-	want := path + " is damaged (" + damaged.Reason + "); signalbox has not changed it. " + backup
+	want := path + " is damaged (" + damaged.Reason + "); " + changed + ". " + backup
 	if err.Error() != want {
 		t.Errorf("error = %v, want %s", err, want)
 	}
@@ -93,7 +104,7 @@ func TestDamagedDatabase(t *testing.T) {
 
 					database, log, copies := describe(t, path), describe(t, path+"-wal"), snapshot(t, backups)
 					for range 2 { // a second start finds what the first one left
-						wantDamaged(t, openWith(t, systemEnvironment(), dir), dir, tt.reason,
+						wantDamaged(t, openWith(t, systemEnvironment(), dir), dir, tt.reason, notChanged,
 							"Newest backup: "+filepath.Join(backups, newBackup))
 						wantUnchanged(t, database, describe(t, path))
 						wantUnchanged(t, copies, snapshot(t, backups))
@@ -118,31 +129,118 @@ func TestDamagedDatabase(t *testing.T) {
 				}
 				backups := makeBackups(t, dir, newBackup)
 				wantDamaged(t, openWith(t, systemEnvironment(), dir), dir, "or move that log away before a backup takes its place",
-					"Newest backup: "+filepath.Join(backups, newBackup))
+					notChanged, "Newest backup: "+filepath.Join(backups, newBackup))
 			})
 		}
 	})
 
-	t.Run("should_name_the_journal_when_the_database_is_damaged_after_an_undone_write", func(t *testing.T) {
+	t.Run("should_refuse_and_keep_the_journal_when_the_database_beside_it_is_missing", func(t *testing.T) {
 		dir := newDir(t)
 		leaveJournal(t, childLeavesJournal, dir)
-		path := filepath.Join(dir, "signalbox.db")
-		overwrite(t, path, 3*pageSize, strings.Repeat("\xff", 100)) // the journal does not have this page
-		noBackup := "There is no backup in " + filepath.Join(dir, "backups")
-		err := openWith(t, systemEnvironment(), dir)
-		wantDamaged(t, err, dir, "page 4", noBackup)
-		wantDamaged(t, err, dir, ", after SQLite had read signalbox.db-journal", noBackup)
+		path, away := filepath.Join(dir, "signalbox.db"), filepath.Join(filepath.Dir(dir), "moved.db")
+		if err := os.Rename(path, away); err != nil {
+			t.Fatal(err)
+		}
+		backups := makeBackups(t, dir, newBackup)
+		before := snapshot(t, dir)
+		wantDamaged(t, openWith(t, systemEnvironment(), dir), dir, adviceForJournal, notChanged,
+			"Newest backup: "+filepath.Join(backups, newBackup))
+		wantUnchanged(t, before, snapshot(t, dir))
+
+		// Whoever has only moved the database puts it back and has lost nothing.
+		if err := os.Rename(away, path); err != nil {
+			t.Fatal(err)
+		}
+		s := openStore(t, dir)
+		wantText(t, s.reader, "SELECT count(*) FROM rows", journalRows)
+		wantText(t, s.reader, "PRAGMA integrity_check", "ok")
+	})
+}
+
+func TestDamageAfterJournal(t *testing.T) {
+	// The journal is one of another file, which has the same table.
+	other := newDir(t)
+	leaveJournal(t, childLeavesJournal, other)
+	journal, err := os.ReadFile(filepath.Join(other, "signalbox.db-journal"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// prepare returns a directory with a damaged database and a journal beside
+	// it, and with a good log if withLog says so.
+	prepare := func(t *testing.T, withLog bool, journal []byte, offset int64, damage string) string {
+		t.Helper()
+		dir := newDir(t)
+		leaveLog(t, dir)
+		if !withLog { // the last connection moves the log into the file
+			closeStore(t, openStore(t, dir))
+		}
+		overwrite(t, filepath.Join(dir, "signalbox.db"), offset, damage)
+		writeFile(t, filepath.Join(dir, "signalbox.db-journal"), string(journal))
+		return dir
+	}
+
+	t.Run("should_say_what_has_changed_when_there_was_a_journal", func(t *testing.T) {
+		for name, content := range map[string][]byte{
+			"of_another_file": journal, "cut": journal[:len(journal)/2], "of_one_byte": []byte("x"),
+		} {
+			for _, withLog := range []bool{true, false} {
+				t.Run(fmt.Sprintf("%s_with_a_log_%v", name, withLog), func(t *testing.T) {
+					// The journal does not have the damaged page.
+					dir := prepare(t, withLog, content, 3*pageSize, strings.Repeat("\xff", 100))
+					files := func() map[string]string {
+						all := map[string]string{}
+						for _, name := range []string{"signalbox.db", "signalbox.db-wal", "signalbox.db-journal"} {
+							all[name] = describe(t, filepath.Join(dir, name))
+						}
+						return all
+					}
+					before := files()
+					err := openWith(t, systemEnvironment(), dir)
+					wantDamaged(t, err, dir, "page 4", canHaveChanged, "There is no backup in "+filepath.Join(dir, "backups"))
+					after, changed := files(), 0
+					for name := range before {
+						if before[name] == after[name] {
+							continue
+						}
+						changed++
+						if err == nil || strings.Contains(err.Error(), "not changed") || !strings.Contains(err.Error(), name) {
+							t.Errorf("error = %v, but %s was %s and is %s", err, name, before[name], after[name])
+						}
+					}
+					if changed == 0 {
+						t.Error("no file has changed, so this case tests nothing")
+					}
+				})
+			}
+		}
+	})
+
+	t.Run("should_return_a_damaged_error_when_sqlite_fails_after_an_undone_write", func(t *testing.T) {
+		for _, tt := range []struct {
+			name, damage, reason string
+			offset               int64
+		}{
+			{"header", "no database", "file is not a database", 0},
+			{"version_of_the_schema", "\x00\x00\x00\x63", "unsupported file format", 44},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				dir := prepare(t, false, []byte("x"), tt.offset, tt.damage)
+				wantDamaged(t, openWith(t, systemEnvironment(), dir), dir, tt.reason, canHaveChanged,
+					"There is no backup in "+filepath.Join(dir, "backups"))
+			})
+		}
 	})
 }
 
 func TestUncheckedDatabase(t *testing.T) {
 	// wantUnchecked checks the error for a database that may be in order.
-	wantUnchecked := func(t *testing.T, err error, path string) {
+	wantUnchecked := func(t *testing.T, err error, path, changed string) {
 		t.Helper()
 		var damaged *DamagedError
 		if err == nil || errors.As(err, &damaged) || !strings.HasPrefix(err.Error(), path+" cannot be checked (") ||
-			!strings.HasSuffix(err.Error(), "); signalbox has not changed it") {
-			t.Errorf("error = %v, want that %s cannot be checked", err, path)
+			!strings.HasSuffix(err.Error(), "); "+changed) {
+			t.Errorf("error = %v, want that %s cannot be checked, and %s", err, path, changed)
 		}
 	}
 
@@ -156,8 +254,17 @@ func TestUncheckedDatabase(t *testing.T) {
 		}
 		writeFile(t, path, "content")
 		before := snapshot(t, dir)
-		wantUnchecked(t, checkContent(t.Context(), path), path)
+		wantUnchecked(t, checkContent(t.Context(), path), path, notChanged)
 		wantUnchanged(t, before, snapshot(t, dir))
+	})
+
+	t.Run("should_not_say_that_nothing_has_changed_when_the_check_fails_after_a_journal", func(t *testing.T) {
+		dir := newDir(t)
+		leaveJournal(t, childLeavesJournal, dir)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		path := filepath.Join(dir, "signalbox.db")
+		wantUnchecked(t, checkContent(ctx, path), path, canHaveChanged)
 	})
 
 	t.Run("should_create_no_file_when_the_check_finds_none", func(t *testing.T) {
@@ -171,7 +278,7 @@ func TestUncheckedDatabase(t *testing.T) {
 		cancel()
 		path := filepath.Join(dir, "signalbox.db")
 		err := checkContent(ctx, path)
-		wantUnchecked(t, err, path)
+		wantUnchecked(t, err, path, notChanged)
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("error = %v, want %v", err, context.Canceled)
 		}
@@ -240,6 +347,6 @@ func TestNewestBackup(t *testing.T) {
 		if !errors.As(err, &pathError) || pathError.Path != filepath.Join(dir, "backups") {
 			t.Fatalf("error = %v, want one for the path of the backups", err)
 		}
-		wantDamaged(t, err, dir, "file is not a database", "Its backups cannot be listed: "+pathError.Error())
+		wantDamaged(t, err, dir, "file is not a database", notChanged, "Its backups cannot be listed: "+pathError.Error())
 	})
 }
