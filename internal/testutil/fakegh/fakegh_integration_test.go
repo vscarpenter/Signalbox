@@ -56,7 +56,7 @@ func TestIsolation(t *testing.T) {
 
 		t.Run("test", func(t *testing.T) {
 			gh := New(t)
-			if _, stderr, exitCode := run(t, nil, "auth", "status", "--hostname=github.com"); exitCode != 0 {
+			if _, stderr, exitCode := run(t, nil, "auth", "status", "--no-refresh", "--hostname=github.com", "--json=hosts"); exitCode != 0 {
 				t.Fatalf("exit code %d: %s", exitCode, stderr)
 			}
 			calls := gh.Calls()
@@ -88,12 +88,12 @@ func TestAnswers(t *testing.T) {
 	t.Run("should_answer_every_allowed_command_when_nothing_was_set", func(t *testing.T) {
 		New(t)
 		for _, args := range [][]string{
-			{"auth", "status", "--hostname=github.example.com"},
+			{"auth", "status", "--no-refresh", "--hostname=github.example.com", "--json=hosts"},
 			{"api", "rate_limit", "--hostname=github.com"},
-			{"pr", "list", repo, "--state=open"},
-			{"pr", "list", "-R", "github.com/example-owner/example-repo", "--state=merged"},
-			{"pr", "view", "12", repo},
-			{"api", "graphql", "--hostname=github.com"},
+			{"pr", "list", repo, "--state=open", "--json=number"},
+			{"pr", "list", "-R", "github.com/example-owner/example-repo", "--state=merged", "--json=number"},
+			{"pr", "view", "12", repo, "--json=number"},
+			{"api", "graphql", "--hostname=github.com", "--include"},
 		} {
 			stdout, stderr, exitCode := run(t, nil, args...)
 			_, body, found := strings.Cut(stdout, "\r\n\r\n")
@@ -112,7 +112,7 @@ func TestAnswers(t *testing.T) {
 		gh.Answer(Answer{Stdout: "third"}, "pr", "view", "8")
 
 		for number, want := range map[string]string{"7": "second complaint 3", "9": "first  0"} {
-			stdout, stderr, exitCode := run(t, nil, "pr", "view", number, repo)
+			stdout, stderr, exitCode := run(t, nil, "pr", "view", number, repo, "--json=number")
 			if got := fmt.Sprintf("%s %s %d", stdout, stderr, exitCode); got != want {
 				t.Errorf("pull request %s: got %q, want %q", number, got, want)
 			}
@@ -120,8 +120,8 @@ func TestAnswers(t *testing.T) {
 	})
 	t.Run("should_record_each_call_when_several_are_made", func(t *testing.T) {
 		gh := New(t)
-		run(t, nil, "pr", "view", "7", repo)
-		run(t, nil, "pr", "view", "8", repo)
+		run(t, nil, "pr", "view", "7", repo, "--json=number")
+		run(t, nil, "pr", "view", "8", repo, "--json=number")
 
 		calls := gh.Calls()
 
@@ -165,40 +165,100 @@ func TestRules(t *testing.T) {
 		args      []string
 		want      string // part of the complaint, or "" for a call that is fine
 	}
-	tests := map[string]ruleTest{
-		"pr_without_a_repository":        {nil, []string{"pr", "list", "--state=open"}, "--repo"},
-		"pr_view_without_a_repository":   {nil, []string{"pr", "view", "12"}, "--repo"},
-		"api_without_a_host":             {nil, []string{"api", "rate_limit"}, "--hostname"},
-		"auth_without_a_host":            {nil, []string{"auth", "status"}, "--hostname"},
-		"api_with_a_repository":          {nil, []string{"api", "rate_limit", "--hostname=h", "-R=h/o/n"}, "-R"},
-		"api_with_a_long_repository":     {nil, []string{"api", "rate_limit", "--hostname=h", "--repo=h/o/n"}, "-R"},
-		"command_that_writes":            {nil, []string{"pr", "merge", "12", "--repo=h/o/n"}, "no answer"},
-		"no_arguments":                   {nil, nil, "no answer"},
-		"repository_in_the_long_form":    {nil, []string{"pr", "view", "12", "--repo=h/o/n"}, ""},
-		"repository_in_the_short_form":   {nil, []string{"pr", "view", "12", "-R", "h/o/n"}, ""},
-		"repository_in_the_glued_form":   {nil, []string{"pr", "view", "12", "-Rh/o/n"}, ""},
-		"host_and_no_repository_for_api": {nil, []string{"api", "rate_limit", "--hostname=h"}, ""},
+	// Each row is a command and what comes after it.
+	const (
+		probe = "auth status"
+		rate  = "api rate_limit"
+		query = "api graphql"
+		list  = "pr list"
+		view  = "pr view"
+	)
+	tests := map[string]ruleTest{}
+	add := func(name, command, rest, want string) {
+		tests[name] = ruleTest{nil, append(strings.Fields(command), strings.Fields(rest)...), want}
 	}
+	add("no_repository_for_a_list", list, "--state=open --json=number", "--repo")
+	add("no_repository_for_a_pull_request", view, "12 --json=number", "--repo")
+	add("empty_repository", list, "--repo= --state=open --json=number", "--repo")
+	add("repository_without_a_host", list, "--repo=o/n --state=open --json=number", "--repo")
+	add("repository_of_one_word", list, "--repo=x --state=open --json=number", "--repo")
+	add("repository_with_an_empty_host", list, "--repo=/o/n --state=open --json=number", "--repo")
+	add("repository_with_an_empty_owner", list, "--repo=h//n --state=open --json=number", "--repo")
+	add("repository_with_an_empty_name", list, "--repo=h/o/ --state=open --json=number", "--repo")
+	add("repository_as_a_link", list, "--repo=https://h/o/n --state=open --json=number", "--repo")
+	add("two_repositories", list, "--repo=h/o/n --repo=h/o/m --state=open --json=number", "--repo")
+	add("two_forms_of_the_repository", list, "--repo=h/o/n -R h/o/n --state=open --json=number", "--repo")
+	add("short_flag_without_a_repository", list, "--state=open --json=number -R", "--repo")
+	add("no_host_for_the_rate", rate, "", "--hostname")
+	add("no_host_for_the_probe", probe, "--no-refresh --json=hosts", "--hostname")
+	add("no_host_for_the_query", query, "--include", "--hostname")
+	add("empty_host", rate, "--hostname=", "--hostname")
+	add("two_hosts", rate, "--hostname=h --hostname=i", "--hostname")
+	add("host_in_an_argument_of_its_own", rate, "--hostname h", "--hostname")
+	add("api_with_a_repository", rate, "--hostname=h -R=h/o/n", "--repo")
+	add("api_with_a_long_repository", rate, "--hostname=h --repo=h/o/n", "--repo")
+	add("probe_that_can_renew_the_login", probe, "--hostname=h --json=hosts", "--no-refresh")
+	add("probe_that_shows_the_token", probe, "--no-refresh --hostname=h --json=hosts --show-token", "--show-token")
+	add("probe_without_json", probe, "--no-refresh --hostname=h", "--json")
+	add("query_without_headers", query, "--hostname=h", "--include")
+	add("list_without_json", list, "--repo=h/o/n --state=open", "--json")
+	add("placeholder_of_the_owner", query, "--hostname=h --include --field=owner={owner}", "{owner}")
+	add("placeholder_of_the_name", query, "--hostname=h --include --field=name={repo}", "{repo}")
+	add("placeholder_of_the_branch", query, "--hostname=h --include --field=branch=x{branch}", "{branch}")
+	add("query_that_writes", query, "--hostname=h --include --raw-field=query=mutation{x}", "mutation")
+	add("other_method", rate, "--hostname=h --method=DELETE", "--method")
+	add("other_method_in_the_short_form", rate, "--hostname=h -XDELETE", "-XDELETE")
+	add("unknown_flag", list, "--repo=h/o/n --state=open --json=number --web", "--web")
+	add("unknown_flag_with_a_value", list, "--repo=h/o/n --state=open --json=number --head=x", "--head")
+	add("flag_of_another_command", view, "12 --repo=h/o/n --json=number --limit=7", "--limit")
+	add("switch_with_a_value", probe, "--no-refresh=false --hostname=h --json=hosts", "--no-refresh")
+	add("flag_without_its_value", list, "--repo=h/o/n --state=open --json=number --limit", "--limit")
+	add("unknown_field", list, "--repo=h/o/n --state=open --json=number,bucket", "bucket")
+	add("field_of_another_command", probe, "--no-refresh --hostname=h --json=number", "number")
+	add("no_number", view, "--repo=h/o/n --json=number", "number")
+	add("two_numbers", view, "12 13 --repo=h/o/n --json=number", "number")
+	add("number_that_is_zero", view, "0 --repo=h/o/n --json=number", "number")
+	add("branch_in_place_of_a_number", view, "feat/lamp --repo=h/o/n --json=number", "number")
+	add("word_beside_the_number", view, "12 feat/lamp --repo=h/o/n --json=number", "feat/lamp")
+	add("number_for_a_list", list, "12 --repo=h/o/n --state=open --json=number", "number")
+	add("command_that_writes", "pr merge", "12 --repo=h/o/n", "section 6.3")
+	add("command_that_shows_the_token", "auth token", "--hostname=h", "section 6.3")
+	add("no_arguments", "", "", "section 6.3")
+	add("list_without_an_answer", list, "--repo=h/o/n --state=all --json=number", "no answer")
+
+	add("fine_with_the_long_form", view, "12 --repo=h/o/n --json=number", "")
+	add("fine_with_the_short_form", view, "12 -R h/o/n --json=number", "")
+	add("fine_with_the_glued_form", view, "12 -Rh/o/n --json=number", "")
+	add("fine_with_the_glued_form_and_a_sign", view, "12 -R=h/o/n --json=number", "")
+	add("fine_without_a_repository_for_api", rate, "--hostname=h", "")
 	for _, name := range tokenNames {
-		tests["token_in_"+name] = ruleTest{[]string{name + "=not-a-" + "token"}, []string{"pr", "view", "12", "--repo=h/o/n"},
+		tests["token_in_"+name] = ruleTest{[]string{name + "=not-a-" + "token"}, []string{"pr", "view", "12", "--repo=h/o/n", "--json=number"},
 			"the environment has " + name}
 	}
 	for name, call := range tests {
 		t.Run("should_fail_the_test_when_a_call_breaks_a_rule/"+name, func(t *testing.T) {
 			stub := &complainingTB{}
 			var exitCode int
+			var reason string
 			t.Run("test", func(t *testing.T) {
 				stub.TB = t
-				New(stub)
+				gh := New(stub)
+				if call.want != "no answer" {
+					gh.Answer(Answer{Stdout: "{}"}) // to whatever is not refused
+				}
 				_, _, exitCode = run(t, call.variables, call.args...)
+				if calls := gh.Calls(); len(calls) == 1 {
+					reason = calls[0].Refused
+				}
 			})
 
 			got := strings.Join(stub.complaints, "; ")
 			if call.want == "" && (got != "" || exitCode != 0) {
 				t.Errorf("complaint = %q, exit code %d; want none and 0", got, exitCode)
 			}
-			if call.want != "" && (!strings.Contains(got, call.want) || exitCode == 0) {
-				t.Errorf("complaint = %q, exit code %d; want one about %q and a failure", got, exitCode, call.want)
+			// The complaint has the arguments too, so the reason is looked at alone.
+			if call.want != "" && (!strings.Contains(reason, call.want) || !strings.HasSuffix(got, reason) || exitCode == 0) {
+				t.Errorf("complaint = %q, reason %q, exit code %d; want a reason about %q and a failure", got, reason, exitCode, call.want)
 			}
 		})
 	}
