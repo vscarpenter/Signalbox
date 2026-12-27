@@ -15,6 +15,11 @@ are on `develop` at `0800fa5`. It is not an approval in the owner's own words. T
 approves the modules of section 6.1 of the dependency sheet. The 13 modules that only `go.sum` names are open rows there;
 they come with the driver, and the record says that the plan goes on with them until the owner answers.
 
+Split: with the fixes of its review the whole has more than 400 lines of production code. This task keeps the opening of the
+store. M0-52 has the rule for private files and comes before it. M0-53 has the check of the content and comes after it.
+**Until M0-53 a damaged database is opened like a good one, so nothing may call `Open` before it.** The comment of `Open`
+says so.
+
 ## Goal
 
 `internal/store` opens one SQLite database with one writing connection and a few reading ones, all with the same
@@ -40,25 +45,13 @@ The reader handle is not exported. No code outside the package uses it before th
 |---|---|---|
 | `*private.RefusedError` | 1 | Path and reason: a symbolic link, another type, another user, or the mode with the command that repairs it |
 | `*WALError` | 3 | The directory, what SQLite answered, and that a local disk is needed |
-| `*DamagedError` | 5 | The database file, the reason, that nothing was changed, and the newest finished backup or that there is none |
 | `*PragmaError` | 10 | The database file, the pragma, its value and the value it must have |
 
 Two more have no type: `cannot write to <dir>: <reason>`, when the WAL test fails for a reason that says nothing about WAL,
-and `<path> cannot be checked (<reason>); signalbox has not changed it`.
+and `<path> cannot be opened (<reason>); signalbox has not changed it`, for a log without its database. M0-53 makes the
+second a `*DamagedError`, failure 5.
 
-**`internal/private`**, a new package, holds the rule of section 2.3 of the area spec for `internal/datadir` and
-`internal/store`:
-
-| Name | Contract |
-|---|---|
-| `CheckDir`, `CheckFile` | The rule for something that exists: type, owner, and mode 0700 or 0600. They return a `*RefusedError` or nil. |
-| `CreateFile` | Makes an empty file with 0600, and looks at it afterwards. An existing name is an error, and what has the name is not touched. |
-| `NotKept` | The refusal for something new whose mode does not hold |
-
-`refusal` and `shellWord` move there from `internal/datadir`, so there is one copy of the rule and of its words. Two other
-ways were considered. Exporting them from `internal/datadir` would make the store import that package, and section 7.1 of
-the area spec does not name the store among its importers. A second copy would drift. `datadir.RefusedError` stays as a
-name for the same type, so callers of `internal/datadir` see no change, and its tests do not change.
+The rule for private files is that of [`internal/private`](../../internal/private/private.go), the package of M0-52.
 
 **On disk**, in the directory:
 
@@ -76,12 +69,7 @@ name for the same type, so callers of `internal/datadir` see no change, and its 
    logged. Remove it. A wrong answer, or shared memory that cannot be mapped, is a `*WALError`. Every other error, such as
    a full disk, is `cannot write to <dir>: <reason>`.
 2. Check `signalbox.db`, `-wal`, `-shm`, `-journal`, `backups/` and `shadow/`, each if it exists, with `os.Lstat`.
-3. Check the content.
-   - If the database is missing or empty, refuse a `-wal` with content, else go on with step 4.
-   - If `-journal` has content, open the database with `mode=rw` and read `user_version` once. SQLite puts back what the
-     journal holds and deletes it. Close it.
-   - Open the database with `mode=ro`, read `user_version`, and run `PRAGMA quick_check`. A version that cannot be read is
-     failure 5 too. The number itself is not judged: M0-25 compares it here.
+3. If the database is missing or empty, refuse a `-wal` with content. M0-53 puts the check of the content here.
 4. Create the database, empty, if it is missing.
 5. Open the writer, which puts the file in WAL mode, and the reader. Read `journal_mode`, `foreign_keys` and
    `recursive_triggers` back on both.
@@ -96,19 +84,13 @@ A failed step closes what is open and returns its error. Nothing is repaired or 
 | Writer | 1 | `_txlock=immediate`; `busy_timeout` 5000, `journal_mode` WAL, `synchronous` FULL, `foreign_keys` 1, `recursive_triggers` 1, `secure_delete` 1, `temp_store` MEMORY |
 | Reader | At most 4, all kept | `busy_timeout` 5000, `foreign_keys` 1, `recursive_triggers` 1, `query_only` 1, `temp_store` MEMORY |
 
-Two connections live only inside step 3 of `Open`. Each has `busy_timeout` 5000 and no other pragma. All names have
-`mode=rw`, but for the check, which has `mode=ro`.
+Both names have `mode=rw`.
 
 ## Beyond the area spec
 
-The first version of this spec went beyond the area spec in eight points. After the review the area spec has them, with one
-change: the connection of its own that changed a new file to WAL mode without a journal is gone, because step 3 below
-deals with a journal. `todo.md` lists the changes. Two details are still only here:
-
-| Case | Here | Reason |
-|---|---|---|
-| `backups/` cannot be listed when the message about damage needs the newest backup | The message ends with `Its backups cannot be listed: <reason>` | "There is no backup" could be false. |
-| The database is damaged, and there was a rollback journal | The reason ends with `, after SQLite had read signalbox.db-journal` | SQLite has written to the file then, and the journal can be one of another file. |
+Nothing. The first version of this spec went beyond it in eight points. After the review the area spec has them, with one
+change: the connection of its own that changed a new file to WAL mode without a journal is gone, because the next start
+deals with a journal. [`todo.md`](todo.md#changes-of-the-area-spec) lists the changes.
 
 ## Constraints
 
@@ -121,9 +103,7 @@ deals with a journal. `todo.md` lists the changes. Two details are still only he
   Closing such a file drops SQLite's locks of this process. Types, modes and sizes come from `os.Lstat`.
 - No subprocess and no network call runs inside `WriteTx`. This is a rule for callers, in its comment.
 - Only the public package of the driver is imported. The package reads no time.
-- Size: at most 400 lines of production code by `wc -l`. The split point of the card is planned from the start: part 1 is
-  everything without step 3, part 2 is step 3 with `DamagedError`. Part 1 has the refusal of a `-wal` without its database
-  as a plain error, because without it a start would delete commits. Part 2 comes after it, and before M0-25.
+- Size: at most 400 lines of production code by `wc -l`, beside the package of M0-52.
 
 ## Edge Cases
 
@@ -132,19 +112,15 @@ deals with a journal. `todo.md` lists the changes. Two details are still only he
 | The path of the directory has `?`, `#`, `%`, a quote or a space | The database is in that directory and nowhere else. |
 | The path is not absolute | An error. Nothing is created. |
 | The process is killed after the creation of `signalbox.db` and before its first write | An empty file stays. It holds nothing, and the next `Open` goes on with it as with a new one. |
-| The process is killed, or the machine loses power, while a new or a restored file changes to WAL mode | `signalbox.db-journal` can stay. The next `Open` lets SQLite undo the change, and does it again. |
+| The process is killed, or the machine loses power, while a new or a restored file changes to WAL mode | `signalbox.db-journal` can stay. The writer of the next `Open` finds it, SQLite undoes the change, and the writer does it again. |
 | `signalbox.db-journal` belongs to another file, because somebody put a backup in the place of the database and left the old journal | SQLite writes the old pages into the new file and cuts it to the old length, at the first connection that may write, and gives no error. A restored file of 671744 bytes became one of 20480 with `invalid page number`. SQLite cannot tell whose journal it is, and neither can `Open`. Only the steps of a restore prevent this: section 8.3 of the area spec moves the journal away. The backup itself stays good. |
-| `signalbox.db-wal` belongs to another file, for the same reason | The same: `Open` succeeds, `quick_check` says `ok`, and of 301 rows 1 was left. Section 8.3 moves the log away too, and the refusal of a log without its database says so. |
+| `signalbox.db-wal` belongs to another file, for the same reason | The same: `Open` succeeds, and of 301 rows 1 was left. Section 8.3 moves the log away too, and the refusal of a log without its database says so. |
 | A journal beside a missing or empty database | SQLite deletes it. It holds no commit: only pages as they were before a write that did not end. |
-| The process is killed later | `-wal` and `-shm` stay. The next `Open` checks the database with them, and every commit is there. |
-| `quick_check` fails while such a `-wal` is there | Refused. `signalbox.db` and `-wal` are byte-identical afterwards. `-shm` is an index of the `-wal` without data of its own; the first connection of any start builds it again, so its bytes can differ. |
-| `quick_check` fails and there is no `-wal` | Refused. The read-only connection can leave a `-shm` and a `-wal` of 0 bytes (section 3.4 of the area spec). |
-| The `-wal` itself is damaged | SQLite reads it up to the first frame with a wrong checksum and ignores the rest. No check of this task sees that. |
-| Refusals 1 and 3 | The database is not opened: it, `-wal` and `-shm` are byte-identical. |
+| The process is killed later | `-wal` and `-shm` stay. The next `Open` works with them, and every commit is there. |
+| The database is damaged | Not noticed before M0-53. |
+| Refusals 1 and 3, and that of a log without its database | The database is not opened: it, `-wal` and `-shm` are byte-identical. |
 | Refusal 10 | No row is changed. Closing the writer can copy the `-wal` into the database. |
 | The disk is full | The WAL test fails, so the database is not opened. The message has the reason and names no other directory: a person who chose one would start with an empty store, without holds. |
-| `backups/` has unfinished copies or files with other names | They are not named as a backup. |
-| `backups/` cannot be listed | The error says so, and does not say that there is no backup. |
 | A second `Open` of the same directory | The lock of `datadir.Open` prevents it. If it happens all the same: one after the other, both stores work, and the second takes no lock away from the first. Two calls at the same time use the same `wal-check.db`, so one or both can fail with a wrong reason, such as `file exists`. No committed row is lost. |
 | Two calls of `WriteTx` at once | The second waits until the first ends or its own context does. |
 | `WriteTx` inside `WriteTx` with another context than the one that `fn` got | Not recognised. It waits until that context ends, so for ever with `context.Background()`. The comment says so. |
@@ -157,7 +133,9 @@ deals with a journal. `todo.md` lists the changes. Two details are still only he
 
 | Item | Task |
 |---|---|
-| Migration files and their check, the comparison of `user_version`, backups, `quick_check` after a migration | M0-25 |
+| The rule for private files | M0-52 |
+| `quick_check`, the read of `user_version`, `*DamagedError`, the newest backup | M0-53 |
+| Migration files and their check, the comparison of `user_version`, making backups, `quick_check` after a migration | M0-25 |
 | Tables, scoped queries | M0-31 |
 | The write function of `internal/ingest` | M0-32 |
 | The cost of the driver in the binary | M0-26 |
@@ -181,17 +159,16 @@ proposes a merge of store code into `main`.
 - What `Open` removes: only files with the names of `wal-check.db`. The area spec reserves these names, the caller holds
   the directory, and `unlink` removes no directory. A refused `signalbox.db` always stays, also a new one: it is empty,
   and since step 1 makes a file in the same way, the next start fails there with the right message.
-- Detection: step 3 for damage, and the refusal of an empty database beside a `-wal` with content.
+- Detection: the refusal of an empty database beside a `-wal` with content. Damage is detected from M0-53 on.
 - Irreversible: nothing for a database that is refused. Once it is open, SQLite overwrites what a caller deletes
   (`secure_delete`). That is wanted. A journal or a log of another file, left beside a restored one, damages the restored
   file. The backup it came from stays good.
-- Damaged databases are refused and stay as they are. That is the default of the area spec. The owner has not answered
-  the question.
 
 ## Acceptance Criteria and Verification Steps
 
 Tests are in `internal/store`, in the integration tier unless marked "unit". Each uses `homeguard.New(t)` and files in its
-temporary directory, never `:memory:`. A test that damages a file does so to a file it has made there.
+temporary directory, never `:memory:`. The numbers are those of the whole: 19 and 21 are criteria of M0-53, and 22 is one of
+M0-52.
 
 1. The modules are the approved ones. `go list -m modernc.org/sqlite modernc.org/libc` prints v1.64.0 and v1.80.1,
    `go mod verify` passes, `go mod tidy -diff` prints nothing, the requirements equal the block in section 6.1 of the
@@ -203,9 +180,8 @@ temporary directory, never `:memory:`. A test that damages a file does so to a f
 4. Every connection of both handles has every pragma of its handle, `temp_store` too; a broken foreign key fails on the
    writer, and a write fails on each reader.
    `should_enforce_foreign_keys_and_recursive_triggers_on_every_pooled_connection`. Unit:
-   `should_put_every_required_pragma_in_the_dsn_when_writer_and_reader_dsns_are_built`, and for the two connections of
-   step 3 `should_name_the_database_when_a_dsn_for_the_check_is_built`. No connection makes a database file:
-   `should_create_no_file_when_a_connection_finds_none`, `should_create_no_file_when_the_check_finds_none`.
+   `should_put_every_required_pragma_in_the_dsn_when_writer_and_reader_dsns_are_built`. No connection makes a database
+   file: `should_create_no_file_when_a_connection_finds_none`.
 5. The database, `-wal` and `-shm` have mode 0600 under the umasks 000, 022 and 0277.
    `should_create_database_files_with_mode_0600_when_umask_is_permissive`
 6. Twenty writers and twenty readers at once: each write commits, and no caller sees a busy error, under the race
@@ -257,32 +233,15 @@ temporary directory, never `:memory:`. A test that damages a file does so to a f
     `should_return_the_error_of_the_context_when_it_ends_during_the_open`,
     `should_return_the_error_of_the_context_when_it_ends_after_the_creation`. No connection stays open:
     `should_leave_no_descriptor_open_when_the_store_is_closed`.
-19. Part 2. A damaged page and a damaged header are refused, with a `-wal` of a killed process and without one.
-    `signalbox.db` and `-wal` are byte-identical afterwards. The error has the path, the reason and the newest finished
-    backup, or says that there is none. `should_refuse_to_open_when_quick_check_fails_on_a_corrupted_file`,
-    `should_name_the_newest_finished_backup_when_the_database_is_damaged`,
-    `should_not_say_that_there_is_no_backup_when_the_backups_cannot_be_listed`. After an undone write the reason names the
-    journal: `should_name_the_journal_when_the_database_is_damaged_after_an_undone_write`.
 20. A missing or empty database beside a `-wal` with content is refused, nothing changes, and the message says what to do
     with the log. `should_refuse_and_keep_the_log_when_the_database_beside_it_is_missing_or_empty`. An empty `-wal` alone is
-    no reason to refuse: `should_open_a_new_database_when_an_empty_log_is_all_that_is_left`. Part 2 makes it a
-    `*DamagedError`: `should_name_the_backup_when_a_log_has_lost_its_database`.
-21. Part 2. A database that SQLite cannot open or that is locked is not called damaged, and neither is one whose check the
-    context ended. `should_not_call_the_database_damaged_when_it_cannot_be_checked`,
-    `should_tell_damage_from_a_lock_and_a_missing_file_when_sqlite_answers_with_an_error`,
-    `should_return_the_error_of_the_context_when_it_ends_during_the_check`
-22. `internal/private`: a new file has 0600 under any umask, an existing name is not touched, and a file whose mode does
-    not hold is refused. `should_create_an_empty_file_with_mode_0600_when_the_umask_takes_or_leaves_bits`,
-    `should_leave_what_has_the_name_when_a_file_is_created`, `should_refuse_a_new_file_when_it_is_not_private`. The rule
-    for a file that exists: `should_refuse_a_file_when_its_mode_is_not_0600`,
-    `should_refuse_what_is_no_file_or_belongs_to_another_user_when_it_is_checked`. The tests of `internal/datadir` pass
-    without a change.
+    no reason to refuse: `should_open_a_new_database_when_an_empty_log_is_all_that_is_left`.
 23. The store tests pass with `-race` and with cgo off. `go list -deps ./cmd/signalbox | grep modernc` prints nothing.
 
 Commands, from the repository root:
 
 - `go mod verify`, `go list -m modernc.org/sqlite modernc.org/libc`, and the audit of section 6.4 of the dependency sheet
-- `go test -race -tags=integration ./internal/store/... ./internal/private/... ./internal/datadir/...`
+- `go test -race -tags=integration ./internal/store/...`
 - `CGO_ENABLED=0 go test -tags=integration ./internal/store/...`
 - `CGO_ENABLED=0 go build ./...`, and the same with `GOOS=darwin GOARCH=arm64`
 - `make ci`

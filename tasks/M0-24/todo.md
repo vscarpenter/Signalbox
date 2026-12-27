@@ -14,21 +14,27 @@ the record of gate M0-17 in the same file.
 ## Goal
 
 The daemon opens one SQLite database with one writing connection and up to four reading ones, all with the settings of the
-area spec. It refuses a file system, a file, a damaged database or a setting that would put the data of a person at risk,
-and changes none of that data.
+area spec. It refuses a file system, a file or a setting that would put the data of a person at risk, and changes none of
+that data.
 
-## Scope
+## The split
 
-- `internal/store`: `Open` with its checks, the two handles, `WriteTx`, `Close`, and the errors of failures 1, 3, 5 and
-  10 of section 3.4 of the area spec.
-- `internal/private`: the rule for private files and directories, moved out of `internal/datadir`, which now uses it.
-- `go.mod` and `go.sum`: `modernc.org/sqlite` v1.64.0 and what it needs.
-- Their tests, `spec.md` and this file.
+The whole was written, reviewed and fixed on this branch. With the fixes it has 623 more lines of production Go than
+`develop`, by `wc -l` with comments and blank lines. The limit is 400. The orchestrating session cut it into three parts,
+which merge into `develop` in this order:
 
-## Out of scope
+| Part | Branch | Has | Production lines |
+|---|---|---|---|
+| M0-52 | `refactor/private-files`, from `develop` | `internal/private`, and `internal/datadir` using it | 106 new, 39 fewer in `internal/datadir` |
+| M0-24, this one | `feat/store-open` | `store.go` (196) and `checks.go` (204), the driver | 400 |
+| M0-53 | `feat/store-content-check`, stacked on this branch | `damage.go` (157) and its call | 156 more |
 
-The list with the task that owns each item is in [`spec.md`](spec.md#out-of-scope). Nothing that `cmd/signalbox` reaches
-imports the store.
+- This branch has the files of M0-52 too, with the same content, so the second merge finds them already there.
+- `d4cb787` is the whole. One commit after it, "refactor(store): move the check of the content to M0-53", takes out
+  `damage.go`, its two test files and its call, and changes nothing else. M0-53 reverts that commit.
+- **Until M0-53 a damaged database is opened like a good one, and nothing may call `Open`.** What this part refuses by
+  itself is a log without its database, because a start would delete the commits in it (finding R-1).
+- The orchestrating session merges the parts one right after the other, so that no pushed state lacks M0-53.
 
 ## Plan
 
@@ -36,39 +42,52 @@ imports the store.
 - [x] Record the branch and `git status`; write this file
 - [x] Try the open questions on the driver, in a scratch module
 - [x] `spec.md`, committed alone before any code
-- [x] `internal/private`: stub and red run, then the code; the tests of `internal/datadir` unchanged
 - [x] The driver, and its audit
-- [x] Part 1: stubs and red run, then the code; it passes its tests alone
-- [x] Part 2, the check of the content: stub and red run, then the code
+- [x] Stubs and red run, then the code
 - [x] Rules broken on purpose; spec first, then tests for the gaps
-- [x] By hand: kill first starts, watch the directory, damage a `-wal`
-- [x] Project checks, self-review, staged diff inspected, commit
+- [x] By hand: kills, a full disk, stray logs and journals
+- [x] Independent review of the whole: 9 findings
+- [x] Fixes: the area spec, `spec.md`, failing tests, the code
+- [x] The split
+- [ ] Verification of the three parts
 
 ## Acceptance criteria
 
-The 23 numbered criteria, each with its test or check, are in
-[`spec.md`](spec.md#acceptance-criteria-and-verification-steps). All 23 are met on Linux. For macOS only the build and
-`go vet` were run.
+The numbered criteria, each with its test or check, are in [`spec.md`](spec.md#acceptance-criteria-and-verification-steps).
+All are met on Linux. For macOS only the build and `go vet` were run.
 
 ## Assumptions
 
 None is confirmed by the owner.
 
-- The eight points under "Beyond the area spec" in `spec.md`.
 - `Open` takes the path of the directory and not the handle of `datadir.Open`. Section 7.1 of the area spec does not name
   the store among the importers of `internal/datadir`. That the caller holds the directory is a rule in the comment.
-- A new package for the rule on private files is within the scope: M0-23 left the export to this task ("Follow-ups"
-  there).
+- The code 5386 of SQLite, shared memory that cannot be mapped, shows that WAL does not work. The codes for memory that
+  cannot be made or cannot grow (4618, 4874) do not, because a full disk gives them.
+
+## Review
+
+One independent review of `develop...feat/store-open` at `ddef318`, before the split: 1 finding BLOCKING, 2 IMPORTANT and
+6 NIT. All nine are fixed.
+
+| Id | Severity | Finding | Action | Part |
+|---|---|---|---|---|
+| R-1 | BLOCKING | The opening part alone deletes the commits in a `-wal` beside a missing or empty database | `checkLog` in `checks.go` refuses it. The two tests moved here and fail on `5ad9d7e`. | M0-24; as a `*DamagedError` in M0-53 |
+| R-2 | IMPORTANT | A kill during the first start after a restore leaves a journal, and every later start fails | A connection with `mode=rw` reads `user_version` once before the read-only check. The connection of its own for a new file is gone. `checkPrivate` looks at `-journal`. | M0-53; `-journal` in M0-24 |
+| R-3 | IMPORTANT | A full disk is reported as a file system without WAL, with the advice to choose another directory | `*WALError` only for a wrong answer and for code 5386. Everything else is `cannot write to <dir>: <reason>`. | M0-24 |
+| R-4 | NIT | `WriteTx` can commit what `fn` writes after an error that ended the transaction | The comment has the reason. "For later tasks" has a line for M0-32. | M0-24 |
+| R-5 | NIT | The refusal of a log does not say what to do with it | The message says it. A log of another file is an edge case in `spec.md`. | M0-24 |
+| R-6 | NIT | A large sort writes the text of rows to a file outside the directory | `temp_store` MEMORY on both handles, and the test of the pragmas reads it | M0-24 |
+| R-7 | NIT | "Both stores work" is wrong for two calls of `Open` at the same time | The edge case says what happens | M0-24 |
+| R-8 | NIT | Rules without a test, and one of them is a connection that stays open | `should_leave_no_descriptor_open_when_the_store_is_closed`. The others are in the table below. A line for M0-25. | Both |
+| R-9 | NIT | Eight points beyond the area spec | "Changes of the area spec" | Area spec |
 
 ## Red run
 
-Go 1.27.5 on linux/amd64. Each run is on stubs that compile, before the code it tests, and each is a commit.
+Go 1.27.5 on linux/amd64. Each run is on stubs that compile, before the code it tests, and each is a commit. The run for
+`internal/private` is in the notes of M0-52, and the one for the content check in those of M0-53.
 
-**`internal/private`** (`7f83c44`): `go test -count=1 -tags=integration ./internal/private/`, exit 1. All 5 tests fail on
-their assertion, for example `CreateFile(.../file): error = <nil>, want file already exists` and `error = <nil>, want a
-RefusedError: .../link is a symbolic link`.
-
-**Part 1** (`4c1c282`): `go test -count=1 -tags=integration ./internal/store/`, exit 1. 35 of 36 tests fail:
+**First version** (`4c1c282`): `go test -count=1 -tags=integration ./internal/store/`, exit 1. 35 of 36 tests fail:
 
 | Test | Key line, shortened |
 |---|---|
@@ -109,97 +128,92 @@ RefusedError: .../link is a symbolic link`.
 | `should_fail_when_the_store_is_used_after_close` | `WriteTx: no error, want one` |
 
 `should_fail_when_libc_version_differs_from_the_driver_requirement` passes: what it checks is `go.mod`, which is right,
-and its altered copies show that it can fail.
+and its altered copies show that it can fail. `should_make_no_rollback_journal_when_a_database_is_new` went away in `40f181b`
+with its rule.
 
-**Part 2** (`c5823e6`): the same command, exit 1. 7 of its 8 tests fail:
+**Fixes of the review** (`40f181b`): the same command, exit 1. The tests of this part that fail:
 
 | Test | Key line, shortened |
 |---|---|
-| `should_refuse_to_open_when_quick_check_fails_on_a_corrupted_file` | `error = <nil>, want a DamagedError` and `the disk has changed.` |
-| `should_refuse_and_keep_the_log_when_the_database_beside_it_is_missing_or_empty` | the same two |
-| `should_not_call_the_database_damaged_when_it_cannot_be_checked` | `error = <nil>, want that .../signalbox.db cannot be checked` and `the disk has changed.` |
-| `should_return_the_error_of_the_context_when_it_ends_during_the_check` | `error = <nil>, want context canceled` |
-| `should_tell_damage_from_a_lock_and_a_missing_file_when_sqlite_answers_with_an_error` | `saysDamaged(file is not a database (26)) = false, want true` |
-| `should_name_the_newest_finished_backup_when_the_database_is_damaged` | `newestBackup = "", <nil>; want ".../20261227T080000.000Z-v2.db"` |
-| `should_not_say_that_there_is_no_backup_when_the_backups_cannot_be_listed` | `error = <nil>, want that the database is damaged and that backups cannot be listed` |
+| `should_blame_the_file_system_only_when_the_error_is_about_wal` | `the file system of DIR does not support SQLite WAL mode (an error of SQLite (13)) ..., want that DIR cannot be written, and nothing about WAL or another directory`; the same for 1, 5, 14, 4874 and an error without a code |
+| `should_name_no_other_directory_when_nothing_can_be_written` | The same message with `disk I/O error (778)` at a limit of 0 bytes, and with `disk I/O error (4874)` at 4096 and 20480 |
+| `should_refuse_with_directory_named_when_write_and_checkpoint_check_fails`, `should_leave_the_database_files_alone_when_the_wal_test_fails` | The old words, `choose a directory on a local disk` |
+| `should_refuse_and_keep_the_log_when_the_database_beside_it_is_missing_or_empty` | `... signalbox.db-wal has content); signalbox has not changed it`, without what to do with the log |
+| `should_open_with_the_committed_rows_when_a_killed_process_left_a_rollback_journal`, `should_leave_no_descriptor_open_when_the_store_is_closed` | `Open: DIR/signalbox.db cannot be checked (attempt to write a readonly database (776))` |
+| `should_refuse_when_a_database_file_backups_or_shadow_has_a_loose_mode`, `..._is_something_else` | `error = <nil>, want a RefusedError: DIR/signalbox.db-journal has mode 0660, but it must be 0600` |
+| `should_enforce_foreign_keys_and_recursive_triggers_on_every_pooled_connection`, `should_put_every_required_pragma_in_the_dsn_when_writer_and_reader_dsns_are_built` | `PRAGMA temp_store = "0", want "2"` |
 
-`should_open_a_new_database_when_an_empty_log_is_all_that_is_left` passes on the stub. It fails when an empty log counts
-as content ("Rules broken on purpose").
+**R-1**: the two tests about a log without its database, put into a copy of `5ad9d7e`, the opening part that was reviewed:
+exit 1, `error = <nil>` and `the disk has changed.` The log of 4152 bytes was gone. With an empty log the start works there
+too.
 
 ## Green run
 
-The same commands on the code, exit 0, nothing skipped: `831bcc1` for `internal/private`, `5ad9d7e` for part 1, `3b6c00a`
-for part 2. Two corrections were needed on the way:
+The same command, exit 0, nothing skipped: `5ad9d7e` for the first version, `0566ce6` for the fixes. On the way:
 
-- Part 1: `should_refuse_when_a_pragma_reads_back_another_value` failed once, because its seam answered without asking the
-  database. No connection had opened then, so `Close` had none to close, and what the killed process had left stayed. The
-  seam now asks first. The code did not change.
-- Part 2: the reason was `*** in database main ***`, a heading that `quick_check` puts before some answers. The code now
-  leaves it out.
+- `should_refuse_when_a_pragma_reads_back_another_value` failed once in the first version, because its seam answered
+  without asking the database. The seam now asks first. The code did not change.
+- `7e1354d` makes a test stricter. A broken rule showed that `cannot write to DIR: context canceled` passed it.
+- `d4cb787`: the limit on the size of files is for a whole process. Without `-count=1`, `go test` writes a file of its own
+  from the test process, and failed. The limited start runs in a process of its own now.
 
-Part 1 also passed 15 runs in a row with `-race`, and the final code 20.
-
-## Tests written after the code
-
-The first round of broken rules found gaps ("Rules broken on purpose"). These tests passed at once, since the code was
-right. Their red run is the broken rule:
-
-- `should_fail_the_wal_test_when_a_checkpoint_cannot_copy_every_page`, `should_fail_when_a_pragma_cannot_be_read`,
-  `should_return_the_error_of_the_context_when_it_ends_during_the_creation`
-- More cases in eight tests: the leftovers of a crash are looked at before SQLite runs; a directory in the place of
-  `wal-check.db-wal`; a damaged first page; a file whose owner is not known; a function that returns after the rollback; an
-  empty database file where no journal can be made; the data source names of the check and of the creation; and those two
-  find no file and make none.
-
-One change of the code came out of the self-review, with a failing test first: when `backups/` could not be listed, the
-error for a damaged database was no `*DamagedError`, although the comment of `Open` promises one.
-`should_not_say_that_there_is_no_backup_when_the_backups_cannot_be_listed` failed with `want a DamagedError`, and passes
-since `9619dc1`.
-
-Every `WriteTx` of a test helper has a deadline of 10 seconds, so a transaction that keeps the writer fails a test and does
-not hang it.
+The limit is a real one (`RLIMIT_FSIZE`). A full disk needs a file system of one's own; that was run by hand, below.
 
 ## Rules broken on purpose
 
-A script outside the repository breaks one rule at a time in a copy and runs the tests of `internal/store`,
-`internal/private` and `internal/datadir`. The unchanged control passes.
+A script outside the repository breaks one rule at a time in a copy and runs the tests. The unchanged control passes.
 
-- First round, on `3b6c00a`: 118 rules. For 14 of them every test passed, 4 did not compile, and 2 made a test hang until
-  the limit of `go test`.
-- After the corrections: 124 rules, and a test fails on an assertion for 121 of them. The 30 rules about the content and the
-  backups ran on the final code. The others ran before the last changes of `damage.go`, which is the only code that
-  changed after them.
+- The whole at `d4cb787` with the packages of the three parts: 152 rules. A test fails for 142.
+- This part alone: 110 rules. A test fails for 103.
+- The reviewer's list of 40, adapted: two rules went with the code, 31 of 38 are noticed. 7 are left of the 9 before.
 
 These rules have no test:
 
 | Rule | Why not |
 |---|---|
-| `Close` closes the readers before the writer | In the script, without a test. The other order leaves the same files and rows. The area spec wants this one. |
-| An extended code of SQLite is reduced to its primary code before it counts as damage | In the script, without a test. No damage that the tests make gives an extended code. |
-| `user_version` is read before `quick_check` | In the script, without a test. The number is not judged before M0-25, and `quick_check` refuses a damaged header too. |
-| A new file is refused for its mode, and not only for its owner | No file system of a test ignores a chmod. The check is the same function. M0-23 ran this case by hand for the directory. |
-| The errors of closing a new file, of looking at it right after, and of closing a connection are returned | They do not fail on a local disk. |
-| An `os.Lstat` that fails for another reason than a missing file ends the open | The directory would have to lose its permissions after `datadir.Open`. |
-| The WAL test fails on a full disk, with SQLite's reason | No full disk was available. |
+| `Close` closes the readers before the writer | The other order leaves the same files and rows. The area spec wants this one. |
+| A new file is refused for its mode, and not only for its owner; such a refusal of `signalbox.db` ends the open | No file system of a test ignores a chmod, and `wal-check.db`, made in the same way, is refused first. M0-23 ran the case by hand for the directory. |
+| The errors of closing a connection and a new file are returned | They do not fail on a local disk. |
+| An `os.Lstat` that fails for another reason than a missing file ends the open, in `checkPrivate` and in `fileSize` | The directory would have to lose its permissions after `datadir.Open`. |
+| A log of 1 to 32 bytes counts as content | It is shorter than its own header and holds no commit, so either answer loses nothing. |
+| The WAL test runs before the log is looked at | Both refuse, and neither changes anything. M0-53 has a test for the order. |
 | The holder of the directory is the caller | A rule in the comment. The store cannot see the lock. |
 | No subprocess and no network call inside `WriteTx`; no code opens the database files | Rules in the comments. For the second, `should_keep_the_lock_of_a_writer_when_the_store_is_opened_again_in_the_process` fails if `Open` itself does it. |
 
+The four rules that only M0-53 has are in its notes.
+
 ## Checked by hand
 
-- **Kills.** A small program outside the repository opens the store in a new directory. 200 first starts were killed at
-  moments spread over 1.2 times the length of a start, about 7 ms. Among what was left: 22 times nothing, 19 times a
-  `signalbox.db` of 0 bytes, 9 times one in WAL mode without side files, 96 times one with them, and 54 times files of
-  `wal-check.db`, two of them with a `-journal`. Each of the 200 next starts worked and left only `signalbox.db`.
-- **No journal.** `inotifywait` on the directory during a first start: SQLite makes and deletes `wal-check.db-journal`, and
-  for the database only `signalbox.db`, `-wal` and `-shm` appear. Without the connection of its own, a run in the scratch
-  module stopped with a debugger before the journal is deleted left `signalbox.db-journal`, and every read-only open failed
-  with code 776.
-- **A damaged `-wal`.** Six bytes of its first frame overwritten: `Open` works and finds 300 of 301 rows. The committed row
-  is lost, and nothing says so. SQLite treats a frame with a wrong checksum as the end of the log. `spec.md` has it under
-  "Edge Cases".
+A small program outside the repository opens the store in disposable directories. The runs on the whole are in the notes of
+M0-53. On this part alone, after the split:
 
-The numbers are from `3b6c00a`. The kills and the watch were repeated on `cf17e3c`: again each of 200 next starts worked,
-and no `signalbox.db-journal` appeared. The damaged `-wal` was tried on `3b6c00a` only.
+- **Kills.** A tracer kills a start at its first, second, third file system call and so on, until a start ends by itself. The
+  next two starts must work, and every promised row must be there.
+
+  | Start | Kills | Later starts that failed |
+  |---|---|---|
+  | In a new directory | 315 | 0 |
+  | With a backup in the place of the database | 308 | 0 |
+  | With the journal of a kill during the change to WAL mode | 325 | 0 |
+
+- **A log without its database**, missing and empty: refused, and every file is byte-identical.
+- **A full disk**, on the whole; this part has the same code for it. A tmpfs in a user namespace, filled until 0, 4, 16 and
+  40 KB were free, with a new directory, a database, and a database with a log: 12 refusals, all
+  `cannot write to DIR: database or disk is full (13)` or `disk I/O error (4874)`. The files are byte-identical, and with
+  room again every start works and every row is there. With 60 KB free the start works.
+- **Shared memory that cannot be mapped**, by a tracer that lets `mmap` fail: `*WALError` with code 5386. **Locks that
+  cannot be taken**: `cannot write to DIR: database is locked (5)`.
+- **A sort of 24 MB** on a connection of the reader opens a file without a name in `TMPDIR` of 24,156,036 bytes. With
+  `temp_store` MEMORY it opens none.
+
+## This part alone
+
+At the commit that takes out the check of the content, on linux/amd64:
+
+- `gofmt -l cmd internal tools` prints nothing. `go vet ./...` and `go vet -tags=integration ./...`: exit 0
+- `go test -race -count=1 -tags=integration ./internal/store`: pass; 95.8 % of the statements
+- `make ci` and `make test-nocgo`: exit 0
+- Rules broken on purpose: 7 of 110 without a test, all in the table above
 
 ## Modes of the side files
 
@@ -240,7 +254,7 @@ M0-17.
 
 ## Checks
 
-On the final code, all with exit 0 in the worktree unless the table says more:
+On the whole, at `d4cb787`, all with exit 0 in the worktree unless the table says more:
 
 | Command | Result |
 |---|---|
@@ -251,7 +265,7 @@ On the final code, all with exit 0 in the worktree unless the table says more:
 | `go test -race -count=1 -tags=integration` of `internal/store`, `internal/private`, `internal/datadir` | Pass |
 | `CGO_ENABLED=0 go test -count=1 -tags=integration ./internal/store/...` | Pass |
 | `go test -race -count=20 -tags=integration ./internal/store` | Pass |
-| `go test -cover -tags=integration` of the three packages, without `-count` | Pass; 95.5 % of the statements of `internal/store` |
+| `go test -cover -tags=integration` of the three packages, without `-count` | Pass; 96.7 % of the statements of `internal/store` |
 | `darwin/arm64` with cgo off: `go build ./...`; `darwin/arm64`, `darwin/amd64` and `linux/arm64`: `go vet -tags=integration ./...` | 0 |
 | `go list -deps ./cmd/signalbox`, searched for `modernc` | Prints nothing |
 | `go mod verify`, `GOFLAGS=-mod=readonly go mod tidy -diff` | `all modules verified`; prints nothing |
@@ -259,66 +273,87 @@ On the final code, all with exit 0 in the worktree unless the table says more:
 | `grep -nE '^(go\|toolchain) ' go.mod` | Only `go 1.27.0` |
 | `make fmt-check`, `mod-check`, `adr-check`, `vet`, `test`, `build`, `test-nocgo`, `ci` | 0 |
 
-`HOME` was an empty directory, and it was empty afterwards.
+`HOME` was an empty directory, and it was empty afterwards. `go.mod` and `go.sum` did not change after `4c1c282`, so the
+audit was not repeated for the fixes.
 
-Not checked: the tests on macOS (M2-65), a file system without WAL support (M2-66; the test uses a part of SQLite that has
-no shared memory instead), a loss of power, a full disk, and a run as root.
+Not checked: the tests on macOS (M2-65), a real file system without WAL support (M2-66; the test uses a part of SQLite that
+has no shared memory instead), a loss of power, and a run as root.
+
+## Changes of the area spec
+
+`591072f` changes [`tasks/store-schema-v1/spec.md`](../store-schema-v1/spec.md), before the code that follows it. `94fdffc`
+only moves three rows, so that it merges with what `develop` changed there since. Nobody has approved these changes: the
+gate names an earlier commit.
+
+| Section | Change |
+|---|---|
+| Head | A row "Changed" that points here |
+| 2.2 | `signalbox.db-journal` belongs to the database too |
+| 2.3 | A directory with a narrower mode than 0700 is refused too, and a file with a narrower one than 0600. The message for a file system that does not keep a mode. |
+| 3.1 | Every name has `mode=rw` or `mode=ro` |
+| 3.2 | `temp_store` MEMORY on both handles |
+| 3.3 | Step 2 removes `wal-check.db-journal` too. Step 4 checks `signalbox.db-journal`. Step 5 refuses a log without its database, and lets SQLite undo a write that was cut off. A log or a journal of another file cannot be told apart. |
+| 3.4 | Failure 3 only for what shows that WAL does not work, with the reason and other advice; `cannot write to <dir>`. Failure 5 for a log without its database too; `cannot be checked`. Both new messages are in the rows of failures 3 and 5, because the card of M0-35 counts ten failures. |
+| 8.1, 8.3 | Word by word under "Open decisions" |
+| 9.2 | Three new rows of defaults, and "without a log" in the one about a missing database |
+| 12 | The line for M0-24 counts the causes of failure 5 again |
 
 ## Deviations
 
-- Size, by `wc -l` with comments and blank lines. The card expects about 245 lines of production code. The whole is over the
-  limit of 400, so it is committed in the two parts of the split point:
-
-  | Part | `internal/store` | `internal/private` | `internal/datadir` | Sum |
-  |---|---|---|---|---|
-  | 1, up to `5ad9d7e` | 375 | 106 | 39 fewer | 442 |
-  | 2, after it | 151 more | 0 | 0 | 151 |
-  | Both | 526 | 106 | 39 fewer | 593 |
-
-  Part 1 is 42 lines over 400 when the new package counts, which holds what left `internal/datadir`, `CreateFile` and the
-  doc comments. Nothing was squeezed. If the limit is meant for each branch, part 2 can move to a branch of its own:
-  `5ad9d7e` builds and passes its tests alone.
-- Beside it: 1640 lines of tests (the card expects about 490), 69 lines of `go.mod` and `go.sum`, and `spec.md` and this
-  file.
-- The card names 15 tests. All are here under their names. The other tests are for cases that `spec.md` names.
+- Size: "The split". Beside the 400 lines of production Go this part has 1451 lines of tests in `internal/store` (the card
+  expects about 490 for the whole) and 69 lines of `go.mod` and `go.sum`.
+- The card names 15 tests. All are in this part or in M0-53 under their names. The other tests are for cases that the specs
+  name.
 - Card and area spec differ in two points, and the area spec is followed. The card asks for busy 0 from the checkpoint of
   the WAL test; the area spec also wants as many pages copied as logged. The card lets `Open` take the path of the
   database; section 3.3 of the area spec checks the whole directory, so `Open` takes that and adds the name.
-- `spec.md` goes beyond the area spec in eight points and gives a reason for each. The area spec is not changed.
-- `internal/datadir` changed, a package of M0-23: `refusal` and `shellWord` moved to `internal/private`.
-  `datadir.RefusedError` is a second name for the same type. Its tests pass unchanged.
-- `2b5802b` and `9619dc1` dropped the read of `user_version`, because nothing uses the number yet. That was a mistake: the
-  card asks for the read. `feaf0d9` and `cf17e3c` put it back.
 
-## Follow-ups
+## For later tasks
 
-- M0-25: the comparison of `user_version` goes into `findDamage` in `damage.go`, where the number is read. A backup is a new
-  file, so `private.CreateFile` fits, or `private.CheckFile` after `VACUUM INTO`. `newestBackup` knows the form of the
-  names. If M0-25 writes them, one constant should hold the form.
 - M0-31: `Store.reader` is not exported. `WriteTx` gives the function a context, and the function has to use it.
+- M0-32: the write function gets a handle that remembers the first error of the transaction and returns it for every later
+  statement. With the plain `*sql.Tx`, a function that ignores an error can have a row committed although `WriteTx` returns
+  an error (finding R-4).
 - M0-35: hold the directory with `datadir.Open` before `store.Open`, and end reads and writes before `Close`, which does not
-  wait. `errors.As` finds the errors; an error can have more than one line when closing fails too.
-- M2-63: the messages beyond the area spec are `cannot be checked (...)`, `cannot be private`, `it is missing or empty, but
-  signalbox.db-wal has content`, and SQLite's reason in the WAL message. A damaged `-wal` loses commits without a message
-  ("Checked by hand"); that task can decide whether to look for it.
+  wait. `errors.As` finds the errors; an error can have more than one line when closing fails too. Two starts without that
+  lock lost no row in 60 rounds of kills, but 208 of the starts failed with a wrong reason.
+- M2-63: `cannot write to`, `cannot be opened` or `cannot be checked`, and `cannot be private` are messages of this task
+  that have no number of their own in section 3.4.
+- M2-66: on a file system where locks cannot be taken at all, the message is `cannot write to DIR: database is locked (5)`.
+  It does not say that the file system is the cause.
 - `sqlite.StrictPragmas(true)` holds for the process. Whoever opens another database with the driver gets it too.
-- Whoever next changes the area spec can take over the eight points.
 
 ## Last verified state
 
-The implementer ran every check above on `cf17e3c`, the last commit that changes code. The commit of this file changes none.
-An independent review and a verification follow. The fixer or the orchestrating session records their results here.
+The fixer ran the checks above on `d4cb787` and on this part alone. An independent verification of the three parts follows.
 
 ## Open decisions
 
-- Owed: a second verification by Fable before a merge into `main` is proposed. The owner let Opus do the final verification until Fable is available again on 2027-01-01.
+- **For the owner: section 8 of the area spec, the recovery plan, has changed** since the commit that gate M0-18 names
+  (`0800fa5`). The plan still waits for a person's confirmation (section 8.5). The three changes, word by word:
+
+  1. Section 8.1, row "Somebody deletes or moves `signalbox.db`", second column.
+     Before: "Every table. The daemon takes a missing file for a first start and makes an empty database without a message."
+     Now: "Every table. If `signalbox.db-wal` stayed and has content, the daemon refuses to start (failure 5 of section
+     3.4). If not, it takes the missing file for a first start and makes an empty database without a message."
+  2. Section 8.3, the commands of the restore.
+     Before: `for f in signalbox.db signalbox.db-wal signalbox.db-shm; do`
+     Now: `for f in signalbox.db signalbox.db-wal signalbox.db-shm signalbox.db-journal; do`
+  3. Section 8.3, the note about the files.
+     Before: "All three files move together. If the old `-wal` stayed beside the restored file, SQLite would find a log that
+     belongs to another database."
+     Now: "All four files move together, each if it exists. If the old `-wal` or `-journal` stayed beside the restored file,
+     SQLite would write what it holds into that file, without a message. Run for M0-24: the log of another database left 1 of
+     301 rows, and an old journal cut a restored file from 671744 to 20480 bytes. The backup itself stays good."
+
 - The recovery plan of the store (section 8.5 of [`tasks/store-schema-v1/spec.md`](../store-schema-v1/spec.md)) is not
   confirmed by a person. Until it is, nobody proposes a merge of store code into `main`.
+- Owed: a second verification by Fable before a merge into `main` is proposed. The owner let Opus do the final verification
+  until Fable is available again on 2027-01-01.
 - What happens with a damaged database is an open question to the owner. The default holds: refuse, and change nothing.
 - The 13 modules that only `go.sum` names are open rows of gate M0-17. The plan goes on with them until the owner answers.
-- The eight points of [`spec.md`](spec.md#beyond-the-area-spec) that the area spec does not have. Nobody has confirmed them.
 
 ## Next action
 
-An independent review of this branch against `spec.md`. After it and the fixes, the orchestrating session merges the branch
-into `develop`. M0-25 and M0-26 build on it.
+An independent verification of M0-52, M0-24 and M0-53. Then the orchestrating session merges them into `develop` in this
+order. M0-25 and M0-26 build on them.
