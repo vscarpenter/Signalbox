@@ -129,8 +129,9 @@ func hasJSONType(r *http.Request) bool {
 	return !given || strings.EqualFold(charset, "utf-8") // the decoders read UTF-8
 }
 
-// isDevOrigin reports whether origin is what a browser sends as the Origin of a
-// page that a server on this machine serves over http under a port.
+// isDevOrigin reports whether origin is http:// with one of the names of
+// loopbackHosts and a port, written as a browser writes it. A path, a user, a
+// wildcard or a name in capitals would never match the Origin of a request.
 func isDevOrigin(origin string) bool {
 	host, isHTTP := strings.CutPrefix(origin, "http://")
 	port := host[strings.LastIndexByte(host, ':')+1:]

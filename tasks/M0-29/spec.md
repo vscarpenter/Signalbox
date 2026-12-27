@@ -36,8 +36,8 @@ deadline, so a client that does not read its refusal cannot keep the connection.
 | `Origin` | every method under `/api` | `Origin` is absent, or was sent once and is `http://` followed by the value of `Host`, or is the development origin | 403 `FORBIDDEN_ORIGIN` |
 | Content type | `POST`, `PUT`, `PATCH`, `DELETE` on every path | `Content-Type` was sent once and `mime.ParseMediaType` reads `application/json` in it, without an error; a `charset`, if there is one, is `utf-8` in any letter case | 415 `UNSUPPORTED_MEDIA_TYPE` |
 
-The first refusal is the answer. A refusal is the envelope of `routes.md` section 4 on every path. Its message is a fixed
-sentence that repeats nothing of the request. No handler runs and nothing of the daemon reads the body.
+The first refusal is the answer. A refusal is the envelope of `routes.md` section 4 on every path. Its message is a
+fixed sentence that repeats nothing of the request. No handler runs and nothing of the daemon reads the body.
 
 ### The response headers
 
@@ -140,7 +140,7 @@ All tests are in `internal/api`. "I" marks the integration tier, with a real lis
 | 1 | A `Host` that is not one of the three with the bound port is refused on every method and path, the stream included. | `should_refuse_get_and_stream_when_host_header_is_not_allowed`, `should_refuse_every_method_and_path_when_host_header_is_not_allowed`, `should_pass_when_host_is_a_loopback_name_with_the_bound_port`, `should_refuse_when_host_names_a_loopback_address_on_a_port_other_than_the_bound_one`, `should_refuse_every_host_when_the_server_does_not_listen`, I: `should_answer_by_the_host_of_the_wire_when_a_raw_request_arrives`, I: `should_refuse_options_star_when_host_is_not_allowed` |
 | 2 | A request target that names a host is refused. | `should_refuse_when_the_request_target_names_a_host`, I: `should_answer_by_the_host_of_the_wire_when_a_raw_request_arrives` |
 | 3 | Under `/api`, a `Sec-Fetch-Site` other than `same-origin` and `none` is refused for every method. | `should_refuse_post_when_sec_fetch_site_is_cross_site`, `should_refuse_get_when_sec_fetch_site_is_cross_site_or_same_site` |
-| 4 | Under `/api`, an `Origin` other than the daemon's own is refused. | `should_refuse_when_origin_differs_from_host_or_is_null` |
+| 4 | Under `/api`, an `Origin` other than the daemon's own is refused, for every method. | `should_refuse_when_origin_differs_from_host_or_is_null`, `should_refuse_every_method_when_origin_is_foreign` |
 | 5 | A header that is sent twice or empty is refused, on the wire too. | `should_refuse_when_a_checked_header_is_sent_twice`, I: `should_refuse_a_header_that_is_sent_twice_or_empty_when_it_arrives_on_a_connection` |
 | 6 | A client without either header passes, and so does the page of the daemon. | `should_pass_when_request_has_neither_sec_fetch_site_nor_origin`, `should_pass_when_the_page_of_the_daemon_asks` |
 | 7 | A foreign origin gets its refusal and not the 404. No spelling of a path leads a foreign origin to a row. A path of the page is not checked for its origin. | `should_refuse_foreign_origin_when_api_path_is_unknown`, `should_refuse_a_foreign_origin_when_any_spelling_of_the_path_is_under_api`, I: `should_refuse_a_foreign_origin_when_the_path_of_the_wire_is_unclean`, `should_leave_the_origin_alone_when_the_path_is_outside_api` |
