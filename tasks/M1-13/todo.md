@@ -37,6 +37,7 @@ person and of the system, so that parser and collector tests prove behavior agai
 - [x] The four changes that M0-05 did not notice, in a copy
 - [x] `docs/testing.md`; project checks; self-review; staged diff inspected; commit
 - [x] Findings of the independent review: tests, red run, fixes, green run, checks
+- [x] The three minor points that the verification left
 
 ## Acceptance criteria
 
@@ -172,13 +173,13 @@ rests on the git documentation, not on a run.
 
 ## Deviations
 
-- The test files are named `gitfix_integration_test.go` and `realgit_integration_test.go`. The card leaves out
-  `_integration`, but `docs/testing.md` asks for it.
+- The test files are named `gitfix_integration_test.go`, `escape_integration_test.go` and
+  `realgit_integration_test.go`. The card leaves out `_integration`, but `docs/testing.md` asks for it.
 - The file name with a byte that is not UTF-8 is only in the index, not on disk, because not every file system can
   store it.
-- Size after the review: 226 lines for the helper, 154 without comments and blank lines. Not counted toward the
-  limit: 834 lines of tests and 10 lines in `docs/testing.md`. The tests are longer than the card's estimate of 220
-  lines because of the hostile environment, the four parser changes, the facts of M0-05 and the review.
+- Size after the verification: 227 lines for the helper, 154 without comments and blank lines. Not counted toward
+  the limit: 870 lines of tests and 11 lines in `docs/testing.md`. The tests are longer than the card's estimate of
+  220 lines because of the hostile environment, the four parser changes, the facts of M0-05 and the review.
 
 ## Review
 
@@ -203,6 +204,34 @@ All checks listed under "Checks" ran again on the fixed code, exit 0. So did
 `go test -race -count=20 -tags=integration ./internal/testutil/gitfix/ ./internal/gitparse/`, and both packages with
 `TMPDIR` inside a throwaway repository, whose `HEAD` and index did not change.
 
+### Points of the verification
+
+The independent verification of `c20c856` passed and left three minor points.
+
+| Point | Action | Evidence |
+| --- | --- | --- |
+| `TryGit` returned an ordinary error when git could not be started | Fixed | `should_fail_the_test_when_git_cannot_be_started`, in the new container `TestTryGit`. Red: `failure = "", want one that says git did not run`. An error that is not an `*exec.ExitError` now fails the test, and the comment says so. |
+| Test file of 535 lines; `TestEscape` nested four levels | Fixed in part | The four tests on paths and repositories outside the fixture are in `escape_integration_test.go` (133 lines), unchanged except that `checkMissing` holds the inner loop, so `TestEscape` nests three levels. `gitfix_integration_test.go` still has 438 lines, over the 400 that are flagged. The rest was left whole: getting below 400 means moving more tests. |
+| Four subtests need an absolute `TMPDIR` | Documented | One sentence under "Git fixtures" in `docs/testing.md`. With `TMPDIR=reltmp` the compiled tests of the helper fail in exactly four subtests: one each of `TestEscape` and `TestPath`, two of `TestEscapeThroughSymlink`. |
+
+The first point in a copy with the old body of `TryGit`: `go test -count=1 -tags=integration -run '^TestTryGit$'
+./internal/testutil/gitfix/`, exit 1, `gitfix_integration_test.go:393: failure = "", want one that says git did not
+run`. In a second copy `Write` wrote outside the fixture before its check; `TestEscape` failed with
+`Write("../outside") created /tmp/...`, so `checkMissing` still notices a file.
+
+No test was lost by the move. `go test -tags=integration -list '.*' ./internal/testutil/gitfix/` prints the same names
+before and after, plus `TestTryGit`. That command leaves out subtests, so the names in the output of `go test -v` were
+compared as well: 41 before, 43 after, the two new ones being `TestTryGit` and its subtest.
+
+The checks on the changed code, all exit 0, with their last line:
+
+| Command | Last line |
+| --- | --- |
+| `make fmt-check` | prints nothing |
+| `make test` | `ok github.com/vscarpenter/Signalbox/internal/testutil/gitfix 1.473s` |
+| `make test-nocgo` | `ok github.com/vscarpenter/Signalbox/internal/testutil/gitfix 0.394s` |
+| `go test -race -count=1 -tags=integration ./internal/testutil/gitfix/ ./internal/gitparse/` | `ok github.com/vscarpenter/Signalbox/internal/gitparse 1.247s` |
+
 ### Follow-ups
 
 None deferred. For the tasks that use the helper:
@@ -212,12 +241,14 @@ None deferred. For the tasks that use the helper:
 
 ## Resuming From Here
 
-- Last verified state: 2026-12-26, branch `test/git-fixture-helper`, on top of `6d27daf`. The review findings are
-  fixed and the checks above ran on the committed code; only this file changed after them. Nothing is pushed.
+- Last verified state: 2026-12-26, branch `test/git-fixture-helper`, on top of `6d27daf`. The independent
+  verification passed at `c20c856`. One commit after it closes the three points that it left; the checks under
+  "Points of the verification" ran on that code, and only this file changed after them. Nobody but the author has
+  read that commit. Nothing is pushed.
 - Open decisions: none that block. For later tasks:
   - The scan that allows `os/exec` only in `internal/proc` has to exempt `internal/testutil/`.
   - A fixture has no `.git/hooks` directory. `Write` creates it, but writes files without the executable bit, so a
     planted hook also needs `os.Chmod` on its `Path`.
   - The collectors spec will fix the command list. If it adds a flag, the commands in
     `realgit_integration_test.go` have to follow.
-- Next action: verification of the branch, then the merge into `develop`.
+- Next action: the merge into `develop`.

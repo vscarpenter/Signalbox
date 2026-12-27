@@ -34,6 +34,7 @@ date, so your own git configuration has no effect and the same steps give the sa
 - Compare a commit id with the one that `Commit` returned or with a second build, never with a literal id. A later
   git can give other ids.
 - Without git on the `PATH` such a test fails. It is never skipped.
+- The tests that build git fixtures expect `TMPDIR`, when it is set, to be an absolute path.
 
 ## Time
 

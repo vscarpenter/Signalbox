@@ -199,9 +199,10 @@ func (f *Fixture) Git(worktree string, args ...string) []byte {
 }
 
 // TryGit is Git for a command that is meant to fail, such as a merge with a
-// conflict. The error holds what git wrote to standard error, or to standard
-// output when that is all there is. A directory that git cannot run in still
-// fails the test.
+// conflict. An error means that git ran and failed. It holds what git wrote to
+// standard error, or to standard output when that is all there is. When git
+// does not run, for example because the directory is missing or is a file, the
+// test fails.
 func (f *Fixture) TryGit(worktree string, args ...string) ([]byte, error) {
 	f.t.Helper()
 	cmd := exec.Command(f.git, args...)
@@ -215,12 +216,12 @@ func (f *Fixture) TryGit(worktree string, args ...string) ([]byte, error) {
 		return output, nil
 	}
 	var exit *exec.ExitError
-	if errors.As(err, &exit) {
-		reason := exit.Stderr
-		if len(reason) == 0 {
-			reason = output
-		}
-		err = fmt.Errorf("%w: %s", err, reason)
+	if !errors.As(err, &exit) {
+		f.t.Fatalf("gitfix: git did not run in %q: %v", worktree, err)
 	}
-	return output, fmt.Errorf("git %q in %s: %w", args, worktree, err)
+	reason := exit.Stderr
+	if len(reason) == 0 {
+		reason = output
+	}
+	return output, fmt.Errorf("git %q in %s: %w: %s", args, worktree, err, reason)
 }
