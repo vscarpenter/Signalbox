@@ -36,6 +36,7 @@ approve once.
 - [x] Try the facts and recipes that can be tried on this machine
 - [x] Write the spec and the three records
 - [x] Green run, self-review, staged diff inspected, commit
+- [x] Independent review: 14 findings checked, reproduced where possible, and fixed
 
 ## Acceptance criteria
 
@@ -82,7 +83,7 @@ inside C10 and printed nothing.
 The code blocks of the spec were then taken out of the document by a second script (`<scratch>/run_blocks.py`) and run
 in a new clone of the branch: the Go block builds, vets and is formatted; the fresh-clone block exits 0 under
 `bash -e`; the `adr-check` recipe exits 0; the three example rows of the acceptance table match the rules of section
-10; the listening line matches its pattern; both example lines of `status` have seven fields.
+10; the listening line matches its pattern; each example line of `status` has seven fields.
 
 Project checks in the worktree, all exit 0, although no code changed: `gofmt -l cmd internal` (prints nothing),
 `go vet ./...`, `go build ./...`, `go test -race -count=1 ./...`,
@@ -121,7 +122,7 @@ Read, not run: the sources listed in section 20 of the spec.
 | Chromium cannot start | 5.2 |
 | Browser install target; record checks | 5.1: `e2e-browser`, `adr-check` |
 | `@types/node` is not in the baseline | 5.1, rule 3 |
-| `ci` calls `release-check` | 5.2, step 16 |
+| `ci` calls `release-check` | 5.2, step 15 |
 | Development origin, proxy form | 8.5 |
 | Who reports a missing UI | 7.4, 8.3; ADR-0001 |
 | `status` format, no address flag | 8.6 |
@@ -140,7 +141,7 @@ From the task card:
 
 - `@types/node`: the card says that `typecheck` covers `web/e2e/` after gate M0-17. The orchestrator's note replaces
   that, and the spec follows the note.
-- Length: the spec has about 800 lines, where the card estimates 400. Nothing in it is production code: 0 lines count
+- Length: the spec has about 900 lines, where the card estimates 400. Nothing in it is production code: 0 lines count
   toward the limit. ADR-0012 has 82 lines, slightly over the page.
 - `docs/adr/README.md` is not edited. Its own rule 3 says that a row does not change when its record is written.
 
@@ -161,11 +162,51 @@ The first reads and the red run came before the first version of this file; no d
 
 None is confirmed by the owner. They are in section 18 of the spec, with what changes otherwise.
 
+## Review
+
+An independent reviewer read commit `53e1b29`. It reported 7 IMPORTANT and 7 NIT findings, and no BLOCKING one. All 14
+were valid and are fixed in the commit that adds this section. Sections are those of the spec.
+
+| Finding | Severity | Action | Evidence |
+|---|---|---|---|
+| R-1 `status` needs a repo name that a task lacks | IMPORTANT | Fixed, 8.6, FC-33 | In the M0-10 draft `TaskCard` has `repoId` and only `Repo` has `displayName`. Three requests are named, with the repos last and not first as the reviewer proposed: a repo registered between the two reads would otherwise be missing. An id without a repo is printed itself. |
+| R-2 No type for `.html` | IMPORTANT | Fixed, 7.3, FC-30 | The old text sent every other extension as `application/octet-stream` |
+| R-3 Vite inlines small assets | IMPORTANT | Fixed, 7.2 | Reproduced with Vite 8.4.2: the logo and a 900-byte font became `data:` URIs and no file was written. With `assetsInlineLimit: 0` both are files. The code of 8.4.6 has the limit 4096 and the same comparison. |
+| R-4 Untested web files missing from the figure | IMPORTANT | Fixed, 9.2, 17, FC-18, ADR-0012 | Vitest 5.1.2: the type file says so, `getUntestedFiles` returns an empty list when `coverage.include` is not set, and `json-summary` is not a default reporter. Read, not run: the coverage package is not installed here. |
+| R-5 307 from the mux | IMPORTANT | Fixed, 7.3, FC-31 | Run with Go 1.27.5: `/assets/../x` and `/tasks//abc` give 307, `/assets/%2e%2e/x` and `/assets/..%2fx` reach the handler. The 307 is accepted, as in ADR-0003. |
+| R-6 Open cases of `status` | IMPORTANT | Fixed, 8.6, FC-32, FC-33 | Texts for zero and for less than a cent, a deadline of 5 seconds, and one row for each failure. The rule for ` requested` uses `requestedAt`: the draft sets `observed` to null after a request, so a rule for a non-null `observed` alone would miss an unconfirmed resume. |
+| R-7 Behavior without a criterion | IMPORTANT | Fixed, 16 | FC-25 to FC-31. The line on a missing UI belongs to whichever of M0-35 and M0-37 merges second. |
+| R-8 `release-check` not reached without Chromium | NIT | Fixed, 5.2, 6.4 | `release-check` is step 15 and `e2e` is step 16, the last one |
+| R-9 FC-06 passes on a dirty tree | NIT | Fixed, 16 | In a repository with an untracked file the old command exits 0 and the new one 1 |
+| R-10 `flag.Int` takes `010`, `0x10`, `1_000` | NIT | Fixed, 8.2, FC-11 | Run: 8, 16 and 1000. `strconv.ParseUint` in base 10 gives 10 for the first and refuses the others, `+5` and an empty value. |
+| R-11 `web` and `.PHONY` | NIT | Fixed, 5.1, rule 7 | GNU Make 4.4.1 without the entry: "'web' is up to date" and nothing runs. With it the recipe runs each time. |
+| R-12 `docs/api/routes.md` missing | NIT | Fixed, 5.1, 6.1 | Card of M1-03 |
+| R-13 D-05 without the simulator part | NIT | Fixed, 18 | Plan section 2, options (a) and (c) |
+| R-14 V3-28 shown as covered | NIT | Fixed, 12, 19 | ADR-0025, consequences |
+
+Red and green: `<scratch>/review-checks.sh` has one check for each finding and one for the order of the FC ids. On `53e1b29`
+the 14 checks failed, exit status 1. After the fixes: `failed: 0`, exit status 0. The check for R-9 takes the command out of
+the table and runs it in a repository with a stray file.
+
+## Follow-ups
+
+The cards of these tasks do not have the points below. Each task takes them from the spec, which it links:
+
+| Task | Point |
+|---|---|
+| M0-35 | Base-10 parsing: `0x10` and `1_000` join the table of malformed values. A case for a `--data-dir` that resolves to the default directory (FC-28). |
+| M0-36 | `build: { assetsInlineLimit: 0 }`, and `web` in `.PHONY` |
+| M0-37 | 307 for a plain `..` in its dot-dot test, and `text/html` for `index.html` in its content-type test |
+| M0-41 | `coverage.include`, the reporter `json-summary`, and one real report with an untested file |
+| M1-33 | The question on its card, whether Vite inlines the logo, is answered: yes by default. M0-36 has switched it off by then. |
+| M1-44 | The third request, `GET /api/v1/repos`, and four tests that its card does not name: `should_exit_1_when_daemon_does_not_answer_in_time`, `should_print_repo_id_when_no_repo_matches`, `should_print_requested_when_control_is_not_confirmed`, `should_print_the_source_when_cost_is_zero_or_below_a_cent` |
+| M2-65 | Its line in `ci` goes before `e2e`, not at the end |
+
 ## Last verified state
 
-2026-12-26, on this branch: the checks, the code blocks and the project checks above passed on the committed content,
-run by the implementer. Nothing is pushed. An independent review and a verification follow; whoever closes them records
-the results here.
+2026-12-26, on this branch, after the review fixes and run by the fixer: `checks.sh` (the orchestrator's `adr-checks.sh`
+included), `review-checks.sh`, the code blocks in a new clone, and the project checks listed under "Green run" all pass.
+Nothing is pushed. A verification of the fixes by someone else has not been done.
 
 ## Open decisions
 
@@ -179,5 +220,5 @@ the results here.
 
 ## Next action
 
-Independent review of the branch, then the merge into `develop`. Gate M0-18 reads the spec and sets the status of the three
+Verification of the review fixes, then the merge into `develop`. Gate M0-18 reads the spec and sets the status of the three
 records.

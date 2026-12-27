@@ -37,7 +37,7 @@ Each task writes its own short `tasks/<task-id>/spec.md`, which links the sectio
 |---|---|
 | M0-19 | [5](#5-makefile) (`ci`, `mod-check`, `adr-check`), [6](#6-ci-jobs) (jobs `go`, `nocgo`, `fresh-clone`) |
 | M0-35 | [8.1](#81-rules-for-every-command) to [8.5](#85-the-development-origin) |
-| M0-36 | [5](#5-makefile) (web targets), [7.2](#72-the-placeholder) (what `web/public/` may hold), [8.5](#85-the-development-origin) |
+| M0-36 | [5](#5-makefile) (web targets), [7.2](#72-the-placeholder) (`web/public/`, asset inlining), [8.5](#85-the-development-origin) |
 | M0-37 | [7](#7-embedded-ui-and-static-handler) |
 | M0-40 | [5](#5-makefile) (`e2e`, `e2e-browser`), [8.3](#83-what-serve-prints) (the listening line), [8.4](#84-simulate-mode-and-the-data-directory) |
 | M0-41 | [5.2](#52-make-ci), [6](#6-ci-jobs) (jobs `web`, `gen-check`, `e2e`), [9](#9-coverage), [10](#10-acceptance-table) |
@@ -108,8 +108,8 @@ Every target runs from the repository root. GNU Make is the only supported make.
 | `recorder` | `CGO_ENABLED=0 go build -o bin/hookrecorder ./tools/hookrecorder` | - | M0-06 |
 | `mod-check` | `GOFLAGS=-mod=readonly go mod verify`, then `GOFLAGS=-mod=readonly go mod tidy -diff` | - | M0-19 |
 | `adr-check` | The four `sh` blocks under "Checks" in [`docs/adr/README.md`](../../docs/adr/README.md), read from that file; fails if they print anything (recipe below) | - | M0-19 |
-| `gen` | `go run ./internal/tools/gents -out web/src/types/api.ts` | - | M0-22 |
-| `gen-check` | `go run ./internal/tools/gents -check web/src/types/api.ts` | - | M0-22 |
+| `gen` | `go run ./internal/tools/gents -out web/src/types/api.ts`. From M1-03 the same command also writes `docs/api/routes.md`; the recipe does not change. | - | M0-22 |
+| `gen-check` | `go run ./internal/tools/gents -check web/src/types/api.ts`. From M1-03 the same command also checks `docs/api/routes.md`; the recipe does not change. | - | M0-22 |
 | `web-install` | `cd web && npm ci --ignore-scripts`, only when the lockfile is newer than the last install (recipe below) | Node | M0-36 |
 | `web` | `cd web && npm run build` (Vite; writes `web/dist/`) | Node | M0-36 |
 | `lint` | `cd web && npm run lint` (Biome, all of `web/`, `web/e2e/` included) | Node | M0-36 |
@@ -144,6 +144,9 @@ Rules:
    `npm run dev` in `web/`.
 6. `adr-check` (recipe below) fails when the four checks print a line, because they do not report by exit status.
    Tried on 2026-12-26: exit 0 on `develop`, and exit 2 with the file named when a record has a wrong status.
+7. Every target of the table is listed in `.PHONY`. For `web` this is not a matter of style: the directory `web/` exists,
+   and without the entry `make web` prints "'web' is up to date" and builds nothing (run on 2026-12-26). `make e2e` and
+   `make release-check` would then embed an old UI. The install rule is a real file and is not listed.
 
 The install rule and the recipe of `adr-check`:
 
@@ -152,6 +155,8 @@ WEB_INSTALLED := web/node_modules/.package-lock.json
 
 $(WEB_INSTALLED): web/package-lock.json
 	cd web && npm ci --ignore-scripts
+
+.PHONY: web-install adr-check
 
 web-install: $(WEB_INSTALLED)
 
@@ -182,15 +187,16 @@ first failure stops the run with a non-zero status.
 | 12 | `web` | `web` | M0-41 |
 | 13 | `cover` | `go` | M0-41 |
 | 14 | `web-cover` | `web` | M0-41 |
-| 15 | `e2e` | `e2e` | M0-41 |
-| 16 | `release-check` | `cross` | M2-65 |
+| 15 | `release-check` | `cross` | M2-65 |
+| 16 | `e2e` | `e2e` | M0-41 |
 
 - Within one job the steps have the same order as here. The jobs themselves run side by side.
 - `fresh-clone` has no step here, because it needs a clean checkout ([6.3](#63-the-fresh-clone-job)). `macos` has none,
   because it needs a Mac.
-- **Chromium does not start.** Then `make ci` fails at step 15. There is no switch that skips it. The person or agent
-  records the exact error and the result of steps 1 to 14 in the task notes, and the step is an open gap there until the
-  hosted `e2e` job has passed. M0-40 writes the Needs decision note with the two options of finding V2-31: run the
+- **Chromium does not start.** Then `make ci` fails at `e2e`. That step is the last one, also after M2-65 has added
+  `release-check`, so every other step has run by then. There is no switch that skips it. The person or agent
+  records the exact error and the result of the steps before it in the task notes, and the step is an open gap there until
+  the hosted `e2e` job has passed. M0-40 writes the Needs decision note with the two options of finding V2-31: run the
   suite in a container, or mark it CI-only.
 - **No network.** Then `make ci` fails at step 9: both audit commands ask the npm registry. That is intended.
 - **A new advisory** can fail step 9 on a change that did not cause it. The task stops with a Needs decision note
@@ -240,7 +246,7 @@ means that the step has `working-directory: web`.
 | nocgo | Every change: `pull_request`, `push` | `make build`, `make test-nocgo` | Yes | M0-19 |
 | fresh-clone | Every change: `pull_request`, `push` | The script of [6.3](#63-the-fresh-clone-job): `go build ./...`, `go vet ./...`, `go test ./...` without Node | Yes | M0-19 |
 | web | Every change: `pull_request`, `push` | `web/`: `npm ci --ignore-scripts`; then `make web-audit`, `make lint`, `make typecheck`, `make web`, `make web-cover` | Yes | M0-41 |
-| gen-check | Every change: `pull_request`, `push` | `make gen-check` | Yes | M0-41 |
+| gen-check | Every change: `pull_request`, `push` | `make gen-check` (the TypeScript types; from M1-03 also `docs/api/routes.md`) | Yes | M0-41 |
 | e2e | Every change: `pull_request`, `push` | `web/`: `npm ci --ignore-scripts`; `web/`: `npx playwright install --only-shell chromium`; `make e2e` | Yes | M0-41 |
 | cross | Every change: `pull_request`, `push` | `web/`: `npm ci --ignore-scripts`; `make release-check` | No, unless the owner adds it to the required checks | M2-65 |
 | macos | `schedule`: `cron: '17 4 * * *'`, every night at 04:17 UTC | `make test` | No: it does not run on a pull request | M2-65 |
@@ -326,8 +332,8 @@ bare `go vet` or `go test`, because without `-tags=integration` both skip that t
 | Task | Proved by `make ci` on a developer machine | Needs a hosted run |
 |---|---|---|
 | M0-19 | Steps 1 to 7. The scan of the workflow file by `repocheck`. The fresh-clone script, run by hand in a new clone. | That GitHub accepts the file, that the three jobs are green, which Go patch release they get, and where the image keeps Node |
-| M0-41 | Steps 8 to 15, if Chromium starts | That `web`, `gen-check` and `e2e` are green, and whether the image needs more than the browser install command |
-| M2-65 | Step 16, with the binary of the local platform run | That `cross` is green, and everything about `macos` |
+| M0-41 | Steps 8 to 14, and step 16 if Chromium starts | That `web`, `gen-check` and `e2e` are green, and whether the image needs more than the browser install command |
+| M2-65 | Step 15, with the binary of the local platform run | That `cross` is green, and everything about `macos` |
 
 A hosted run needs a push, which only the owner authorises. When the local part passes, the plan marks the task `[~]`,
 and tasks that depend on it may start. The task becomes `[x]` when the owner confirms the green run. Green runs of the
@@ -387,8 +393,12 @@ embedded.
   copies `web/public/` into its output, dot-files included (run on 2026-12-26 in a scratch project). Check:
   `make web && git status --porcelain` prints nothing.
 - `web/public/` holds nothing else. A file put there gets no hash in its name, and at the root of `web/dist/` it is never
-  served. An icon or a font is imported from `web/src/` or named in `web/index.html`, so that Vite writes it to
-  `web/dist/assets/`.
+  served. An icon or a font is imported from `web/src/` or named in `web/index.html`.
+- `web/vite.config.ts` (M0-36) sets `build: { assetsInlineLimit: 0 }`. By default Vite turns an imported asset below 4096
+  bytes into a `data:` URI and writes no file. The logo has 1.4 kB, and `default-src 'self'` (M0-29) blocks a `data:` image
+  or font. With the limit 0, each asset becomes a file with a hash in its name below `web/dist/assets/`. Built on
+  2026-12-26 in a scratch project with Vite 8.4.2, once with the default and once with 0; the code of 8.4.6 has the same
+  limit and the same comparison. An import with `?inline` is not used.
 
 ### 7.3 The static handler
 
@@ -406,13 +416,19 @@ that matches answers:
 | 6 | Any other path, and `dist` has an `index.html` | 200 and `index.html` | `no-cache` |
 | 7 | Any other path, and `dist` has no `index.html` | 503 and the page of [7.4](#74-the-page-ui-not-built) | `no-store` |
 
-- The rules look at `r.URL.Path`, which is already percent-decoded. So rule 3 also stops `..`.
+- **Unclean paths.** `http.ServeMux` answers a path with `//`, or with a plain `.` or `..` segment, before these rules: 307
+  to the clean path on the same host ([ADR-0003](../../docs/adr/0003-standard-library-router.md)). So `/assets/../x` goes to
+  `/x`, and `/tasks//abc` to `/tasks/abc`. This is accepted and no layer turns it into a 404: the clean path gets its own
+  answer from the table, and no file outside `dist` is reached.
+- The rules look at `r.URL.Path`, which is already percent-decoded. The mux does not redirect an encoded `..`, such as
+  `/assets/%2e%2e/x` or `/assets/..%2fx`; rule 3 answers it with 404. Run on 2026-12-26 with Go 1.27.5.
 - Nothing else in `dist` is served. `/favicon.ico` gets the page (rule 6).
-- `Content-Type` comes from a table in the handler: `.js` is `text/javascript; charset=utf-8`, `.css` is
-  `text/css; charset=utf-8`, `.svg` is `image/svg+xml`, `.png` is `image/png`, `.woff2` is `font/woff2`, `.json` is
-  `application/json`, and any other extension is `application/octet-stream`. `mime.TypeByExtension` is not used: on Unix
-  it also reads the MIME files of the machine (`go doc mime.TypeByExtension`), so its answer can differ from one machine
-  to the next, and the answers carry `X-Content-Type-Options: nosniff` (M0-29).
+- `Content-Type` comes from a table in the handler, for `index.html` (rule 6) as well: `.html` is `text/html; charset=utf-8`,
+  `.js` is `text/javascript; charset=utf-8`, `.css` is `text/css; charset=utf-8`, `.svg` is `image/svg+xml`, `.png` is
+  `image/png`, `.woff2` is `font/woff2`, `.json` is `application/json`, and any other extension is
+  `application/octet-stream`. `mime.TypeByExtension` is not used: on Unix it also reads the MIME files of the machine
+  (`go doc mime.TypeByExtension`), so its answer can differ from one machine to the next, and the answers carry
+  `X-Content-Type-Options: nosniff` (M0-29).
 - The bodies of rules 2, 3 and 5 are one line of `text/plain`.
 - No `ETag`, no `Last-Modified` and no compression in V1.
 - A page that sees another build id after a reconnect asks for a reload: M1-35.
@@ -425,7 +441,8 @@ that matches answers:
 - The status is 503, so that a program can tell this page from the UI by the status alone.
 - `serve` also says it once on standard error ([8.3](#83-what-serve-prints)). `signalbox version` does not report it and
   keeps its one line. `serve` asks `web.HasIndex(web.Dist())`. M0-35 and M0-37 run side by side: the one that merges
-  second adds the call and its test, `should_say_that_the_ui_is_not_built_when_index_is_absent`.
+  second adds the call and its test, `should_say_that_the_ui_is_not_built_when_index_is_absent` (FC-25). It is not done
+  before that test passes.
 
 ## 8. Command surface
 
@@ -461,12 +478,16 @@ package.
 
 | Flag | Value | Default | Meaning |
 |---|---|---|---|
-| `--port` | Integer from 0 to 65535 | 4310 | The TCP port on `127.0.0.1`. 0 lets the system pick a free port. |
+| `--port` | Decimal integer from 0 to 65535 | 4310 | The TCP port on `127.0.0.1`. 0 lets the system pick a free port. |
 | `--data-dir` | Path | `SIGNALBOX_HOME`, else `~/.signalbox` | The data directory. In simulate mode the default is a new temporary directory ([8.4](#84-simulate-mode-and-the-data-directory)). |
 | `--simulate` | Switch | off | Runs the simulator on a throwaway database. |
 | `--seed` | Decimal integer from 0 to 18446744073709551615 (`uint64`) | The value in ADR-0015 (M0-34) | The seed of the simulator. Without `--simulate` it is a usage error. |
 | `--dev` | Switch | off | Trusts the development origin ([8.5](#85-the-development-origin)). Changes nothing else. |
 | `--lan`, `--bind` | any | - | Refused whenever they are given, `--lan=false` included. Access from another machine is M3-05. |
+
+Both numbers are read in base 10 with `strconv.ParseUint(value, 10, bits)`, 16 bits for the port and 64 for the seed, through
+`flag.Func`. Only digits are accepted, and leading zeros change nothing. `flag.Int` and `flag.Uint64` are not used: they
+take `010` as 8, `0x10` as 16 and `1_000` as 1000 (run on 2026-12-26 with Go 1.27.5).
 
 Start-up order: data directory, lock, store and migrations, services, listener on `127.0.0.1`, runtime file, listening
 line. A failure undoes the earlier steps in reverse order and exits 1. Shutdown on SIGINT or SIGTERM ends with exit 0; a
@@ -490,7 +511,7 @@ listening on http://127.0.0.1:4310
 |---|---|---|
 | No `index.html` is embedded | `signalbox serve: UI not built; run make web`. The daemon runs on. | - |
 | `--lan` or `--bind` is given | `signalbox serve: --lan is not available in V1; the daemon listens on 127.0.0.1 only` (or `--bind`) | 1 |
-| The port is not a number from 0 to 65535 | A message that names `--port` and the value | 1 |
+| The port is not a decimal number from 0 to 65535 | A message that names `--port` and the value | 1 |
 | `--seed` without `--simulate` | A message that names both flags | 1 |
 | The port is in use | A message that names the port. No other port is tried, the lock is released, and no runtime file is left. | 1 |
 | Another daemon holds the lock | A message that names the data directory | 1 |
@@ -547,10 +568,32 @@ server: {
   comes from the runtime file in it. There is no address flag, and no environment variable or default port is tried: an
   address means nothing to the socket that M2-04 brings. The resolver of M0-23 also reports where an address came from;
   these commands accept only the runtime file.
-- No runtime file, or no answer at its address, is the failure "daemon not running": exit 1, nothing on standard output,
+- No runtime file, or no connection at its address, is the failure "daemon not running": exit 1, nothing on standard output,
   and a message that names the data directory and `signalbox serve`. The commands create nothing.
 - `repo` without `add` or `list`, and `repo add` without a path, are usage errors. The line of `repo list` is fixed in
   `tasks/M1-17/spec.md`.
+
+`signalbox status` makes these requests, in this order:
+
+| # | Request | Used for |
+|---|---|---|
+| 1 | `GET /api/v1/meta` | Proof that a Signalbox daemon answers, the contract version, the server time |
+| 2 | `GET /api/v1/tasks` (M1-27) | The lines, or the output of `--json` |
+| 3 | `GET /api/v1/repos` (M1-27) | The display name for each `repoId`, because a task carries only the id. Not sent with `--json`. |
+
+The repositories come last, so that the repository of every task of request 2 is in answer 3, unless it was removed in
+between. Each of these failures exits 1 with one message on standard error. Nothing is on standard output, because
+`status` prints only after its last request has succeeded:
+
+| Failure | The message after `signalbox status: ` |
+|---|---|
+| No runtime file, or no connection | "daemon not running", as above |
+| No complete answer within 5 seconds, counted for each request | Names the address and the 5 seconds |
+| An error envelope from the daemon, on any request | Its code and its message, escaped |
+| Answer 1 is not a meta document: no JSON, no integer `contractVersion`, or no `serverTime` | Says that the program at the address is not a Signalbox daemon |
+| Answer 2 or 3 has another status than 200 without an envelope, or cannot be decoded | Names the route |
+
+The deadline of the `repo` commands is fixed in `tasks/M1-17/spec.md`, because the daemon runs git for `repo add`.
 
 `signalbox status` prints one line for each task, in the order of `GET /api/v1/tasks`. **The format is fixed here**, and
 `tasks/M1-44/spec.md` links it. There is no header, no padding and no color. The seven fields are separated by one tab
@@ -558,25 +601,31 @@ server: {
 
 | # | Field | Source | Form |
 |---|---|---|---|
-| 1 | Repository | Display name of the repo | text, escaped |
+| 1 | Repository | `displayName` of the repo whose `id` is `repoId` | text, escaped; the id itself when answer 3 has no such repo |
 | 2 | Title | `title` | text, escaped |
 | 3 | Stage | `stage` | the wire value, such as `in_review` |
-| 4 | Control | `control.desired` | the wire value; followed by ` requested` when it is not `running` and `control.observed` differs or is null |
+| 4 | Control | `control.desired` | the wire value; followed by ` requested` when `control.observed` is null or another value, unless `control.requestedAt` is null |
 | 5 | Health | `healthState` | the wire value |
 | 6 | Heartbeat age | Server time of the meta route minus `lastHeartbeatAt` | `45s` below a minute, `12m` below an hour, `3h` below a day, else `2d`; rounded down; a negative age is `0s`; `unknown` when null |
-| 7 | Spend | `cost` | US dollars with two decimals and the source: `$1.24 estimated`, `$1.24 reported`, `$1.24 simulated`; `<$0.01` for more than zero and less than a cent; `unknown` when the source is `none` or the amount is null |
+| 7 | Spend | `cost` | US dollars with two decimals and the source: `$1.24 estimated`, `$1.24 reported`, `$1.24 simulated`; `unknown` when the source is `none` or the amount is null |
 
 Example, with tabs shown as `<TAB>`:
 
 ```text
 payments-api<TAB>Fix the retry loop<TAB>working<TAB>running<TAB>healthy<TAB>45s<TAB>$1.24 estimated
 web-shop<TAB>feat/cart<TAB>needs_you<TAB>paused requested<TAB>stale<TAB>7m<TAB>unknown
+web-shop<TAB>feat/search<TAB>working<TAB>running requested<TAB>healthy<TAB>3s<TAB><$0.01 estimated
 ```
 
-- Amounts are integer micro-USD on the wire. They are rounded half up to cents. `estimated` stands for the source
-  `transcript_estimate`, `reported` for `runner_reported`, `simulated` for `simulator`. Those names and the field names in
-  the table are from the draft of `tasks/wire-contract-v1/spec.md` (M0-10). If the approved contract differs, its names
-  win and the output words stay.
+- **Control.** `requestedAt` is null as long as `desired` has never changed. Such a task prints `running`. After a change the
+  word ` requested` stays until `observed` equals `desired`, also for a resume: a task that was paused prints
+  `running requested` until the resume is confirmed. The draft of the contract gives the UI the same rule.
+- **Amounts** are integer micro-USD on the wire. A known zero prints `$0.00 estimated`. More than zero and less than a cent
+  (1 to 9999) prints `<$0.01 estimated`. Every other amount is rounded half up to cents. A known amount always carries the
+  word for its source; `unknown` never does.
+- `estimated` stands for the source `transcript_estimate`, `reported` for `runner_reported`, `simulated` for `simulator`.
+  Those names and the field names in the tables are from the draft of `tasks/wire-contract-v1/spec.md` (M0-10). If the
+  approved contract differs, its names win and the output words stay.
 - `--json` prints the body of `GET /api/v1/tasks`, byte for byte. Scripts use this form.
 - No tasks: nothing on standard output, exit 0.
 - Another contract version than the one of the binary: one warning line on standard error, and the command goes on.
@@ -617,13 +666,19 @@ cd web && npm run test -- --coverage
 cd .. && go run ./internal/tools/covercheck -web web/coverage/coverage-summary.json
 ```
 
-- The figure is covered lines divided by all lines of the logic files: `web/src/**/*.ts`.
+- The figure is covered lines divided by all lines of the logic files: `web/src/**/*.ts`. The Vitest configuration names them
+  with `coverage.include: ['src/**/*.ts']`.
+- **A logic file that no test loads counts with zero covered lines**, as in Go. That is why `coverage.include` is required:
+  "By default only files covered by tests are included" (type file of Vitest 5.1.2), and its code looks for untested files
+  only when the option is set. Without it such a file is missing from the figure and the gate passes.
+- The configuration adds the reporter `json-summary`, which writes the summary file. It is not one of the defaults (`text`,
+  `html`, `clover`, `json`).
 - Left out: React component files (`*.tsx`), test files (`*.test.ts`) and the generated `web/src/types/api.ts`. The list
   is written once, in the Vitest configuration. Rendered behavior is tested in Playwright
   ([ADR-0012](../../docs/adr/0012-test-architecture.md)).
 - So logic does not belong in a `.tsx` file. A reviewer looks for that, because the gate cannot see it.
-- The report format of `@vitest/coverage-v8`, and with it the file name above, is unverified. M0-41 settles it with one
-  real report.
+- The report of `@vitest/coverage-v8` is unverified: the file name above, and that an untested file is in it. M0-41 settles
+  both with one real report of a copy that has a logic file without a test.
 
 A first figure below 80 percent blocks M0-41. Neither the threshold nor the list of exclusions is changed to pass.
 
@@ -684,6 +739,9 @@ The baseline is [ADR-0025](../../docs/adr/0025-accessibility-baseline.md). For M
   Makefile and the workflow do not change, so no workflow request is needed.
 - The scan uses the axe tags that ADR-0025 lists and fails on impact serious or critical. A lower impact is reported.
 - No rule is turned off and no element is excluded without a reason beside it in the code.
+- **Open:** no task builds the control "Pause live updates" that ADR-0025 requires (WCAG 2.2.2, Level A). V1 does not meet
+  the baseline until one does. The plan needs that task before gate M1-47, or the owner accepts the gap. M1-45 records it and
+  does not close it.
 - `docs/acceptance.md` gets the row `EX-M1-6`. `docs/manual/accessibility-checklist.md` is the checklist for the person at
   gate M1-47.
 
@@ -728,25 +786,34 @@ Each criterion is checked by the task in the last column, with the test or the c
 | FC-03 | On a clone without Node and without a UI build, `go build ./...`, `go vet ./...` and `go test ./...` pass with a `PATH` on which neither `node` nor `npm` runs | The job `fresh-clone`; locally the script of 6.3 with `bash -e` in a new clone | M0-19, kept by M0-37 |
 | FC-04 | In that state the binary serves the page "UI not built" with status 503 | `should_serve_ui_not_built_page_when_dist_holds_only_the_placeholder` | M0-37 |
 | FC-05 | The module checks run in the `go` job and in `make ci` | `make mod-check`; once with an unused requirement added to `go.mod` in a copy, where it fails | M0-19 |
-| FC-06 | A UI build leaves git clean and the placeholder in place | `make web && git status --porcelain && test -e web/dist/.placeholder` | M0-37 |
+| FC-06 | A UI build leaves git clean and the placeholder in place | `make web && test -z "$(git status --porcelain)" && test -e web/dist/.placeholder` | M0-37 |
 | FC-07 | A missing asset is a 404 without the page, and an existing one is immutable | `should_return_404_when_asset_is_missing_and_immutable_cache_header_when_it_exists` | M0-37 |
 | FC-08 | An unknown path below `/api/` is a JSON 404 and never the page | `should_return_json_404_when_unknown_api_path_is_requested` | M0-37 |
 | FC-09 | A dot-file is never served | `should_refuse_dot_file_when_requested` | M0-37 |
 | FC-10 | `serve --port 0` prints the listening line of 8.3 with the bound port | `should_print_chosen_port_when_port_zero_is_given` | M0-35 |
-| FC-11 | `--lan`, `--bind`, an unknown flag and every malformed value exit 1, never 2 | `should_exit_1_with_message_when_lan_or_bind_flag_is_given`, `should_exit_1_and_never_2_when_flags_are_unknown_or_malformed` | M0-35 |
+| FC-11 | `--lan`, `--bind`, an unknown flag and every malformed value (`0x10` and `1_000` included) exit 1, never 2 | `should_exit_1_with_message_when_lan_or_bind_flag_is_given`, `should_exit_1_and_never_2_when_flags_are_unknown_or_malformed` | M0-35 |
 | FC-12 | Simulate mode never creates, opens or changes the default data directory | `should_not_create_default_data_directory_when_simulate_runs`, `should_leave_existing_database_untouched_when_simulate_runs` | M0-35 |
 | FC-13 | `--dev` trusts `http://127.0.0.1:5173` and no other origin | `should_trust_exactly_the_fixed_vite_origin_when_dev_flag_is_set` | M0-35 |
 | FC-14 | The Vite server uses the fixed port or does not start | `npm run dev` in `web/` while another program holds port 5173 | M0-36 |
 | FC-15 | The web workspace installs from the lockfile with scripts disabled and passes both audits | `npm ci --ignore-scripts && npm audit --audit-level=high && npm audit signatures` in `web/` | M0-36, M0-40, M0-41, M1-45 |
 | FC-16 | The browser suite starts its own binary, reads the listening line and never uses port 4310 | `make e2e`; `should_fail_setup_with_the_binary_output_when_no_address_line_arrives` | M0-40 |
 | FC-17 | Go coverage below 80 percent fails, with `internal/tools/` counted and `cmd/`, `tools/` and generated files left out | `should_fail_when_go_coverage_is_below_80_percent`, `should_leave_out_cmd_tools_and_generated_files_when_computing_go_coverage` | M0-41 |
-| FC-18 | Web logic coverage below 80 percent fails | `should_fail_when_web_logic_coverage_is_below_80_percent` | M0-41 |
+| FC-18 | Web logic coverage below 80 percent fails, and a logic file that no test loads counts with zero covered lines | `should_fail_when_web_logic_coverage_is_below_80_percent`; `make web-cover` in a copy with one added logic file that no test loads, whose report lists it with zero covered lines | M0-41 |
 | FC-19 | The acceptance table names only tests that exist, and marks what only a hosted job or a person can prove | `should_fail_when_acceptance_table_names_a_test_that_does_not_exist`, `should_fail_when_acceptance_table_row_is_malformed_or_an_id_repeats` | M0-41 |
 | FC-20 | `status` prints one line of seven fields for each task, and never `$0.00` or `0s` for an unknown value | `should_print_one_line_per_task_when_daemon_has_tasks`, `should_print_unknown_when_heartbeat_is_null_or_cost_source_is_none` | M1-44 |
 | FC-21 | `status` without a daemon exits 1, names the data directory and creates nothing | `should_exit_1_with_message_when_no_daemon_is_running`, `should_not_create_data_directory_when_status_runs_without_a_daemon` | M1-44 |
 | FC-22 | No view of M1 has a serious or critical accessibility violation | `should_report_no_serious_or_critical_violation_when_each_route_and_overlay_is_scanned` | M1-45 |
 | FC-23 | Four cgo-off binaries build, the linux ones are static, and a Go patch release below 1.27.5 is refused | `make release-check` | M2-65 |
 | FC-24 | The six required jobs are green on GitHub, and a person has made them required | `gh run list --workflow ci.yml`, run by the owner after an authorised push | M0-43 |
+| FC-25 | Without an embedded `index.html`, `serve` prints the fixed line of 8.3 on standard error and runs on | `should_say_that_the_ui_is_not_built_when_index_is_absent` | M0-35 or M0-37, whichever merges second |
+| FC-26 | A busy port and a held lock each exit 1; no other port is tried and nothing is left behind | `should_fail_with_address_in_use_when_port_is_busy`, `should_exit_1_with_lock_held_message_when_a_second_instance_starts` | M0-35 |
+| FC-27 | SIGTERM ends with exit 0 and no runtime file; a second signal during shutdown exits 1 at once | `should_remove_runtime_file_and_exit_zero_when_sigterm_arrives`, `should_exit_1_at_once_when_a_second_signal_arrives_during_shutdown` | M0-35 |
+| FC-28 | Simulate mode refuses a `--data-dir` that holds a database or resolves to the default directory, and changes nothing in it | `should_leave_existing_database_untouched_when_simulate_runs`, with one case for each refusal | M0-35 |
+| FC-29 | A method other than `GET` and `HEAD` on a UI path is a 405 with `Allow: GET, HEAD` | `should_return_405_when_method_is_not_get_or_head_on_a_ui_path` | M0-37 |
+| FC-30 | A client route gets `index.html` as `text/html` with `no-cache`, and each asset gets the type of 7.3 | `should_serve_index_with_no_cache_when_path_is_a_client_route`, `should_send_security_headers_and_content_type_when_index_or_asset_is_served` | M0-37 |
+| FC-31 | No path leaves `dist`: a plain `..` is a 307 to the clean path, an encoded one a 404 | `should_not_serve_outside_dist_when_path_has_dot_dot_segments` | M0-37 |
+| FC-32 | `status` exits 1 with nothing on standard output on an error envelope, on an answer that is not from a Signalbox daemon, and when 5 seconds pass | `should_exit_1_with_code_and_message_when_daemon_returns_an_error_envelope`, `should_exit_1_when_answer_is_not_a_signalbox_meta_document`, `should_exit_1_when_daemon_does_not_answer_in_time` | M1-44 |
+| FC-33 | `status` prints the forms of 8.6 for a repo without a match, an unconfirmed resume, a known zero and less than a cent | `should_print_repo_id_when_no_repo_matches`, `should_print_requested_when_control_is_not_confirmed`, `should_print_the_source_when_cost_is_zero_or_below_a_cent` | M1-44 |
 
 ## 17. Unverified
 
@@ -755,7 +822,7 @@ Each criterion is checked by the task in the last column, with the test or the c
 | 1 | Where the `ubuntu-24.04` image keeps `node` and `npm`; 6.3 works in both cases | The first hosted run of M0-19 |
 | 2 | That Playwright starts Chromium on the Arch-based developer machine | M0-40 |
 | 3 | Whether the hosted image needs system packages for Chromium. If so, the sheet changes first (`--with-deps`). | The first hosted run of M0-41 |
-| 4 | The report format and file name of `@vitest/coverage-v8` | M0-41 |
+| 4 | The report format and file name of `@vitest/coverage-v8`, and that a file which no test loads is in the report | M0-41 |
 | 5 | Merging the profile of a covered binary into the Go figure | M0-41, if it is needed |
 | 6 | That the label `macos-26` works for this repository. The readme of the runner images lists it (read on 2026-12-26). | M2-65 |
 | 7 | `make test` on macOS, with its make and its C compiler | M2-65 |
@@ -767,7 +834,7 @@ Each criterion is checked by the task in the last column, with the test or the c
 |---|---|---|
 | D-01, delivery | (c): one area spec for several tasks, approved in a batch at M0-18; only production code counts toward 400 lines | (a): test code counts too, and M0-46 splits tasks. A spec for each task: each `tasks/<task-id>/spec.md` gets its own approval. This document stays. |
 | D-03, toolchain | (a): `gofmt` and `go vet` only, Vitest in a Node environment, Playwright on Chromium, unlicensed, built from source | (b) a Go linter: one more target, one more step in `go`. (d) jsdom: `*.tsx` files enter the web figure. A licence: section 13 and ADR-0026 change. |
-| D-05, build shape and accessibility | (a): `web/embed.go` with a tracked placeholder; WCAG 2.2 AA | (b) a build tag: sections 5, 6.3 and 7 change, and `go build ./cmd/signalbox` gives a binary without the UI |
+| D-05, build shape, simulator isolation and accessibility | (a): `web/embed.go` with a tracked placeholder; the simulator runs in the daemon on its own throwaway database and never touches the default data directory; WCAG 2.2 AA | (b) a build tag: sections 5, 6.3 and 7 change, and `go build ./cmd/signalbox` gives a binary without the UI. (c) the simulator shares the real database: sections 8.4 and 15, FC-12 and FC-28 change, and `serve --simulate` can then alter a person's data. |
 
 Choices of this spec that no decision names. The owner can object to each at M0-18:
 
@@ -788,7 +855,7 @@ Choices of this spec that no decision names. The owner can object to each at M0-
 | V2-31, scaffolding | 4, 5, 6, 13. The ignore file and the first targets exist (M0-45). README: M0-44. Traces: not uploaded, 6.2. Proposed `AGENTS.md` edit: M0-41. |
 | V4-06, test architecture | ADR-0012, 9, 10, 11. The clock and the tiers exist (M0-03). Git and `gh` fixtures: M1-13. |
 | V4-03, web tests | ADR-0012, 9.2, 5.1. The browser harness: M0-40. The Milestone 1 browser tests: M1-45, M1-46. |
-| V3-28, accessibility | ADR-0025, 12. Contrast test: M1-32. Scans: M1-45. Manual pass: M1-47. |
+| V3-28, accessibility | ADR-0025, 12. Contrast test: M1-32. Scans: M1-45. Manual pass: M1-47. **Open:** the control that pauses live updates has no task (ADR-0025). |
 | V4-10, specs before code | This document, one spec for nine tasks; 3, 18 |
 | D-01, D-03, D-05 | 18 |
 

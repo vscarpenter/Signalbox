@@ -41,7 +41,8 @@ Part of this exists since M0-03: `internal/clock`, the build tag `integration`, 
 6. **Web tests have two layers.** Vitest in a Node environment tests logic in `.ts` files. Playwright tests everything that
    is rendered. There are no component tests in a simulated DOM.
 7. **Two coverage gates of 80 percent.** Go statements, without `cmd/`, `tools/` and generated code; `internal/tools/`
-   counts. Lines of web logic, without React component files. The commands are in
+   counts. Lines of web logic, without React component files. In both, a file that no test loads counts as uncovered. The
+   commands are in
    [`tasks/foundation-ci/spec.md`](../../tasks/foundation-ci/spec.md#9-coverage), section 9.
 8. **Every acceptance criterion has a row in `docs/acceptance.md`** that names its test. A test checks that the named test
    exists. A criterion that only a hosted job or a person can prove has a marker (section 10 there).
