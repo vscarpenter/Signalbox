@@ -145,14 +145,70 @@ blocking and nine points, all corrected in the commit after `818a341`:
 - `tasks/v1-plan/todo.md` has 285 lines. The format note that the drafts followed, which is not tracked, aims at 150
   to 270 lines for it. The gate record accounts for the difference, and each later gate adds its record.
 
+## Plan upkeep 1
+
+2026-12-26. Branch `docs/plan-upkeep-1`, cut from `develop` at `104c693` with a clean tree. Risk: routine. The change is
+planning documents: the files of `tasks/v1-plan/`, and single sentences in six other documents that it made untrue or
+found untrue. No code, no dependency, and no task's risk rating changes.
+
+What changed in the plan:
+
+- A new task, M1-50, builds the control "Pause live updates" that ADR-0025 requires. M1-45 depends on it and checks each
+  route while updates are paused, M2-30 and M2-33 read their alerts past the pause, and M2-36 extends the check to the
+  Inbox. The plan has 181 tasks now, 167 of them before M3.
+- The cards of the built tasks M0-06, M0-07, M0-09, M0-12 and M1-13 say what was built, with the measured sizes.
+- The follow-ups of M0-06, M0-07, M0-09, M0-10, M0-12 and M1-13 are on the cards they name, and those of M0-11 in part.
+  The widest: M1-18 keeps a card across a detached HEAD and a moved branch, and answers "unknown" when a worktree list
+  fails; M2-45 and M2-06 run that list on demand under the single flight of M1-20; the hook endpoint always answers 200
+  with an outcome; M2-39 and M2-47 gate a write to a path that cannot be made repository-relative; M2-20 reads the cost
+  of a card as a sum of increases; M2-62 ends every open stream after a purge.
+- New dependencies: M1-38 on M1-27; M1-45, M2-30 and M2-33 on M1-50; M2-06 on M1-18 and M1-20; M2-45 on M1-20; M2-62 on
+  M1-31. No cycle. The heaviest chain still has 35 tasks and now runs through M1-20 to M2-06 (`plan.md` section 8).
+- Gate cards: M0-18 lists the open points of M0-09 to M0-12 for the owner, and M0-42 names the four things that the
+  owner sets before the first session.
+- `plan.md` section 5 has the seven Makefile targets that `tasks/foundation-ci/spec.md` added.
+- `todo.md`: the lines of M0-11 and M0-13 are ticked, gate M0-42 has a Needs decision note, and the text under "Resuming
+  From Here" is new. The file has 384 lines; the three gate texts account for most of the growth.
+
+Not changed: the approval paragraph of `plan.md` section 1 with its list, the paragraph on the 18 rows in section 4, and
+the card and outline entry of M0-17. Each was compared byte for byte with its state before.
+
+How it was made and checked:
+
+- An editor worked from a brief of 121 points on the untracked drafts: 96 applied, 22 already there, 3 not applied.
+- An independent verification failed the result with 14 findings, two of them blocking. Eleven were fixed. Of the other
+  three, one was declined with a reason, one named no fault, and one was about the generated parts of `todo.md`, which
+  the session writes last.
+- A second independent verification failed it again with seven findings, none blocking. Six were fixed; the seventh was
+  the generated parts again.
+- The orchestrating session then read the whole change word by word against the drafts before. It corrected the
+  sentence on the heaviest chain and three sentences on rule CW-7 of `lifecycle.md`, added a test to M1-20 for a caller
+  that waits for a pass, and wrote the generated parts of `todo.md`. These last edits have no reader but the session.
+- After each round the plan tool ran with 0 errors: the outline, the 21 card files, the closure, the assembly of 181
+  cards and the plan check. The eight files were compared with the assembly (no difference), and the links of the
+  changed files were checked (no problem).
+
+Also on this branch, outside `tasks/v1-plan/`:
+
+- The notes of gate M0-17 and the Deciders line of ADR-0013 (`d677faa`).
+- `tasks/foundation-ci/spec.md` (sections 5, 12 and 19), ADR-0025 and `tasks/M0-09/todo.md` no longer say that the pause
+  control has no task, and the spec no longer says that the plan lacks the seven Makefile targets. One saved review
+  check of M0-09 looked for the words "no task" in the row of V3-28; it no longer applies, because the task exists.
+- One sentence under Deviations in `tasks/M0-07/todo.md`, and the line count of `lifecycle.md` in `tasks/M0-12/todo.md`
+  (742, not 732).
+
+Deviation from the note above: this upkeep was again made on the untracked drafts and assembled by the script, because
+the checklist and the cards have to agree. The tracked files are the result, and they are what a reader should trust.
+
 ## Open decisions
 
 - Needs decision, for a person with a Claude Code login: the linked-worktree check, written out in "Gate M0-16 record".
   Until it is done the checklist line stays `[~]`.
 - The standing approval is read by the session as the explicit request for this task. The owner has not confirmed that
   reading in separate words.
-- The plan names two gaps of its own under "Resuming From Here": no task builds the control "Pause live updates", and
-  the follow-ups of four finished tasks are not on the cards yet.
+- Settled by plan upkeep 1: the two gaps that the plan named under "Resuming From Here". Task M1-50 builds the control
+  "Pause live updates", and the follow-ups of the finished tasks are on the cards. Those of M0-11 (in part), M0-13,
+  M0-14 and M0-15 wait for the second upkeep.
 - Two rows of the dependency sheet are not added before the owner answers in separate words:
   `@axe-core/playwright` and `actions/setup-node`. The record of gate M0-17 puts all 18 open rows to the owner.
 
@@ -165,7 +221,12 @@ plan tool (0 errors), the comparison of the eight files with the assembly (no di
 private details and machine paths (nothing found). The last round has no reader but the session: it applies the
 texts that the third read gave. Nothing is pushed.
 
+2026-12-26, 22:57. Branch `docs/plan-upkeep-1`: plan upkeep 1, as the section above describes it, checked as that
+section says. `develop` is at `dab204b` and holds this gate's branch, the record of gate M0-17 and fifteen tasks.
+Nothing is pushed.
+
 ## Next action
 
-The merge into `develop`. After the merge the plan is sent to the owner, with section 1 of `plan.md` pointed out: it
-says what the standing approval was given on. Then the record of gate M0-17.
+Done: the merge into `develop` (`7e36225`), the plan sent to the owner with section 1 of `plan.md` pointed out, and the
+record of gate M0-17 (`104c693`). Next: the merge of `docs/plan-upkeep-1` into `develop`, then the merges of M0-14 and
+M0-15, one independent read across the area specs, and the record of gate M0-18.

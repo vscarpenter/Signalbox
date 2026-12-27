@@ -58,8 +58,8 @@ Harder:
 
 - Targets of 24 pixels cost density in a UI that is meant to be dense. The owner accepts that knowingly with this record.
 - A new view needs its scan and its place in the keyboard run in the same task.
-- **Rule 4 has no task.** No card of the plan builds the control, and M1-45 only records the gap. Criterion 2.2.2 is Level A,
-  so V1 does not meet this baseline until a task builds it. The plan needs one before gate M1-47.
+- Rule 4 needs a task of its own. Criterion 2.2.2 is Level A, so V1 does not meet this baseline until the control is built.
+  Task M1-50 builds it, and M1-45 checks each route while updates are paused.
 
 Out of scope: the narrow view for phones and wall screens (M3), browsers other than Chromium, and a statement of conformance
 for the public. The packages and versions are in
