@@ -497,7 +497,7 @@ the rows in force do not give it:
 | Runtime field | Kept in | What a client reads after a daemon start |
 |---|---|---|
 | `Escalation.waiterAttached` | The waiter registry (M2-08) | `false` for an open escalation that has a waiter by design, until a hook or a runner attaches again; null where it is null by design. `resolvable`, `allowedActions`, `unresolvableReason` and `resolutionChannel` follow it through the matrix. |
-| `EnforcementEvidence.lastHookEventAt`, `EnforcementEvidence.lastGateEventAt`, `EnforcementEvidence.gateRoundTripSeen`, `EnforcementEvidence.failMode` | The evidence of the session (M2-51) | Null, null, `false` and null until the next hook event of the session. The badge of its card is `gate_offline` until then (section 7.3). |
+| `EnforcementEvidence.lastHookEventAt`, `EnforcementEvidence.lastGateEventAt`, `EnforcementEvidence.gateRoundTripSeen`, `EnforcementEvidence.failMode` | The evidence of the session (M2-51) | Null, null, `false` and null until the next hook event of the session. Once M2-51 derives the badge, the badge of its card is `gate_offline` until then; before M2-51 it is `unverified` throughout (section 7.3). |
 
 `failMode` is the one runtime member that a sender reports: every hook exchange carries it again (section 8.2).
 The plan gives the session row no column for it (M1-06). If the store spec adds one, `failMode` moves to the
@@ -752,7 +752,7 @@ that a client can show an estimate as estimated (D-15).
 | `amountMicroUsd` | `MicroUSD` | yes | server | new | The amount. Null unless `state` is `ok`. |
 | `state` | `MetricState` | no | server | new | `ok`, `unknown` or `not_applicable`. |
 | `reason` | `string` | yes | server | new | Why the amount is not `ok`. Null when it is. |
-| `source` | `CostSource` | yes | server | new | Where the spend behind the amount comes from. Null unless `state` is `ok`, and null for `dailyCap`, which is a cap and not a cost. `none` when no spend lies behind the amount, which is then 0. When spend of several sources contributes, the weakest is named: `transcript_estimate` if any of it is an estimate, else `runner_reported`. A client shows the amount as estimated when the value is `transcript_estimate` (M1-42). |
+| `source` | `CostSource` | yes | server | new | Where the spend behind the amount comes from. Null unless `state` is `ok`, and null for `dailyCap`, which is a cap and not a cost. `none` when no spend lies behind the amount, which is then 0. When spend of several sources contributes, the weakest is named: `transcript_estimate` if any of it is an estimate, else `runner_reported`. In simulate mode all spend has the source `simulator`. A client shows the amount as estimated when the value is `transcript_estimate` (M1-42). |
 
 #### MetricRatio
 
@@ -1067,8 +1067,8 @@ estimates that session from its transcript (M2-54).
 
 | Field | Type | Null | Owner | Spec 3 | Meaning |
 |---|---|---|---|---|---|
-| `source` | `CostSource` | no | server | new | Where the figures come from. `none` until a first spend event. When the sessions of the task have different sources, the weakest is named: `transcript_estimate` if any session is estimated, else `runner_reported`. |
-| `costMicroUsd` | `MicroUSD` | yes | by source | changed | Cost of the task: the sum over its sessions. Null when `source` is `none`, or when a model that contributes has no price (tokens are still shown). Was `costUsd`. |
+| `source` | `CostSource` | no | server | new | Where the figures come from. `none` until a first spend event. When the sessions of the task have different sources, the weakest is named: `transcript_estimate` if any session is estimated, else `runner_reported`. In simulate mode the simulator makes every spend event, each with the source `simulator`. |
+| `costMicroUsd` | `MicroUSD` | yes | by source | changed | Cost of the task: the sum over its sessions. Null when `source` is `none`. Null also when a part of the sum is not known, because a model that contributes has no price or a session reported tokens and never a cost; `reason` then says which, and the tokens are still shown. Was `costUsd`. |
 | `tokens` | `TokenCounts` | yes | ingest | new | Tokens of the task: the sum over its sessions, per class. Null when `source` is `none`. |
 | `reason` | `string` | yes | server | new | Why `costMicroUsd` is null. Null when it is known. |
 | `updatedAt` | `Timestamp` | yes | server | new | Server time of the last spend event. Null when there is none. |
