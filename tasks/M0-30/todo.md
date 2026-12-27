@@ -32,7 +32,8 @@ subscriber take a snapshot without missing an event, so that M0-32 can publish a
 ## Out of scope
 
 Encoding, keep-alive and write deadlines (M0-33). Publishing after a commit, and which event is a heartbeat (M0-32).
-Ending all streams while the broker stays open (M1-31). A replay buffer and `Last-Event-ID` (not built, ADR-0005).
+Ending all streams while the broker stays open (M1-49, the first task that needs it; M1-31 and M2-62
+use it too). A replay buffer and `Last-Event-ID` (not built, ADR-0005).
 
 ## Plan
 
@@ -90,7 +91,7 @@ The other four say that something does not happen, or that an event goes out at 
 ## Green run
 
 - Part 1, `b868b13`: the same command passes with 14 tests.
-- Part 2, `1f44526`: the same command passes with 30 tests. One more test came later, so there are 31.
+- Part 2, `1f44526`: the same command passes with 30 tests. One more test came later, and one case after the review, so there are 32.
 - At `b895618`: `go test -race -count=25 -cpu 1,2,4,16 ./internal/stream` passes. Every test takes at most 0.01 s
   under the race detector. Statement coverage of `internal/stream` is 100%.
 
@@ -153,8 +154,11 @@ Not checked: macOS.
 
 A subscriber that joins while a heartbeat is held gets it at the end of the window, as all others do. It was stored
 before the subscriber joined, so the snapshot holds the same row or a newer one. If the snapshot has a newer row that is
-stored but not published yet, the client sees the older row for the moment until that publish. That is the repeat which
-`stream.md` section 2.1 allows; `TestJoinWithHeldHeartbeat` shows that the client ends with the newest row.
+stored but not published yet, the client sees the older row for a moment. When the newer row is a state change, that is
+until its publish. When it is a heartbeat, it can be one second more, because the event of the older row has just opened a
+window. `stream.md` allows both: the repeat in section 2.1, and the second in section 3.2. `TestJoinWithHeldHeartbeat`
+shows that the client ends with the newest row. This rests on M0-32: the client keeps the older row for good when the
+newer one is stored and never published.
 
 ## Deviations
 
@@ -163,8 +167,26 @@ stored but not published yet, the client sees the older row for the moment until
 - 21 tests more than the ten of the card.
 - No difference between the card and `stream.md` was found.
 
-Size: 313 lines of production Go with comments and blank lines (232 in `broker.go`, 81 in `heartbeat.go`), 190 without.
-Part 1 is 215 of them and part 2 adds 98. Beside it: 743 lines of test code and this file. No dependency.
+Size: 319 lines of production Go with comments and blank lines (238 in `broker.go`, 81 in `heartbeat.go`), 190 without.
+Beside it: 752 lines of test code and this file. No dependency.
+
+## Review
+
+An Opus agent that wrote no part of the task reviewed the branch at `87ed0e6` on 2026-12-27. Nothing blocks, one point is
+important, three are minor. All four are about notes and comments, and all are taken up. Its own model agreed with the broker
+in 8,000 random sequences of calls, and 400 runs of the tests with 1 to 16 CPUs and under load passed. It broke 34 rules in a
+copy; the tests noticed 33, and the last one is no required behaviour.
+
+| Finding | Action |
+|---|---|
+| Important: the advice to leave the windows in the map stops all heartbeats of a task when M1-31 resets the clock | "Notes for later tasks" has both traps and a form without them |
+| The note on a snapshot that is newer than the held row gave too short a time, and not its condition | "Decisions of this task" corrected; M0-32 has a note on order and completeness; `TestJoinWithHeldHeartbeat` has the case of a newer heartbeat |
+| A handler written like the example sends up to 1024 more events after an overflow, and does not notice a client that left | the package comment and the note for M0-33 |
+| The comment of `EntityID` did not say that an empty id loses heartbeats | the comment |
+
+The new case passed at once, because the code was right. Seen failing in a copy whose windows forget what they hold after an
+event of a held heartbeat:
+`events of the late subscriber = ["held"], want ["held" "newer"]`.
 
 ## Assumptions
 
@@ -177,13 +199,26 @@ None is confirmed by the owner.
 - M0-32: set `EntityID` on every task event. With an empty id all tasks would share one window, and heartbeats would be
   lost. Do not write to an entity after `Publish`, because all subscribers share what its pointers lead to. A held
   heartbeat goes out on the timer and not under the ordering mutex, so it can leave between a commit and its publish.
+- M0-32, order and completeness: one mutex spans the commit and the publish, so that the publishes have the order of the
+  commits. After a commit the publish always happens: no return because of a cancelled context or an error between the
+  two. If a stored row cannot be published, all streams have to end and the held heartbeats go (M1-49 builds that).
 - M0-33: `SubscribeThenSnapshot` returns the error of the snapshot as it is, so the handler can map it. Call `Cancel`
-  when the handler returns. After an overflow the handler still reads what is in the buffer, and then finds the channel
-  closed. On a closed broker the helper returns the snapshot and a subscription that has ended.
+  when the handler returns. After an overflow the handler still finds up to 1024 events in the buffer before the channel is
+  closed. `stream.md` section 2.5 has the server close the stream then, so ask `EndReason` before each write and return
+  when it is not `NotEnded`. Select on both contexts and the keep-alive too: a loop over `Events` alone does not notice a
+  client that has left. On a closed broker the helper returns the snapshot and a subscription that has ended.
 - M1-31, M1-49 and M2-62 end all streams while the broker stays open. That call also has to drop the heartbeats that
   are held. Otherwise the card of a task that was just removed goes out up to a second later, after the new snapshot,
-  and appears again on every page. Set `held` to nil in each window and leave the windows in the map: the goroutine of
-  a removed window would still run, and end the next window of that task too early.
+  and appears again on every page. M1-49 needs the call first and builds it here, with a test; M1-31 and M2-62 use it. It
+  comes after the commit and inside the ordering mutex of M0-32. It has two traps:
+  - A window that is only taken out of the map leaves its goroutine running, which then ends the next window of that task
+    too early.
+  - A window that stays in the map with `held` set to nil waits for its old timer. When M1-31 resets the clock to its base
+    time under a broker that stays, that timer never fires, and every later heartbeat of the task is held for good.
+
+  The reviewer tried a form without either: under one lock, end the subscriptions, close `done` and make a new one, and
+  clear the windows. `runWindow` gets its window and its `done` as arguments, and `endWindow` does nothing unless the map
+  still holds that very window. It took 15 more lines in `broker.go` and 8 changed ones in `heartbeat.go`.
 
 ## Open decisions
 
@@ -191,10 +226,9 @@ None.
 
 ## Last verified state
 
-`b895618`, the last commit that changes a Go file: every check above, run by the implementer. The commit after it
-changes only this file. An independent review and a verification follow; whoever fixes their findings, or the
-orchestrating session, records the results in this file.
+The commit that takes up the findings of the review: `make ci`, `make test-nocgo` and 100 runs of the package under the race
+detector, run by the orchestrating session. No statement of the program changed after `b895618`, only comments and one test.
 
 ## Next action
 
-The independent review of the branch.
+A verification by an agent that wrote no part of the branch and did not review it. Then the merge into `develop`.

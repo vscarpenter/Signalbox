@@ -19,6 +19,11 @@
 //		send(event.Data())
 //	}
 //	// The subscription has ended: sub.EndReason() says why.
+//
+// The example leaves two things out that a handler needs. It also waits for its
+// contexts and its keep-alive, or it does not notice a client that has left. And
+// it stops before a write when sub.EndReason() is not NotEnded, or it first sends
+// a slow client all that the buffer still holds.
 package stream
 
 import (
@@ -39,8 +44,9 @@ type Change struct {
 	// lead to, so nobody may write to it after Publish.
 	Event domain.StreamEvent
 	// EntityID is the id of the entity in Event. Together with the name of
-	// the event it says which entity this is. It is empty for an entity that
-	// exists once, such as the freeze state.
+	// the event it says which entity this is. It is empty only for an entity
+	// that exists once, such as the freeze state. Entities that share an id
+	// share a window, and the heartbeat of one replaces that of another.
 	EntityID string
 	// Heartbeat marks a change of nothing but times, activity and spend. An
 	// entity sends at most one event of this kind per second: the first at

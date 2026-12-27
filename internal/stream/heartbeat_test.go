@@ -137,8 +137,16 @@ func TestHeartbeats(t *testing.T) { runBrokerTests(t, heartbeatTests) }
 // older row than that, the same one, or a newer one, which is stored but not
 // published yet when the window ends.
 func TestJoinWithHeldHeartbeat(t *testing.T) {
-	for _, snapshot := range []string{"older", "held", "newer"} {
-		t.Run("should_reach_the_same_state_when_the_snapshot_has_the_"+snapshot+"_row", func(t *testing.T) {
+	for _, tt := range []struct {
+		name, snapshot string
+		later          []Change // published after the held heartbeat went out
+	}{
+		{"older_row", "older", nil},
+		{"held_row", "held", nil},
+		{"newer_row_of_a_state_change", "newer", []Change{taskChange(taskA, "newer")}},
+		{"newer_row_of_a_heartbeat", "newer", []Change{heartbeat(taskA, "newer")}},
+	} {
+		t.Run("should_reach_the_same_state_when_the_snapshot_has_the_"+tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				c := newManualClock()
 				broker := NewBroker(c, 8)
@@ -147,13 +155,14 @@ func TestJoinWithHeldHeartbeat(t *testing.T) {
 				broker.Publish(heartbeat(taskA, "older"))
 				broker.Publish(heartbeat(taskA, "held"))
 
-				lateState, late := subscribeWithState(t, broker, entities{taskA: snapshot}, nil)
+				lateState, late := subscribeWithState(t, broker, entities{taskA: tt.snapshot}, nil)
 				c.Advance(time.Second)
 				wantLate := []string{"held"}
-				if snapshot == "newer" {
-					broker.Publish(taskChange(taskA, "newer"))
+				for _, change := range tt.later {
+					broker.Publish(change)
 					wantLate = append(wantLate, "newer")
 				}
+				c.Advance(time.Second) // a newer heartbeat waits for the end of the next window
 
 				lateEvents := received(late)
 				if got := titles(lateEvents); !slices.Equal(got, wantLate) {
