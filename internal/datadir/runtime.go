@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/vscarpenter/Signalbox/internal/buildinfo"
+	"github.com/vscarpenter/Signalbox/internal/private"
 )
 
 const (
@@ -146,7 +147,7 @@ func checkAddress(name, address string) error {
 
 // writeNew creates a file that only its owner can read, from the first byte on.
 func writeNew(name string, content []byte) error {
-	file, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode)
+	file, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, private.FileMode)
 	if err != nil {
 		return err
 	}
