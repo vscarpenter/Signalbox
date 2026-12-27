@@ -125,7 +125,7 @@ agent text, and the operator's attention.
 
 | Who | What stops them | From | What stays open |
 |---|---|---|---|
-| A page of another site in the operator's browser | Fetch metadata and `Origin` (section 4.3), JSON writes only (section 4.4), no CORS headers | M0-29 | Nothing known in a browser that sends fetch metadata. An old browser can still cause a `GET` without either header; it cannot read the answer. |
+| A page of another site in the operator's browser | Fetch metadata and `Origin` (section 4.3), JSON writes only (section 4.4), no CORS headers | M0-29 | A `GET` whose answer the page cannot read. An old browser sends it without either header. A newer one sends `Sec-Fetch-Site: none` when the operator opens an address by hand and that site redirects to the daemon (from the documents, not run). |
 | A page that rebinds its DNS name to loopback | The `Host` list (section 4.2) | M0-29 | - |
 | A page served by another local program, on another loopback port | `same-site` is refused, and its `Origin` has another port | M0-29 | The browser sends the session cookie to that program too (section 6.6). |
 | Another account on the machine | The session on TCP (section 6); the directory and the peer check on the socket (section 7) | M2-03, M2-04 | Before M2-03 every route answers any local account. |
@@ -219,7 +219,7 @@ write to the page without the JSON media type gets 415 here, before the static h
   the port the listener bound. The comparison is of the whole string. It holds for every method and every path, the page
   included.
 - Refused: another name (DNS rebinding), another port, no port, an empty header, and none at all in HTTP/1.0.
-- A request target that names a host is refused too, whatever the host is: `GET http://127.0.0.1:<port>/` and
+- **Default.** A request target that names a host is refused too, whatever the host is: `GET http://127.0.0.1:<port>/` and
   `CONNECT 127.0.0.1:<port>` are examples. `net/http` then takes the host from the target and drops the `Host` header
   (run), so nobody can see that the header was a foreign one. Only a client that takes the daemon for a proxy sends
   this form. RFC 9112 asks a server to accept it, and no client of the contract uses it.
@@ -245,15 +245,16 @@ These two rules hold for every request to a path under `/api`, whatever the meth
 2. If `Origin` is present, it must be the daemon's own origin. **Default.** The whole value is compared: it must equal
    `http://` followed by the value of `Host`. So `null`, another host, another port and another scheme are all refused.
 
-Each rule stands alone: a request that passes the first can fail the second. A header that is sent twice is refused, also
-with two good values: no browser sends one of them twice. A request with neither header passes, because the CLI, the hook
-and other programs send none.
+Each rule stands alone: a request that passes the first can fail the second. **Default.** A header that is sent twice is
+refused, also with two good values: no browser sends one of them twice. A request with neither header passes, because the
+CLI, the hook and other programs send none.
 
 The daemon sends no `Access-Control-` header on any answer. `OPTIONS` gets no special answer, so every CORS preflight
 fails.
 
-No `GET` of class `public-meta` or `operator` changes the store. It has to stay that way, since an old browser may send one
-without either header. The wait route, class `ingest`, is the one `GET` that writes: it records that an answer was delivered
+No `GET` of class `public-meta` or `operator` changes the store. It has to stay that way, since a page of another site can
+cause one that passes: from an old browser, or through a redirect after an address that was opened by hand (section 3.2).
+The wait route, class `ingest`, is the one `GET` that writes: it records that an answer was delivered
 (`EscalationResolution.deliveredAt`) and that the gate deadline has passed (M2-09). It needs an ingest credential, which no
 browser adds by itself (section 8).
 
@@ -261,10 +262,12 @@ browser adds by itself (section 8).
 
 A request with the method `POST`, `PUT`, `PATCH` or `DELETE` must carry the media type `application/json`, also without a
 body (`routes.md` section 2.3). `mime.ParseMediaType` reads the header: parameters are allowed, letter case does not
-matter, and a missing header or a list of types is an error (run). A `charset`, if there is one, has to be `utf-8` in any
-letter case; another one is a 415. The decoders read every body as UTF-8, so the client would mean another text than the
-daemon reads. A header that is sent twice is refused here as well. A page can send `text/plain` without a preflight; this
-rule is what stops it in a browser without fetch metadata.
+matter, and a missing header or a list of types is an error (run). **Default.** A `charset`, if there is one, has to be
+`utf-8` in any letter case; another one is a 415. The decoders read every body as UTF-8, so the client would mean another
+text than the daemon reads. A value with a `*` or a byte outside ASCII is a 415 too: Go drops a `charset*` that it cannot
+decode, without an error, and takes some letters outside ASCII for others (run). A header that is sent twice is refused
+here as well. A page can send `text/plain` without a preflight; this rule is what stops it in a browser without fetch
+metadata.
 
 ### 4.5 Response headers
 
@@ -1159,7 +1162,7 @@ Values that the plan, the review and the product spec leave open. Each stands un
 | A request target that names a host is refused | 4.2 | This document, since M0-29 | The daemon answers such a request without seeing its `Host` header, because `net/http` drops it. |
 | `Origin` is compared as a whole, the scheme included | 4.3 | This document. The card compares host and port. | An `https` origin of the same host and port would pass. No page of the daemon has one. |
 | A checked header that is sent twice is refused, also with two good values | 4.3, 4.4 | This document, since M0-29 | Each value is checked on its own. No browser sends one of them twice. |
-| A `charset` other than `utf-8` is a 415 | 4.4 | This document, since M0-29 | The daemon reads the body as UTF-8, so it can take another text than the client meant. |
+| A `charset` other than `utf-8` is a 415, and so is a content type with a `*` or a byte outside ASCII | 4.4 | This document, since M0-29 | The daemon reads the body as UTF-8, so it can take another text than the client meant. |
 | `Cache-Control: no-store` on every answer under `/api` | 4.5 | This document, after `stream.md`. The card names three headers. | A browser may keep diffs and tool inputs on disk. |
 | The session and the CLI do not open ingest rows | 5.1 | This document. `routes.md` lists who may call a row and leaves this case implied. | A person at the page or the CLI could report as an agent. |
 | A call without a credential on the two rows that allow one is judged after its body is validated | 5.1 | This document. `routes.md` section 2.2 has the same order for a task that only the body names. | With the refusal first, the daemon reads a client key out of a body it has not validated. |

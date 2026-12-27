@@ -7,9 +7,9 @@ Area specs: [`tasks/security-baseline/spec.md`](../security-baseline/spec.md) se
 development mode, and sections 2.5 and 14; [`routes.md`](../wire-contract-v1/routes.md) sections 2, 4 and 5. They win
 where this file and they differ. The server itself: [`tasks/M0-28/spec.md`](../M0-28/spec.md). Gate: "Gate M0-18 record"
 in [`tasks/v1-plan/todo.md`](../v1-plan/todo.md) approves the area specs as they are on `develop` at `0800fa5`, under
-the owner's standing approval and not in the owner's own words. This task changed them after its review: sections 4.1 to
-4.5 of the baseline and one row of section 5 of `routes.md` now have the rules that are marked under "Choices of this
-task". The orchestrating session approved that text for this task, also not in the owner's own words.
+the owner's standing approval and not in the owner's own words. This task changed them after its review: sections 3.2,
+4.1 to 4.5 and 14 of the baseline and three rows of section 5 of `routes.md` now have the rules that are marked under
+"Choices of this task". The orchestrating session approved that text for this task, also not in the owner's own words.
 
 Approval: standing approval from the owner of 2026-12-26 (plan section 1); reviewed independently together with the
 change.
@@ -36,7 +36,7 @@ deadline, so a client that does not read its refusal cannot keep the connection.
 | `Host` | every method and path | `r.Host` equals `127.0.0.1:<port>`, `localhost:<port>` or `[::1]:<port>` as a whole string, with the port that `Listen` got, and the request target names no host | 403 `HOST_NOT_ALLOWED` |
 | Fetch metadata | every method under `/api` | `Sec-Fetch-Site` is absent, or was sent once and is `same-origin` or `none` | 403 `FORBIDDEN_ORIGIN` |
 | `Origin` | every method under `/api` | `Origin` is absent, or was sent once and is `http://` followed by the value of `Host`, or is the development origin | 403 `FORBIDDEN_ORIGIN` |
-| Content type | `POST`, `PUT`, `PATCH`, `DELETE` on every path | `Content-Type` was sent once and `mime.ParseMediaType` reads `application/json` in it, without an error; a `charset`, if there is one, is `utf-8` in any letter case | 415 `UNSUPPORTED_MEDIA_TYPE` |
+| Content type | `POST`, `PUT`, `PATCH`, `DELETE` on every path | `Content-Type` was sent once and `mime.ParseMediaType` reads `application/json` in it, without an error; a `charset`, if there is one, is `utf-8` in any letter case; the value has no `*` and no byte outside ASCII | 415 `UNSUPPORTED_MEDIA_TYPE` |
 
 The first refusal is the answer. A refusal is the envelope of `routes.md` section 4 on every path. Its message is a
 fixed sentence that repeats nothing of the request. No handler runs and nothing of the daemon reads the body.
@@ -111,6 +111,7 @@ Run on Go 1.27.5 with the settings of the server, as raw text on the connection.
 | A page of another site that links to the page of the daemon | Passes. The checks of the origin hold under `/api` only, and the page itself holds no data. |
 | Lower-case `post` | Another method for the router as well: under `/api` it is the JSON 405 or 404 |
 | `Content-Type: application/json, text/plain`, a broken parameter, two different charsets | An error of `mime.ParseMediaType`: 415 |
+| A `charset*` that Go cannot decode, or a type with a letter such as U+0130 or a space such as U+00A0 | `mime.ParseMediaType` gives no error and reads `application/json`, so the check looks for `*` and for bytes outside ASCII itself: 415 |
 | `HEAD` | Checked like `GET`. A refusal has the status and the headers, and no body. |
 | A refused request with `Expect: 100-continue` | The refusal, and no `100 Continue`. The answer asks the client to close the connection. A client that waits for the 100 never sends the body, so the server keeps the connection as in the next row. |
 | A refused request whose body never comes | The refusal goes out at once. `net/http` then still waits for up to 256 KiB of the body, so the connection stays until the client goes or the deadline of a shutdown passes, as with the 413 (M0-28, edge cases). |
