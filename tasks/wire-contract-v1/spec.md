@@ -860,7 +860,7 @@ live audit is M3-09, and what a read-only credential can see of these settings i
 | `value` | `boolean` | yes | collector | new | True, false, or null for unknown. A client shows null as "unknown", in amber, never as safe. |
 | `source` | `AuditSource` | no | collector | new | How the value was established. `not_checked` when no collector looks at it in this version. |
 | `checkedAt` | `Timestamp` | yes | collector | changed | When a collector last looked. Null when none ever did, as with source `not_checked`. A null value can have a time: the collector looked and could not tell. Replaces the single `lastAuditedAt`. |
-| `reason` | `string` | yes | collector | new | Why the value is null, for example "Not checked in this version". Null when the value is known. |
+| `reason` | `string` | yes | collector | new | What the reader has to know about the value. For a null value it says why, for example "Not checked in this version", and is never null. It may also stand beside a known value and say what that value rests on: when no personal merge was seen, it names the period looked at (M1-26). Null when there is nothing to add to a known value. |
 
 #### RepoHealth
 
@@ -1603,7 +1603,7 @@ The answer of the control poll (M2-16). The poll has no side effect.
 | `desired` | `ControlState` | no | server | new | As `Control.desired`. |
 | `holds` | `Hold[]` | no | nested | new | The holds in force over the task, as `Control.holds`. |
 | `freeze` | `FreezeState` | no | nested | new | The repository and fleet holds. |
-| `commands` | `ControlCommand[]` | no | server | new | Commands of the task after the cursor that have not expired, by sequence. |
+| `commands` | `ControlCommand[]` | no | server | new | Commands of the task after the cursor that are neither acknowledged nor expired, by sequence. |
 | `cursor` | `string` | no | server | new | Opaque. The caller passes it to the next poll. |
 | `serverTime` | `Timestamp` | no | server | new | The daemon's clock. |
 
@@ -1645,10 +1645,10 @@ pause between two exchanges and what the hook prints when its deadline passes ar
 
 Sent by the UI with the operator session, or by the CLI over the local socket. Decoding is strict (section
 3.8). Every type carries an `idempotencyKey`: the same key with the same body replays the stored answer; the
-same key with another body is refused (M2-10). A refusal is stored and replayed like any other answer. Until
-M2-10 lands, the key is validated for its form and otherwise unused; the one operator request that exists
-before then, repository registration, is idempotent by the git common directory (M1-17). The server sets actor
-and time (review V2-18).
+same key with another body is refused (M2-10). A refusal is stored and replayed like any other answer;
+`routes.md` section 2.4 names the answers that are not stored. Until M2-10 lands, the key is validated for its
+form and otherwise unused; the one operator request that exists before then, repository registration, is
+idempotent by the git common directory (M1-17). The server sets actor and time (review V2-18).
 
 #### ResolveEscalationRequest
 
@@ -2251,7 +2251,7 @@ its default, and three audit values are not checked in V1.
       "value": false,
       "source": "merge_history",
       "checkedAt": "2026-12-26T16:05:00.000Z",
-      "reason": null
+      "reason": "No merge by an operator login among the merges listed since 2026-09-27"
     }
   },
   "registeredAt": "2026-12-20T09:15:00.000Z"
