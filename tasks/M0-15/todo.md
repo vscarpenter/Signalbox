@@ -39,6 +39,7 @@ contract.
 - [x] Write ADR-0014
 - [x] Green run, defect run, the commands of the card, the record checks, the checks of M0-10 and M0-12
 - [x] Commit
+- [x] Independent review of `d8f1c54`; its twelve findings fixed (section Review)
 
 ## Acceptance criteria
 
@@ -101,6 +102,12 @@ Two corrections during the work, both found by running something:
 - Each vector of section 3.8 starts its program with the plain command named there.
 - A linked worktree without its `.git` file is answered for by the outer repository, unless `GIT_CEILING_DIRECTORIES`
   is set.
+- Found in the review: only an index time of exactly 0 turns the check for racily clean entries off; the times 1, 2 and
+  1000000000 ran the filter for all of five files. `os.Chtimes` with a zero `time.Time` changes nothing.
+- Found in the review: a shadow index with the tree of HEAD alone shows a staged rename of 500 lines as 500 deletions.
+  With the staged new files loaded its statistics equal those of the same work committed.
+- Found while fixing: `core.worktree` in the repository's configuration makes `rev-parse --show-toplevel` print another
+  directory and `ls-files --others` list the files there.
 
 ## Deviations
 
@@ -111,7 +118,7 @@ Two corrections during the work, both found by running something:
 - `status` in the shadow, `update-ref`, `cat-file --batch` and `for-each-ref`, which cards name, are not on the list; the
   spec gives the reason for each (section 3.4).
 - Five environment names and three process pools go beyond the card (sections 2.1 and 2.2, defaults CD-4 and CD-5).
-- The spec has about 1,050 lines; the card estimated 490.
+- The spec has about 1,130 lines after the review; the card estimated 490.
 
 ## Findings and decisions
 
@@ -128,17 +135,63 @@ Two corrections during the work, both found by running something:
 | V3-18 | 8.2 |
 | D-08, D-14, D-15 | 3.6; 7.1 to 7.3; 8.2 |
 
+## Review
+
+An independent reviewer read `d8f1c54` and reported twelve findings. Each was checked against the files, and those about
+git, Go and `gh` were reproduced on this machine. All twelve were valid and are fixed in the spec; none was declined.
+
+| Id | Severity | Action | Evidence |
+|---|---|---|---|
+| R-1 | BLOCKING | Fixed: A9 loads the staged new files, A5 and A7 compare with HEAD, A10 is new, a status table for A (3.3, 3.7, 4.5, 4.6, 4.9) | Reproduced. The commands of the spec, run on a repository with 16 cases, now give the expected status, the counts of the same work committed, and a patch for each file that differs on disk; no program of the repository ran |
+| R-2 | BLOCKING | Fixed: G2 before every G3 and part of a complete list (3.9, 4.2, 5.2, 5.4) | Reproduced: G3 listed the other repository and exited 0, while G2 printed its common directory. The root is compared too, because of `core.worktree` |
+| R-3 | IMPORTANT | Fixed: the reason, `time.Unix(0, 0)`, the read-back, a control for V11, U-1 (3.6, 3.8, 12) | Reproduced: 0 runs at time 0, 5 of 5 at 1, 2 and 1000000000; a Go test of `os.Chtimes` |
+| R-4 | IMPORTANT | Fixed: one lock per shadow directory, the file `loaded`, a copy per reader under D, what damage is (3.7) | Reproduced: exit 128 with a held `index.lock`; an index that was not loaded again still lists a file whose staging was undone; without A3 a touched file is listed |
+| R-5 | IMPORTANT | Fixed: H4 asks for the order of the last update; the order is tested and the period follows from it (6.3, 6.6, 7.5, 8.2, CD-24, U-5) | `CREATED_AT, DESC` is in the query text of the binary; `--search` and `updatedAt` are in the help text |
+| R-6 | IMPORTANT | Fixed: what `requireCiForMerge` decides, and a row for checks of which none is required (7.1, 7.3, CD-23) | M2-12, V3-15 and `spec.md` section 7.2 say the same |
+| R-7 | IMPORTANT | Fixed: the exception in the header, and the approval that 4.11 needs | `spec.md` sections 7.5 and 9.3 |
+| R-8 | IMPORTANT | Fixed: `gh` is looked up by every probe (2.1, 6.4) | The card of M1-22 |
+| R-9 | IMPORTANT | Fixed: who is asked first, and when a check leaves the kept set (6.7) | Text only; the query was not run |
+| R-10 | IMPORTANT | Fixed: one record per host, an unreadable budget, the reserve as a share (5.1, 6.8, U-9) | Text only; an Enterprise host could not be asked |
+| R-11 | NIT | Fixed: `<path>`, a cut patch, no cap on a total (3.3, 3.5, 5.1) | - |
+| R-12 | NIT | Fixed: the first entry is the main worktree; G2 prints five lines (3.5, 4.1, 4.2) | Reproduced both. `git help worktree`: "The main worktree is listed first" |
+
+A second check script in the session's scratch directory has 16 checks, at least one per finding. For R-1 it runs the
+commands of the spec and applies its status tables as they are written.
+
+| Run | Result |
+|---|---|
+| Red, 2026-12-26 22:41 PST, before the spec was edited | Exit 1, 15 of 16 checks fail. The one that passed is the status table of D |
+| Red again on `d8f1c54`, with one more case in the fixture: a staged rename whose old name is back on disk | 0 of 16; the table of D gave `untracked` for that name |
+| Green, 2026-12-26 22:46 PST, on the corrected spec | 16 of 16 |
+| 16 defects, one at a time, and one copy without a defect | Each caught by its check; the clean copy passes |
+
+What stays open: a separate git directory that is itself named `.git`, registered from a linked worktree, passes for a
+main worktree, to git as well. Its files then look deleted. Registered from its own working tree it is right.
+
+## Follow-ups
+
+- M1-47: its card compares the field names of one `rate_limit` answer. It should also compare the order of the merged
+  list, `updatedAt` beside `mergedAt`, and the cost of a call (U-5).
+- M1-28: its card asks for a cap on total bytes. The spec sets none and says why (section 5.1).
+- M1-25: its card names `remaining` and `reset`; the reserve as a share needs `limit` too.
+- The tests that the review asked for are named in section 13 of the spec, for M1-16 to M1-19, M1-23, M1-28 and M1-29.
+
 ## Last verified state
 
-The green run above, on this branch. Nothing was run on git 2.45.0, on macOS, or against GitHub.
+2026-12-26 22:50 PST, on the corrected files: the two check scripts (22 of 22 and 16 of 16) and both defect runs; the
+commands of the card's Verify line; the four checks of `docs/adr/README.md`; the scripts of M0-10 and M0-12 (29 of 29
+and 15 of 15); `make fmt-check`, `make vet`, `make test`, `make test-nocgo` and the build with and without cgo, exit 0.
+Nothing was run on git 2.45.0, on macOS, or against GitHub.
 
 ## Open decisions
 
-- For gate M0-18: the 22 defaults in section 11 of the spec. The ones with the widest effect are CD-1 (option D with its
-  blind spot), CD-4 (environment names), CD-12 (no risk level on a card) and CD-14 (a missing base shown as `failing`).
+- For gate M0-18: the 24 defaults in section 11 of the spec. The ones with the widest effect are CD-1 (option D with its
+  blind spot), CD-4 (environment names), CD-12 (no risk level on a card, which changes a shape of `spec.md`), CD-14 (a
+  missing base shown as `failing`) and CD-23 (a repository without required checks blocks each merge review while
+  `requireCiForMerge` is on).
 - For M1-01: the changes to `spec.md` that section 13 of the spec lists. That file was not edited here.
 
 ## Next action
 
-An independent review of the branch, then the merge into `develop` by the orchestrating session. ADR-0014 stays
+A check of the review fixes, then the merge into `develop` by the orchestrating session. ADR-0014 stays
 `Proposed` until gate M0-18, and its result section stays open until M1-15.

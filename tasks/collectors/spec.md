@@ -4,7 +4,8 @@
 - Decision record: [ADR-0014](../../docs/adr/0014-git-execution-strategy-and-subprocess-control.md). Spike M1-15 adds
   its result.
 - Shapes come from [`spec.md`](../wire-contract-v1/spec.md) and identity rules from
-  [`lifecycle.md`](../wire-contract-v1/lifecycle.md). Where this document and one of them differ, they win.
+  [`lifecycle.md`](../wire-contract-v1/lifecycle.md). Where this document and one of them differ, they win, except for
+  the changes that section 13 hands to M1-01: those hold once gate M0-18 has approved them and `spec.md` has them.
 
 ## 1. Scope and acceptance
 
@@ -37,8 +38,8 @@ commands, the mapping from checks to proofs, the audit values, the metric formul
 | M1-15 | Sections 3.6 to 3.8 |
 | M1-16 | Sections 3.1 to 3.9 |
 | M1-17 | Section 4.1 |
-| M1-18 | Section 4.2 |
-| M1-19 | Sections 4.3 to 4.9 |
+| M1-18 | Sections 3.9 and 4.2 |
+| M1-19 | Sections 3.7 and 4.3 to 4.9 |
 | M1-20 | Section 5 |
 | M1-21 | Sections 4.10 and 4.11 |
 | M1-22 | Sections 6.1 to 6.4 |
@@ -46,7 +47,7 @@ commands, the mapping from checks to proofs, the audit values, the metric formul
 | M1-24 | Sections 6.7 and 7 |
 | M1-25 | Sections 5.3, 5.4, 6.5, 6.8 and 7.5 |
 | M1-26 | Sections 4.12 and 7.5 |
-| M1-28 | Sections 3.9, 4.6, 4.8 and 4.9 |
+| M1-28 | Sections 3.7, 3.9, 4.6, 4.8 and 4.9 |
 | M1-29 | Section 8 |
 
 ### 1.4 Acceptance criteria
@@ -86,11 +87,11 @@ Signalbox's own.
 
 ### 1.7 What was checked
 
-Statements about git were run on git 2.56.1 in temporary repositories on Linux, for this document or in the spec
-review. **Nothing was run on git 2.45.0**, the oldest version allowed; M1-15 names the version it used. Statements
-about `gh` come from the help texts of gh 2.106.0, read without a network and without a credential. No `gh` command
-was run against GitHub. Section 12 lists what is unverified. **Default** marks a value this document sets; section 11
-lists them for the owner.
+Statements about git were run on git 2.56.1 in temporary repositories on Linux, for this document or in the spec review.
+**Nothing was run on git 2.45.0**, the oldest version allowed; M1-15 names the version it used. Statements about `gh`
+come from the help texts of gh 2.106.0, read without a network and without a credential, and in section 6.6 from the
+query text in its binary. No `gh` command was run against GitHub. Section 12 lists what is unverified. **Default** marks
+a value this document sets; section 11 lists them for the owner.
 
 ## 2. The subprocess wrapper
 
@@ -101,7 +102,7 @@ lists them for the owner.
 | Point | Rule |
 |---|---|
 | Arguments | An array. No shell, and no string is split into arguments. |
-| Tool | An absolute path, found on `PATH` once at start. A missing tool is a typed error. A relative path is refused. |
+| Tool | An absolute path. git is found on `PATH` once at start. `gh` is looked up again by every probe (section 6.4), and the path found holds until the next probe, so a `gh` that is installed later is picked up. A missing tool is a typed error. A relative path is refused. |
 | Deadline | Required. A call without one is refused before anything starts. |
 | Cancel | The child runs in its own process group. On deadline, cancel or a full output buffer the whole group is killed. |
 | `WaitDelay` | 2 s: how long the wrapper waits for the pipes after the kill, so that a grandchild that holds stdout open cannot block the caller. |
@@ -172,7 +173,7 @@ This is the whole list. `<base>`, `<head>` and other ids are full object ids tha
 | Id | Purpose | Command | Runs in | Used by |
 |---|---|---|---|---|
 | G1 | Version of git | `version` | No repository | M1-16 |
-| G2 | Probe a directory: root, git directory, common directory, object format, shallow | `rev-parse --path-format=absolute --show-toplevel --git-dir --git-common-dir --show-object-format --is-shallow-repository` | The path given at registration; a worktree | M1-17, M1-19, M2-55 |
+| G2 | Probe a directory: root, git directory, common directory, object format, shallow | `rev-parse --path-format=absolute --show-toplevel --git-dir --git-common-dir --show-object-format --is-shallow-repository` | The path given at registration; the main worktree; a worktree | M1-17, M1-18, M1-19, M1-28, M2-55 |
 | G3 | Enumerate worktrees | `worktree list --porcelain -z` | The main worktree | M1-18 |
 | G4 | Read HEAD, also again at approval | `rev-parse --verify --quiet --end-of-options HEAD` | A worktree | M1-28, M2-11 |
 | G5 | Validate a branch name | `check-ref-format --branch <branch>` | The main worktree | M1-17, M1-18 |
@@ -187,7 +188,7 @@ This is the whole list. `<base>`, `<head>` and other ids are full object ids tha
 | G14 | Patch of one committed file | `diff-tree -r -p --full-index --no-ext-diff --no-textconv --ignore-submodules=all --end-of-options <base> <head> -- <path>` | A worktree | M1-28 |
 | G15 | Patch of one renamed file | `diff-tree -r -M -l1000 -p --full-index --no-ext-diff --no-textconv --ignore-submodules=all --end-of-options <base> <head> -- <old path> <path>` | A worktree | M1-28 |
 | G16 | Staged names | `diff-index --cached --name-only -z --no-ext-diff --no-textconv --ignore-submodules=all --end-of-options <head> --` | A worktree | M1-19 |
-| G17 | Status letters of staged files | `diff-index --cached -M -l1000 --raw -z --no-ext-diff --no-textconv --ignore-submodules=all --end-of-options <head> --` | A worktree | M1-28 |
+| G17 | Status letters of staged files | `diff-index --cached -M -l1000 --raw -z --no-ext-diff --no-textconv --ignore-submodules=all --end-of-options <head> --` | A worktree | M1-16, M1-28 |
 | G18 | Untracked names | `ls-files --others --exclude-standard -z` | A worktree | M1-19, M1-28 |
 | G19 | Unstaged names | `diff-files --name-only -z --no-ext-diff --no-textconv --ignore-submodules=all --` | A worktree with the private index | M1-19 |
 | G20 | Status letters of unstaged files | `diff-files --raw -z --no-ext-diff --no-textconv --ignore-submodules=all --` | A worktree with the private index | M1-28 |
@@ -196,13 +197,16 @@ This is the whole list. `<base>`, `<head>` and other ids are full object ids tha
 | A2 | Load the tree of HEAD | `read-tree <head>` | Shadow directory | M1-16 |
 | A3 | Refresh the file times | `update-index -q --refresh` | Shadow directory | M1-16 |
 | A4 | Names changed against HEAD | `diff-files --name-only -z --no-ext-diff --no-textconv --ignore-submodules=all --` | Shadow directory | M1-19 |
-| A5 | Status letters against HEAD | `diff-files --raw -z --no-ext-diff --no-textconv --ignore-submodules=all --` | Shadow directory | M1-28 |
-| A6 | Statistics of the working tree against the merge base | `diff-index -M -l1000 --numstat -z --no-ext-diff --no-textconv --ignore-submodules=all --end-of-options <base> --` | Shadow directory | M1-19, M1-28 |
-| A7 | Patch of one uncommitted file | `diff-files -p --full-index --no-ext-diff --no-textconv --ignore-submodules=all -- <change>` | Shadow directory | M1-28 |
+| A5 | Status letters of the working tree against HEAD | `diff-index -M -l1000 --raw -z --no-ext-diff --no-textconv --ignore-submodules=all --end-of-options <head> --` | Shadow directory | M1-28 |
+| A6 | Statistics of the working tree against the merge base; for the uncommitted group of a diff, against HEAD | `diff-index -M -l1000 --numstat -z --no-ext-diff --no-textconv --ignore-submodules=all --end-of-options <base> --` | Shadow directory | M1-19, M1-28 |
+| A7 | Patch of one uncommitted file | `diff-index -p --full-index --no-ext-diff --no-textconv --ignore-submodules=all --end-of-options <head> -- <path>` | Shadow directory | M1-28 |
 | A8 | Two inert settings to copy | `config --null --get-regexp '^core\.(autocrlf\|filemode)$'` | A worktree | M1-16 |
+| A9 | Load a staged new file | `update-index --add --replace --cacheinfo <mode>,<blob>,<path>` | Shadow directory | M1-16 |
+| A10 | Patch of one uncommitted rename | `diff-index -M -l1000 -p --full-index --no-ext-diff --no-textconv --ignore-submodules=all --end-of-options <head> -- <old path> <path>` | Shadow directory | M1-28 |
 
-Rows A1 to A8 exist only under strategy A, and rows G19 and G20 only under strategy D. The other rows run in place
-under both. A method is added when a caller needs it; G21 has none.
+Rows A1 to A10 exist only under strategy A, and rows G19 and G20 only under strategy D. The other rows run in place
+under both. A method is added when a caller needs it; G21 has none. One A9 call loads up to 100 files, with one
+`--cacheinfo` for each. `--replace` serves a directory of HEAD that became a file, and the reverse (checked).
 
 `-l1000` fixes the rename limit. Without it the repository's own `diff.renameLimit` decides: with the value 1 a rename
 became a delete and an add (checked).
@@ -238,7 +242,8 @@ A command that is on neither list is refused as well. Adding one is a change to 
 | Copies | No command has `-C`, so a copied file is one record, an added file. |
 | Conflicts | `diff-files` prints a path in a merge conflict twice, in the raw form once with the letter `U`. Each path is kept once. |
 | HEAD of zeros | A branch without a commit, or a damaged worktree. It names no commit and is never stored. |
-| Capped output | An error for every caller, or a list marked as cut. Output cut between two records looks complete, so the flag of the wrapper decides, not the parser. |
+| Capped output | An error, with two exceptions: a list of names is marked as cut, and a patch (G14, G15, A7, A10) is a truncated patch (section 4.9). Output cut between two records looks complete, so the flag of the wrapper decides, not the parser. |
+| Lines of G2 | Exactly five lines. A path that holds a newline gives more, since G2 has no `-z` (checked). Then the path is refused at registration, and later the pass of that worktree fails. |
 | Exit codes | G4, G6, G7 and G9 exit 1 for "none", G8 exits 2, and G10 exits 1 for "no merge base". Every other code that is not 0 is a failed call. |
 
 ### 3.6 Strategies
@@ -259,8 +264,14 @@ through the clean filter that the repository names. After a plain "write a file,
 200 rounds. It also happened to `diff-files --raw`, `diff-index` without `--cached` and `ls-files --modified`, for
 filters set through `.gitattributes`, `info/attributes` and `include.path`. G16 and G18 fired nothing.
 
-The remedy is a copy of the index whose own time is set to 0: every entry is then newer than the index in git's eyes,
-and git compares recorded sizes and times only. With such a copy nothing fired in 200 rounds.
+The remedy is a copy of the index whose own modification time is exactly 0 seconds. git then leaves out the check for
+racily clean entries and compares recorded sizes and times only. With such a copy nothing fired in 200 rounds.
+
+Zero is a special value and not simply an old time: any other old time makes every entry look racily clean. With five
+files under a filter, a copy with the time 0 ran the filter 0 times; copies with the times 1, 2 and 1000000000 ran it
+for all five. So the runner sets the time with `time.Unix(0, 0)`, reads it back before git starts, and fails the pass
+when it is not 0. A zero `time.Time` does not work: `os.Chtimes` then leaves the time as it was (checked). The help
+pages of git do not describe the special value.
 
 The price is a blind spot. git 2.56.1 as packaged on this machine compares times by the second. An edit that keeps the
 size of the file, within the same second in which git recorded that file, is not seen until git writes the index again
@@ -274,7 +285,7 @@ the index itself and hashes files; V1 does not.
 | Lines and patches of commits | Yes | Yes |
 | Lines and patches of uncommitted work | Yes | **Lost** |
 | `DiffStat.basis` | `working_tree` | `committed` |
-| Cost | More code. The tree is read again on every change of HEAD: 19 ms and a refresh of about 100 ms for 20,000 small files on this machine. Different results where behaviour lives in local settings (below). | A copy of the index per pass |
+| Cost | More code. The tree is read again on every change of HEAD or of the staged new files: 19 ms and a refresh of about 100 ms for 20,000 small files on this machine. Different results where behaviour lives in local settings (below). | A copy of the index per pass |
 | A file marked `assume-unchanged` or `skip-worktree` | Its change is seen | Not seen: an agent can hide a file this way |
 
 Settings of the repository that A does not see:
@@ -295,12 +306,15 @@ its own, and the README says so (M1-16).
 | Point | Rule |
 |---|---|
 | Place | `<data directory>/shadow/<repo id>/<key>/`, mode 0700. The key is the hex SHA-256 of the canonical worktree path. Never inside the user's repository. **Default.** |
-| Content under A | The directory A1 makes, `objects/info/alternates` with the object store of the user's repository, and an `index`. No hook, no attribute file, no include. |
-| Content under D | One file `index`: a copy of `index` in the worktree's git directory, time set to 0. Made again for every pass. |
+| Content under A | The directory A1 makes, `objects/info/alternates` with the object store of the user's repository, an `index` and a file `loaded`. No hook, no attribute file, no include. |
+| Index under A | The tree of HEAD (A2), then each staged new file: the mode, the blob and the name that G17 gives with the letter `A`, or `R` with its new name (A9). With HEAD alone git sees half of a staged rename: 500 deleted lines for a renamed file of 500 lines, and no patch (checked). At most `MaxFiles` are loaded; more set `truncated`. |
+| Loaded state | `loaded` holds the HEAD and a SHA-256 of the list that A9 loaded. It is removed before A2 and written after A3, so it never names a half-loaded index, also after a restart. |
+| Content under D | Each pass and each request makes its own copy, `index-<random>`, of `index` in the worktree's git directory, with the time 0 (section 3.6), and removes it at its end. No lock is needed. |
 | Source of the copy | The git directory G2 prints. It must be the common directory of the repository or a directory directly in its `worktrees`; anything else fails the pass. The file is opened through `os.Root`. |
-| Refresh under A | A2 and A3 when HEAD changed, A3 alone otherwise |
-| Who removes it | The collector removes the directory of a worktree that left a complete list. At start it removes every directory that belongs to no listed worktree. `purge` removes the directory of a purged repository. |
-| Damage | Any error in it removes the directory and builds it again in the next pass |
+| Refresh under A | A2, A9 and A3 when the HEAD just read or the list of G17 differs from `loaded`, A3 alone otherwise. A3 is never left out: without it A4 and A5 list a file that was only touched (checked). |
+| Use under A | One lock per shadow directory, held in memory, since one daemon owns a data directory. A pass and a request each take it before the refresh and keep it until their last command there. So a request refreshes for the HEAD it has read, and committed work never appears as uncommitted. The lock comes before a place of section 2.1. Waiting counts against the deadline of the caller; running out of time there is a timeout, not damage. |
+| Who removes it | The collector removes the directory of a worktree that left a complete list. At start it removes every directory that belongs to no listed worktree. `purge` removes the directory of a purged repository. Under A each removal takes the lock. Copies left under D go at start. |
+| Damage | Under the lock: A1, A2, A3 or A9 failed, or there is an `index.lock`, which only a killed child can have left. The holder removes the directory, and its next user builds it again. |
 
 ### 3.8 Vectors for the spike
 
@@ -320,15 +334,15 @@ is judged by it.
 | V8 | A clean filter through `info/attributes` | `status` | `should_fire_no_marker_when_info_attributes_selects_a_clean_filter` |
 | V9 | A clean filter in a file named by `include.path` | `status` | `should_fire_no_marker_when_an_included_file_sets_a_clean_filter` |
 | V10 | A smudge filter through each of the three ways | `checkout` | `should_fire_no_marker_when_a_smudge_filter_is_set` |
-| V11 | A clean filter and racily clean index entries | `diff-files --name-only` | `should_fire_no_marker_when_index_entries_are_racily_clean` |
+| V11 | A clean filter and racily clean index entries | `diff-files --name-only`, in place and on a copy of the index with the time 1 | `should_fire_no_marker_when_index_entries_are_racily_clean` |
 | V12 | A promisor remote with `core.sshCommand` and a missing object | `diff-tree --numstat` without `--no-lazy-fetch` | `should_fire_no_marker_when_a_promisor_object_is_missing` |
 | V13 | `log.showSignature` with `gpg.program` | `log` | `should_fire_no_marker_when_show_signature_is_set` |
 | V14 | A bare repository planted in a worktree, with `core.worktree` and `core.fsmonitor` | `status` | `should_fire_no_marker_when_a_worktree_holds_a_planted_bare_repository` |
 | V15 | `index.lock` held by another process | Not a program | `should_leave_no_lock_file_when_index_lock_is_held` |
 
-V11 is new; without it the suite would pass a D that is not safe. The submodule of V3 can be added from a local path
-with `-c protocol.file.allow=always` in the fixture. A vector that the spike cannot show live is reported in ADR-0014
-as unproven, not as safe.
+V11 is new; without it the suite would pass a D that is not safe. Its second control shows that the time 0 is what
+protects. The submodule of V3 can be added from a local path with `-c protocol.file.allow=always` in the fixture. A
+vector that the spike cannot show live is reported in ADR-0014 as unproven, not as safe.
 
 ### 3.9 Path policy
 
@@ -336,8 +350,11 @@ git runs only in a worktree the daemon enumerated for a registered repository.
 
 - A worktree is addressed by its id. A `worktreePath` in a request is a display hint and chooses nothing.
 - A diff is read by task id and commit id. A file is served only if its name is in the list of that same diff.
-- Each change pass starts with G2. If the common directory is not the key of the repository, the pass fails and nothing
-  else runs there. A changed `.git` file therefore cannot send the daemon to another repository.
+- Every pass starts with G2: a tick, and an enumeration of CW-2, in the main worktree before G3; a change pass and a
+  request for a diff in their worktree. Two answers must fit: the common directory is the key of the repository, and
+  the root is the path of that worktree, with symlinks resolved. Otherwise the pass fails and nothing else runs there.
+- Both answers are needed (checked). With a `.git` file that names another repository, G3 listed the worktrees of that
+  one and exited 0. With `core.worktree` set to another directory, G18 listed the files there.
 - Files are read through `os.Root`, opened at the worktree root, or at the git directory for the copy of the index.
 - The byte and file caps of section 5.1 apply to each read.
 
@@ -359,8 +376,9 @@ Three calls run before a list exists. Each takes its path from the operator, nev
    `--is-bare-repository` says false (checked).
 4. The key of the repository is its common directory with symlinks resolved (RI-1).
 5. `Repo.localPath` is the root that G2 printed when the git directory is the common directory. Otherwise it is the path
-   of the first list entry. For a submodule and for `--separate-git-dir` that entry names the git directory and not the
-   working tree (checked). When it equals the common directory, the answer is "register it from its main worktree".
+   of the first list entry, if G2 run there passes the check of section 3.9 for that path. For a submodule and for
+   `--separate-git-dir` that entry names the git directory and not the working tree, and the check fails (checked). The
+   answer is then "register it from its main worktree".
 
 **Default branch.** The first that exists: the target of G7; `refs/remotes/origin/main`; `refs/remotes/origin/master`;
 `refs/heads/main`; `refs/heads/master`; the branch of the main worktree. The short name must pass G5. If none exists,
@@ -381,18 +399,19 @@ else happens; the raw URL is neither stored nor logged. Owner and name may hold 
 
 ### 4.2 Worktrees
 
-G3 runs in the main worktree at every tick, and for an enumeration that the resolver asks for (CW-2). Its deadline is
-`GitListTimeout`; the time a hook waits for it is set by M2-39.
+G3 runs in the main worktree at every tick, and for an enumeration that the resolver asks for (CW-2), each time after
+G2. The deadline of each is `GitListTimeout`; the time a hook waits is set by M2-39.
 
-**Complete list.** Exit 0 before the deadline, not cut, parsed without an error, and at least one entry. The result of
-the pass carries this as a flag. Only a complete list changes a card (TI-9).
+**Complete list.** G2 in the main worktree passed the check of section 3.9 just before; G3 ended with exit 0 before its
+deadline; the output is not cut, was parsed without an error and has at least one entry. The result of the pass carries
+this as a flag. Only a complete list changes a card (TI-9) or the set of worktrees in which git may run.
 
 | Entry | Result |
 |---|---|
+| First entry | The main worktree, which git lists first (`git help worktree`). It stands for `Repo.localPath`, whatever path it prints: for a submodule and for `--separate-git-dir` that is the git directory or its parent (checked) |
 | `bare` | Skipped |
 | `prunable` | Counts as gone: skipped, and its card gets `worktree_removed` |
 | `locked`, directory gone | Listed; the card stays. Its change pass fails without affecting other worktrees |
-| Path equal to the common directory | Stands for `Repo.localPath` (section 4.1) |
 | `detached` | A null branch (TI-4, TI-5) |
 | Branch `refs/heads/<name>` | The branch is `<name>`, if G5 accepts it (TI-1) |
 | Any other ref, or a name G5 refuses | No branch name. The worktree is known to the resolver, gets no card, and one log warning names it. **Default** |
@@ -434,20 +453,21 @@ The union is sorted by bytes and cut at `MaxFiles`. A cut set, or a cut output, 
 | `basis` | `working_tree` | `committed` |
 | `insertions`, `deletions` | Tracked files, uncommitted lines included | Committed lines only |
 | `filesChanged` | Every file of `files` | The files of G12 |
-| `files` | The records of A6, plus staged and untracked files the shadow does not know | The records of G12, plus uncommitted and untracked files |
+| `files` | The records of A6, plus untracked files and files that differ from HEAD in the index only | The records of G12, plus uncommitted and untracked files |
 
-A file that no counting command lists has null counts: under both strategies an untracked file and a staged new one,
-under D every file with uncommitted changes only. A binary file has null counts and `binary` true. A pure rename is one
-file with no changed line. A line count that does not fit an integer fails the call.
+A file that no counting command lists has null counts: under both strategies an untracked file, under A a file that
+differs in the index only, under D every file with uncommitted changes only. A binary file has null counts and `binary`
+true. A pure rename is one file with no changed line, staged or committed: with the staged new files loaded, A6 gives
+what G12 gives after the commit (checked). A line count that does not fit an integer fails the call.
 
 A failed call leaves the last values of the card in place. It never writes zeros. A pass writes to the store only when
 the path set, the numbers, the basis or `truncated` changed.
 
 ### 4.6 File status
 
-The diff route (M1-28) reads the letter from the raw form: G13 for the committed group, G17 with A5 or G20 for the
-uncommitted one. M1-28 adds the parser. In the raw form a rename is one record with a score, `R087`, an old and a new
-name (checked).
+The diff route (M1-28) reads the letter from the raw form: G13 for the committed group; for the uncommitted one A5 with
+G17 under A, and G17 with G20 under D. M1-28 adds the parser. In the raw form a rename is one record with a score,
+`R087`, an old and a new name (checked).
 
 | Letter | `FileStatus` | Note |
 |---|---|---|
@@ -461,12 +481,26 @@ name (checked).
 | None, from G18 | `untracked` | Not ignored |
 | Any other | Null | Logged once |
 
-In the uncommitted group a path can be in two lists. The first row that applies decides:
+In the uncommitted group a path can be in several lists. In both tables the first row that applies decides. The old name
+of a rename is the `oldPath` of the new one and no file of its own, unless a row names it.
 
-| Staged | Unstaged | Status |
+Under A, A5 compares HEAD with the working tree and knows the staged new files, so its letter goes first:
+
+| A5 | Staged (G17) | Status |
+|---|---|---|
+| Any | `U` | `unmerged` |
+| A letter | Any | That letter, with the old name of A5 |
+| None | `A` or `R` | Left out: the file is neither in HEAD nor on disk |
+| None | `D` or the old name of an `R`, and listed as untracked | `modified` |
+| None | `D` | `deleted`, in the index only |
+| None | `M` or `T` | That letter: staged, and undone on disk |
+
+Under D, G20 compares the index with the working tree:
+
+| Staged (G17) | Unstaged (G20) | Status |
 |---|---|---|
 | `U`, or `U` in the other list | Any | `unmerged` |
-| `D` | Listed as untracked | `modified` |
+| `D` or the old name of an `R` | Listed as untracked | `modified` |
 | None | A letter | That letter |
 | A letter | None | That letter |
 | `A` | `D` | Left out: the file is neither in HEAD nor on disk |
@@ -517,15 +551,17 @@ it up in its own list and passes the bytes to git; it never decodes a name from 
 
 ### 4.9 Diff files and patches
 
-The list and the patch are built again for the base and head the client sends (M1-28). The lists hold at most `MaxFiles`
-entries per group, by path. A patch is cut at `MaxPatchBytes`, at a line end, with `truncated` set. Bytes in a patch
-that are not UTF-8 become U+FFFD. Whether patch text passes the redactor is decided by M0-14.
+The list and the patch are built again for the base and head the client sends (M1-28), under A after the refresh of
+section 3.7. The counts of the uncommitted group come from A6 with HEAD under A and are null under D. The lists hold at
+most `MaxFiles` entries per group, by path. A patch is cut at `MaxPatchBytes`, at a line end, with `truncated` set.
+Bytes in a patch that are not UTF-8 become U+FFFD. Whether patch text passes the redactor is decided by M0-14.
 
 | File | Patch |
 |---|---|
 | Committed | G14; G15 for a rename. With the new name alone a rename shows as a full add (checked) |
-| Uncommitted, tracked, under A | A7 |
-| Uncommitted under D, staged new, untracked | `available` false: "Patches of uncommitted work are not available" |
+| Uncommitted under A, tracked or staged new | A7; A10 for a rename |
+| Uncommitted under A, different in the index only | `available` false: "The file on disk is the same as in HEAD" |
+| Uncommitted under D; untracked | `available` false: "Patches of uncommitted work are not available" |
 | Binary | `available` false, `binary` true |
 
 M1-15 records whether G14 and G15 fire a marker. If only they do, D stands without them and committed patches are lost
@@ -543,7 +579,9 @@ The default of `RepoPolicy.overlapIgnoreGlobs`. Each entry is a file name and ma
 ### 4.11 Blast radius of a card
 
 A card has no risk level in V1. V1 rates the risk of a tool call only, and a level guessed from file names would read as
-a guarantee. This replaces the rule of `spec.md` section 9.3, which that section allows.
+a guarantee. This replaces the rule of `spec.md` section 9.3. That section lets this document replace it as long as no
+shape on the wire changes, and `spec.md` section 7.5 says that `riskLevel` is never null. The change goes further than
+that, so it needs the approval of gate M0-18; without it the rule of `spec.md` section 9.3 stands.
 
 | Member | Value on a card |
 |---|---|
@@ -579,24 +617,24 @@ any of them. Tests set their own. All values are a **default** of this document 
 | `GitVersionTimeout`, `GitListTimeout`, `GitReadTimeout` | 5 s each | G1; G3; G2 and G4 to G9 |
 | `GitHeadTimeout` | 2 s | G4 for an approval (M2-11) |
 | `GitBaseTimeout` | 10 s | G10 |
-| `GitChangesTimeout` | 20 s | Each command of sections 4.4 to 4.6 |
-| `GitPatchTimeout` | 10 s | G14, G15, A7 |
-| `GitShadowTimeout` | 60 s | A1 to A3 |
+| `GitChangesTimeout` | 20 s | Each command of sections 4.4 to 4.6; A8 |
+| `GitPatchTimeout` | 10 s | G14, G15, A7, A10 |
+| `GitShadowTimeout` | 60 s | A1 to A3, A9 |
 | `MaxGitListBytes` | 1 MiB | Output of G3 |
 | `MaxGitOutputBytes` | 4 MiB | Output of every other git command |
 | `MaxErrorBytes` | 64 KiB | Standard error of any child |
 | `MaxFiles` | 1,000 | The path set, `DiffStat.files`, each group of `TaskDiff` |
-| `MaxPatchBytes` | 512 KiB | `FilePatch.patch` |
+| `MaxPatchBytes` | 512 KiB | `FilePatch.patch`. There is no cap on a total: a response holds one patch or one list, and each has its own cap |
 | `GitHubInterval` | 60 s (V3-08) | Tick of a repository with a GitHub identity |
 | `GitHubBackoffBase`, `GitHubBackoffCap` | 60 s, 900 s | As for git |
 | `GitHubChildren` | 2 | Running `gh` children |
 | `GitHubTimeout` | 30 s | Each `gh` call |
-| `GitHubReserve` | 1,000 points of 5,000 | Below it polling stops until the reset |
+| `GitHubReserve` | 20 % of the `limit` that H2 reports: 1,000 of 5,000 points | Below it polling stops until the reset |
 | `GitHubRetryWait` | 60 s (M1-25) | Wait after a rate-limit error while points remain |
 | `MaxGitHubOutputBytes` | 8 MiB | Output of a `gh` call |
 | `OpenListLimit`, `MergedListLimit` | 100, 100 | Pull requests per list call |
 | `PullReadLimit` | 5 | Pull requests read by number per tick |
-| `RequiredQueryPulls` | 10 | Pull requests in one query for required checks |
+| `RequiredQueryPulls` | 10 | Pull requests in the one query per tick for required checks |
 | `MetricDays` | 7 | Days of `repoDays` |
 | `MetricCoalesce` | 1 s (M1-29) | Shortest time between two computations |
 
@@ -606,7 +644,7 @@ any of them. Tests set their own. All values are a **default** of this document 
 |---|---|
 | Start | The first pass of every stored repository starts at once after a restart. A new repository starts when it is registered. |
 | Simulate mode | No collector is built or started in simulate mode, so neither git nor `gh` runs. |
-| Tick | Per repository: `GitActiveInterval` while one of its worktrees is active, else `GitIdleInterval`. A tick runs G3, then the change pass of each worktree that is due. |
+| Tick | Per repository: `GitActiveInterval` while one of its worktrees is active, else `GitIdleInterval`. A tick runs G2 and G3 in the main worktree, then the change pass of each worktree that is due. |
 | Active worktree | Its HEAD, branch, path set or numbers changed within `GitRecentWindow`, or it has a live session |
 | Due worktree | Active; or its HEAD, its branch or the base ref changed; or its last change pass is `GitIdleInterval` old |
 | Single flight | One pass per repository. A tick that falls due during a pass is skipped, not queued. |
@@ -614,8 +652,8 @@ any of them. Tests set their own. All values are a **default** of this document 
 | Live session | The faster tick that V3-08 asks for. M1-20 builds the two inputs, the live-session signal and the refresh request; M2-46 sends both. Until then recent change decides alone. |
 | GitHub | One pass per repository and `GitHubInterval`, single flight, in a goroutine of its own. A slow or failing `gh` delays no git pass. |
 
-A change pass is about seven git children, each about 2.5 ms on this repository. Ten idle worktrees make two to three
-children per second on average.
+A change pass is about seven git children under D and ten under A, each about 2.5 ms on this repository. Ten idle
+worktrees make two to four children per second on average.
 
 ### 5.3 Failures
 
@@ -635,6 +673,7 @@ The texts of `CollectorHealth.reason`. Clients show them and do not branch on th
 | git | `unavailable` | git 2.43.0 is too old; Signalbox needs 2.45.0 or later | At restart |
 | git | `unavailable` | The repository directory is gone | Back-off |
 | git | `failing` | Listing the worktrees timed out | Back-off |
+| git | `failing` | The directory no longer belongs to the registered repository | Back-off |
 | git | `failing` | Reading changes failed in 1 of 4 worktrees | Normal |
 | git | `failing` | git objects are missing; line counts are not available | Normal |
 | git | `failing` | No base ref: neither origin/main nor main exists | Normal |
@@ -662,7 +701,7 @@ An origin that changed keeps the pinned identity: polling goes on for the reposi
 | Working directory | The data directory, never a repository |
 | Values | In the form `--flag=value`. Pull request numbers are positive integers. |
 | Placeholders | `{owner}`, `{repo}` and `{branch}` of `gh api` are never used; they resolve from the current directory. |
-| Answer | The JSON fields, never the exit code: valid JSON with a non-zero exit is an answer. Cut output is an error. |
+| Answer | The JSON fields, never the exit code: valid JSON with a non-zero exit is an answer. An answer without the fields asked for is a failed call; for H2 see section 6.8. Cut output is an error. |
 | Tokens | Never read, passed or stored. `--show-token` and `gh auth token` are never used. |
 | Writes | None. Signalbox changes nothing on GitHub in V1. |
 
@@ -676,10 +715,10 @@ does not take an owner (help text). `gh event listen` is a preview.
 
 | Id | Purpose | Command | When |
 |---|---|---|---|
-| H1 | Probe and active login | `gh auth status --active --no-refresh --hostname=<host> --json=hosts` | Each tick, once per host |
-| H2 | Rate budget | `gh api rate_limit --hostname=<host>` | Each tick, once per host |
+| H1 | Probe and active login | `gh auth status --active --no-refresh --hostname=<host> --json=hosts` | When the record of the host is due (section 6.8) |
+| H2 | Rate budget | `gh api rate_limit --hostname=<host>` | With H1 |
 | H3 | Open pull requests with checks | `gh pr list --repo=<host>/<owner>/<name> --state=open --limit=100 --json=number,url,headRefName,headRefOid,headRepositoryOwner,isCrossRepository,isDraft,author,createdAt,statusCheckRollup` | Each tick |
-| H4 | Merged pull requests | `gh pr list --repo=<host>/<owner>/<name> --state=merged --limit=100 --json=number,url,headRefName,headRefOid,headRepositoryOwner,isCrossRepository,author,createdAt,mergedAt,mergedBy` | Each tick |
+| H4 | Merged pull requests | `gh pr list --repo=<host>/<owner>/<name> --state=merged --search=sort:updated-desc --limit=100 --json=number,url,headRefName,headRefOid,headRepositoryOwner,isCrossRepository,author,createdAt,updatedAt,mergedAt,mergedBy` | Each tick |
 | H5 | One pull request | `gh pr view <number> --repo=<host>/<owner>/<name> --json=number,url,state,isDraft,headRefName,headRefOid,headRepositoryOwner,isCrossRepository,author,createdAt,mergedAt,mergedBy,closedAt,statusCheckRollup` | For an attached pull request in neither list, up to `PullReadLimit` |
 | H6 | Required checks | `gh api graphql --hostname=<host> --include --raw-field=query=<query> --raw-field=owner=<owner> --raw-field=name=<name> --field=pr0=<number>` | Each tick with an attached open pull request |
 
@@ -688,7 +727,8 @@ credential (help text).
 
 ### 6.4 Probe
 
-With `--json` the probe exits 0 also when nobody is logged in (help text, and seen with an empty configuration).
+The probe looks `gh` up on `PATH` each time. With `--json` it exits 0 also when nobody is logged in (help text, and seen
+with an empty configuration).
 
 | Answer | Result |
 |---|---|
@@ -722,10 +762,14 @@ repositories would use 3,600 of 5,000 points an hour and stay above the reserve.
 - **Links.** Stored only when `https`, host, owner and name equal the pinned identity.
 - **Merges.** Each pull request of H4 is recorded once per repository and number, with created time, merged time and
   merging login. Without a known worktree it is recorded with no task.
+- **Order.** Without `--search`, `gh` 2.106.0 lists by creation date, newest first (`orderBy` in the query text of its
+  binary). A pull request made long ago and merged today could then be missing from a full list. So H4 asks for the
+  order of the last update. **Default.**
 - **Period.** The pass returns the period the merged list covers. A list with fewer than `MergedListLimit` entries
-  covers everything. A full list covers the time from its oldest `mergedAt`. The order in which `gh` lists is
-  **unverified** (M1-47); if it is the creation date, a merge of a much older pull request without a card can be
-  missing from a full list.
+  covers everything. A full list covers the time after its oldest `updatedAt`, because a merge is an update. It covers
+  nothing when an `updatedAt` is out of order or earlier than the `mergedAt` beside it. If the period reaches back to
+  the last good pass, it joins the period known so far; if not, it replaces it. For a time outside the period the merge
+  figures are unknown (section 8.2). How GitHub orders the answer is **unverified** (M1-47), hence the test.
 - **Personal login.** `mergedBy` and `author` are compared with the operator logins without regard to case (M1-26).
 
 ### 6.7 Required checks
@@ -753,15 +797,29 @@ query($owner: String!, $name: String!, $pr0: Int!) {
 
 A check is required when GitHub says so for this pull request or `requiredChecks` of the repository names it. That list
 is empty in V1 and no route changes it; the code reads it all the same. The names found required are kept per pull
-request, so a check that disappears stays required. Values travel only in variables, never in the query text.
+request. A check that is absent from a later answer stays in that set; one that is there with `isRequired` false leaves
+it. Values travel only in variables, never in the query text.
+
+One H6 per tick asks for at most `RequiredQueryPulls` pull requests: first those never asked, then those whose set was
+read longest ago. With more attached open ones the rest follow in the next ticks.
 
 If the query fails or its answer is cut, the last known set holds. If there is none, a synthetic required row named
 "Required checks" has the status `unknown`. **Default.**
 
 ### 6.8 Rate and retry
 
-H2 gives `resources.graphql` with `remaining` and `reset`. Below `GitHubReserve` every repository of that host stops
-until `reset`. H6 prints the response headers, because it has `--include`. A `Retry-After` there makes the host wait at
+**Record of a host.** Ticks belong to repositories, the login and the budget to a host. The daemon keeps one record per
+host in memory: the path of `gh`, the answer of H1, the budget of H2, the time of reading and the time before which
+nothing is asked. A GitHub pass looks at the record first. If it is older than `GitHubInterval`, or than the back-off
+after a failed probe, that pass runs H1 and then H2; passes of other repositories wait for the same answer. A failed
+probe is an answer too and is kept with its time.
+
+**Budget.** H2 gives `resources.graphql` with `limit`, `remaining` and `reset`. Below `GitHubReserve` every repository
+of that host stops until `reset`. If H2 fails or lacks one of these fields, the budget cannot be read: polling goes on,
+the log says so once, and the rules for rate-limit errors protect the host. This is no failure of the pass. An
+Enterprise host may have another limit or none (**unverified**, U-9), so the reserve is a share and not a number.
+
+**Retry.** H6 prints the response headers, because it has `--include`. A `Retry-After` there makes the host wait at
 least that long. A rate-limit error of `gh pr list` has no header: the host waits until `reset`, or `GitHubRetryWait`
 while points remain.
 
@@ -819,7 +877,10 @@ A state that is not in the table gives `unknown`, never `pass`.
 | `unknown` | yes | Could not be observed |
 | `skipped` | no | Shown as neutral |
 
-In Milestone 1 this is display only; the gate reads it in M2-12.
+In Milestone 1 this is display only; the gate reads it in M2-12. The column holds for each check that GitHub or
+`requiredChecks` names, whatever `requireCiForMerge` says, also when such a check did not report. That setting decides
+only about the rows "CI" and "Required checks" of section 7.3 with the status `missing`: on, its default, they block;
+off, M2-12 shows them as a warning (D-14).
 
 ### 7.2 One proof per name
 
@@ -838,15 +899,21 @@ In Milestone 1 this is display only; the gate reads it in M2-12.
 | Situation | Status | Row |
 |---|---|---|
 | The pull request has no check at all | `missing` | "CI", required |
+| Checks exist, and none of them is required | `missing` | "Required checks", required |
 | A required check did not report | `missing` | Its own name, required |
 | `gh` is not installed | `missing` | "CI", required, and every stored `github` proof |
 | `gh` is not logged in | `missing` | As above |
 | `gh` fails, times out or is stopped by the reserve | `missing` | As above |
 | The set of required checks is not known | `unknown` | "Required checks", required |
 
-A synthetic row has source `signalbox`, category `custom` and a null commit. It blocks although it matches no head. The
-row goes away when the situation ends. In local-only mode the stored `github` proofs are rewritten to `missing`, so that
-an old `pass` does not stay; the next good pass writes them again. A card without a pull request has no check rows.
+A synthetic row has source `signalbox`, category `custom` and a null commit. Where it blocks (section 7.1), it does so
+although it matches no head. The row goes away when the situation ends. In local-only mode the stored `github` proofs
+are rewritten to `missing`, so that an old `pass` does not stay; the next good pass writes them again. A card without a
+pull request has no check rows.
+
+**Checks without a required one.** This is the usual state of a repository without branch protection. Without the row
+nothing would block there, not even a failed check. With it each merge review waits for an override, until GitHub or the
+setting changes. Finding V3-15 and M2-12 ask for it. **Default.** The summary says "None of the 4 checks is required".
 
 **Why `missing` and not `unknown` when `gh` is unavailable.** By the meaning of the two words `unknown` would fit, and
 finding V3-15 asked for it. The exit criterion of Milestone 1 (AC-M1-3) asks for `missing`, `spec.md` section 7.2 says
@@ -906,7 +973,7 @@ fourth sort, "other", is `custom` in the contract.
 |---|---|---|
 | `hasBranchProtection`, `hasMergeQueue`, `ungatedBotsDetected` | Null, "Not checked in this version" (M1-25) | `not_checked` |
 | `ciConfigured` | True once a check run or status was seen on a pull request. Null, never false, before that: no check seen is not proof that none is configured. **Default** | `check_runs` |
-| `personalLoginMergesDetected` | True when a recorded merge was made by an operator login. False when the merges of a finished listing were all made by others; the period looked at stands in the log, since the wire has no reason beside a known value. Null before the first complete listing, or without an operator login (M1-26) | `merge_history` |
+| `personalLoginMergesDetected` | True when a recorded merge was made by an operator login. False when the merges of the covered period (section 6.6) were all made by others; the period looked at stands in the log, since the wire has no reason beside a known value. Null while no period is covered, or without an operator login (M1-26) | `merge_history` |
 
 What a read-only credential can see of branch protection is **unverified** (M3-09).
 
@@ -930,7 +997,7 @@ The five figures of the strip; the last one has two values, the spend and the ca
 
 | Figure | Formula | `unknown` when | `not_applicable` when | In Milestone 1 |
 |---|---|---|---|---|
-| `mergedToday` | Recorded merges with a merged time in the window, with or without a task | A repository with a GitHub identity is in local-only mode, or its first complete merged list is not there yet | No repository in view has a GitHub identity | Works |
+| `mergedToday` | Recorded merges with a merged time in the window, with or without a task | A repository with a GitHub identity is in local-only mode, or the period of its merged list (section 6.6) does not reach back to the start of the window | No repository in view has a GitHub identity | Works |
 | `medianTimeToMergeMs` | Median of merged time minus created time over the same merges. For an even count the mean of the two middle values, rounded down | As `mergedToday`; also when no merge is in the window: "No merges today" | As `mergedToday` | Works |
 | `costPerMergedTask` | Cost of the distinct cards that the merges of the window name (`lifecycle.md` section 4.3), divided by the number of those cards, rounded down to a micro-dollar. A merge without a task is left out | As `mergedToday`; also when no merged card is in the window or the cost of one of them is null | As `mergedToday` | Unknown: "Cost is not collected yet" (M2-54) |
 | `reviewerPassRate` | Merge reviews approved in the window, over merge reviews the operator resolved in the window: approve, reject and override. An override counts as not passed; an expired review does not count | No merge review was resolved in the window | Never | Unknown: "No merge review was resolved" (M2-13) |
@@ -1021,19 +1088,22 @@ Values that the product spec, the review and the plan leave open. Each stands un
 | CD-20 | An override counts against the pass rate | 8.2 | A higher rate that hides overrides |
 | CD-21 | Seven days per repository | 8.3 | Any number; the client assumes none |
 | CD-22 | The caps on strings | 9 | Any of them, before the freeze |
+| CD-23 | Checks of which none is required give a `missing` row that blocks while `requireCiForMerge` is on, its default | 7.3 | In a repository without branch protection a failed check would not block a merge review |
+| CD-24 | Merged pull requests are listed by last update, through the search of GitHub | 6.6 | By creation date a full list proves nothing about a day, so the merge figures of a busy repository stay unknown |
 
 ## 12. Unverified statements
 
 | Id | Statement | Settled by |
 |---|---|---|
-| U-1 | Everything said about git holds on 2.45.0 as it does on 2.56.1 | M1-15, if it can run that version; else it says so |
+| U-1 | Everything said about git holds on 2.45.0 as it does on 2.56.1, first of all that an index time of exactly 0 turns the check of section 3.6 off, which its help pages do not describe | M1-15, if it can run that version; else it says so |
 | U-2 | Strategy A and the private index behave the same on macOS and its file system | M1-15 for Linux only; the owner's trial on macOS |
 | U-3 | `gh` needs `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` for a token in the keyring | M1-47 |
 | U-4 | Field names inside `statusCheckRollup` and `hosts`, and the form of `gh api --include` | M1-22 writes them by hand; M1-47 compares them |
-| U-5 | The points one call costs, and the order of the merged list | M1-47 |
+| U-5 | The points one call costs; that `sort:updated-desc` orders the merged list by last update and a merge sets `updatedAt`; how late a merge shows in the search | M1-47 |
 | U-6 | The query of section 6.7 | M1-47 |
 | U-7 | A required check that never reported appears in the rollup | M1-24 records it; M1-47 |
 | U-8 | What a read-only token can read for the audit | M3-09 |
+| U-9 | The limit an Enterprise host reports, and what `rate_limit` answers there when limits are off | M1-47, if the owner has such a host; else it stays open, and section 6.8 polls without a budget |
 
 ## 13. Hand-over
 
@@ -1043,10 +1113,19 @@ Values that the product spec, the review and the plan leave open. Each stands un
 | M0-13, M0-23 | A `shadow` directory in the data directory, removed with `purge` (section 3.7). The escaped form for JSON columns (section 4.8). Per path a mark for committed and uncommitted (section 4.4). The required names per pull request (section 6.7). |
 | M0-14 | The list of direction characters (section 4.8), the redaction of patches (section 4.9), the numbers of section 9 |
 | M1-13 | Fixtures for a racily clean index and for a submodule |
+| M1-16 | The index with the staged new files, `loaded` and the lock (section 3.7). The index time of 0 with its read-back (section 3.6). Tests: `should_fail_the_pass_when_the_index_time_is_not_zero`, `should_reload_the_shadow_when_a_request_reads_a_new_head`, `should_keep_the_shadow_when_a_caller_times_out_on_its_lock` |
+| M1-17 | Test: `should_refuse_registration_when_the_path_holds_a_newline` |
+| M1-18 | G2 before G3 (sections 3.9 and 4.2). Tests: `should_change_no_card_when_the_main_git_file_names_another_repository` (nothing is registered either), `should_fail_the_pass_when_core_worktree_names_another_directory`, `should_use_local_path_when_the_first_entry_names_a_git_directory` |
+| M1-19 | Tests under A: `should_count_no_changed_line_when_a_rename_is_only_staged`, `should_count_lines_when_a_new_file_is_staged` |
+| M1-28 | Tests: `should_report_renamed_when_a_rename_is_only_staged` (no entry for the old name), `should_leave_out_a_file_when_it_was_staged_and_then_deleted`, `should_serve_a_rename_patch_when_a_rename_is_only_staged` (under A), `should_show_no_committed_work_as_uncommitted_when_head_moved_since_the_last_pass`. The card's cap on total bytes has no value (section 5.1) |
 | M1-19, M1-46 | Under D a test that edits a file right after a commit has to change its size, or the edit falls into the blind spot (section 3.6) |
 | M1-14 | Three pools (section 2.1) and the environment of section 2.2 |
 | M1-15 | V11, the live controls of section 3.8, the private index, the row for a filter of the operator, and no `status`, `update-ref`, `cat-file --batch` or `for-each-ref` in either command set |
-| M1-22 | The fake accepts `--repo=` as the long form of `-R` |
+| M1-22 | The fake accepts `--repo=` as the long form of `-R`. The probe looks `gh` up each time (section 2.1) |
+| M1-23, M1-29 | The order, the test of it and the covered period of the merged list (section 6.6). Test: `should_leave_merge_figures_unknown_when_a_full_list_is_out_of_order` |
+| M1-24 | The row for checks of which none is required (section 7.3). Which pull requests H6 asks for, and when a check leaves the kept set (section 6.7) |
+| M1-25 | One record per host, the share as reserve, and polling without a readable budget (section 6.8). Its card speaks of `remaining` and `reset` only; `limit` is read too |
 | M1-26 | A known `personalLoginMergesDetected` has a null reason (`spec.md` section 7.2), so the period looked at cannot stand there, as the card asks (section 7.5) |
+| M2-12 | `requireCiForMerge` decides only about the `missing` rows "CI" and "Required checks" (section 7.1) |
 | M2-13 | A merge review has no risk level; its second keypress follows from its kind |
 | M2-39 | The deadline of an enumeration is `GitListTimeout` (section 4.2) |
