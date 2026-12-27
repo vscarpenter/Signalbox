@@ -1,0 +1,168 @@
+# M0-07 · Write the Claude Code spike checklist
+
+Risk: routine. One new document and these notes. No code, dependency, CI workflow or setting changes, and no agent runs
+the `claude` CLI. The steps that the document describes use a person's login and spend tokens, which is why a person runs
+them, at gate M0-42.
+
+Branch: `docs/claude-spike-checklist`, created from `develop` at `3bc7f12`, checked out in a linked worktree. Recorded
+before the first edit: `git status --short --branch` printed `## docs/claude-spike-checklist` and nothing else.
+
+## Goal
+
+A person can run the spikes S1 to S5 from one document and hand back yes-or-no answers with saved evidence, so that the
+hook and installer specs (M2-39, M2-40) rest on observed Claude Code behaviour.
+
+## Scope
+
+- `docs/manual/claude-code-spikes.md`: who runs it, preparation, S1 to S5, results template, clean-up, sources.
+- This file.
+
+## Out of scope
+
+- Running the spikes: gate M0-42, by a person.
+- Sanitising and committing the results (M2-39) or the recordings (M2-42).
+- The release validation checklist (M2-67) and its gate (M2-68).
+- Any change to the recorder, the `Makefile` or anything under `tools/`.
+
+## Plan
+
+- [x] Read the brief, the card, the orchestrator's notes, the recorder and its notes; write this file
+- [x] Write the checks; red run
+- [x] Write the checklist
+- [x] Green run; run every snippet that needs no session in a scratch directory
+- [x] Project checks; self-review; staged diff inspected; commit
+
+## Acceptance criteria
+
+1. The document has one level-2 heading for each of S1 to S5, and every spike has a done condition that a person answers
+   with yes, no or "could not determine" and an evidence path.
+2. Each open Claude Code item of the plan's risk list maps to one spike step, and each documented item to a step marked
+   "confirm" that names its page.
+3. Each of the fourteen candidate events and each scenario has a place to mark "recorded" or "not recorded".
+4. No step asks an agent to start Claude Code. No step reads or writes a file under `~/.claude` by that name, and none
+   points at this checkout except to build the recorder.
+5. The fixture repository, the settings files and the recording directory lie outside this checkout. The person checks
+   the recording directory with `git -C <directory> rev-parse --is-inside-work-tree`, which must fail.
+6. The fixture settings example is valid JSON.
+7. The spend cap step names an amount, says when to stop, and relies on no enforcement by the CLI.
+8. Every statement about Claude Code cites a finding id or a documentation page with its section and the date read, or
+   is marked as a question that the spike answers.
+9. Every relative link resolves, and every command that needs no session ran once in a scratch directory.
+10. The results template has one row per question: the answer, the evidence path and the decision default (D-10 to D-12,
+    D-15, D-16) that the answer confirms or overturns.
+11. The clean-up removes only what the checklist created, by name, and leaves the evidence in place.
+
+## Assumptions
+
+- The card asks for more scenarios and questions than the block of the plan outline. The card is followed.
+- `SPIKE_CAP_USD=10` is a proposal of the checklist, and the document says so. The owner sets the amount.
+- The evidence lies in `$HOME/signalbox-spike-evidence`, not in a temporary directory, because M2-42 reads it much later.
+- The person fills in a copy of the document next to the evidence. M2-39 takes the answers over into the repository.
+- `bypassPermissions` is tested only with `claude -p`. The warning dialog of an interactive session writes a key to the
+  person's own user settings when it is accepted (permission modes page), which the rules of this task forbid.
+
+## Red run
+
+`check.py` was written before the document, in the scratch directory of the task. It is not committed. It checks headings,
+question ids against template rows, marks, versions, start commands, shell and JSON syntax, links, decisions, sources and
+the cap: 103 checks without a document, 168 with the snippets of the finished one.
+
+    $ python3 -I check.py <worktree>        # before the document existed
+    FAIL  one level-2 heading per spike
+    FAIL  S1 has a done condition with the three answers
+    ...
+    100 failed                              # exit 1
+
+The first draft of the document failed one check: S1-Q9 stood in the template, but no step of S1 asked it.
+
+## Green run
+
+    $ python3 -I check.py <worktree>
+    0 failed                                # exit 0, 168 checks
+
+Eight copies with one deliberate fault each (a missing event row, scenario block or template row, a dead anchor, a start
+without `--setting-sources`, a shell syntax error, a home path, broken JSON) each fail exactly one check, the intended one.
+
+## Snippets, run without Claude Code
+
+No Claude Code session was started, and the `claude` program was not run, not even with `--version`. No hook was
+registered. So no scenario of the checklist has been observed; that is gate M0-42.
+
+Every `sh` block of the document ran in order in bash on Linux, in a scratch directory with a `HOME` of its own and a
+`PATH` that held only the needed tools and a stand-in named `claude`. The run first asserts that `claude` is the stand-in.
+The stand-in logs its arguments, feeds made-up payloads to the hook commands of the settings it gets, and applies the
+documented rules for exit codes, timeouts, `onFailure`, deny and `continue: false`. It shows that the commands, settings,
+wrappers and evaluation work. It shows nothing about Claude Code. Two values were replaced: the parent directory of
+`SPIKE_ROOT`, and `SPIKE_WAIT` (1 instead of 30 seconds).
+
+- 59 sessions were started, all with `--setting-sources project,local`, each with at most one prompt: 38 in a terminal,
+  21 with `-p`. The document names these numbers.
+- Pre-flight with the binary of `make recorder`: the reply, status 0, two files, `PreToolUse  used`.
+- The wrappers, fed by hand: `crash-1.sh` exits with 1; `crash-2.sh` with 2 and a trace of the same shape as that of a real
+  Go panic; `hang.sh` still runs after 2 seconds; `wait-reply.sh` prints the reply after the wait; `rewake.sh` prints the
+  text of the file on stderr, removes the file and exits with 2. Each leaves two files.
+- The recorder writes nothing, with status 0, for a directory inside a git work tree and for one that does not exist.
+  `broken` finds a sidecar that is missing, empty or invalid. A reply file without `exit_code` is ignored.
+- The clean-up leaves `SPIKE_ROOT` gone and the evidence in place.
+
+Faults that these runs found, now fixed:
+
+- The telemetry sum of S5 also matched `total_cost_usd` of the result: 0.0246 from 3 requests instead of 0.0123 from 2.
+- `scenario` with a name that exists failed, but the next session still recorded into the old directory.
+- A `wake` file left over from an earlier try fired the hook of `s4-idle` at once.
+
+## Checks
+
+All on 2026-12-26, in this worktree, by the author of the change:
+
+- `grep -c '^## S[1-5]' docs/manual/claude-code-spikes.md`: 5.
+- `grep -nE 'claude (-p|--settings|--setting-sources|--version)'`: ten hits. Each is a command or a note for the person.
+- `grep -n '~/.claude'`: no hit.
+- The link loop of M0-02 with `docs/manual/` as the base: prints nothing.
+- 64 citations of a page with a section: each section is a heading of the page as downloaded on 2026-12-26.
+- `gofmt -l cmd internal tools`: nothing. `go vet ./...`, `go build ./...`, `go test -race -count=1 ./...`,
+  `CGO_ENABLED=0 go build -o /dev/null ./cmd/signalbox`, `make fmt-check`, `make recorder`: pass. No Go file changed.
+
+## Requirements and where they are met
+
+| Id | Where |
+|---|---|
+| V4-07, spikes S1 to S5 with done conditions | S1 to S5, each "Done when"; the version table in "Who runs this" |
+| V4-01, recorded source and CLI version | S1 with a mark per event and scenario; Preparation step 8 saves the version |
+| V1-18, a person-run checklist in a fixture outside the checkout | "Who runs this", Preparation steps 2 and 5 |
+| D-16, a person validates, no agent or CI job starts `claude` | "Who runs this"; row D-16 of the results template |
+| Risk list: deny with `continue: false` | S4-Q3, in a subagent S4-Q4 |
+| Risk list: delivery to an idle session | S4-Q5 |
+| Risk list: terminal dialog beside a waiting hook | S3-Q1, S3-Q2 |
+| Risk list: `ask` in each permission mode | S3-Q3 |
+| Risk list: concurrency of parallel tool calls | S1-Q7 |
+| Risk list: source of the CLI version | S1-Q8, S1-Q9 |
+| Risk list: cost sources | S5-Q1 to S5-Q4 |
+
+## Not verified
+
+- Any behaviour of Claude Code, including whether a prompt makes Claude do what a scenario needs.
+- That `s1-api-error` fires `StopFailure`; the document says so and gives a second way.
+- How the OpenTelemetry console exporter prints an event. The sum in S5 was tested on made-up output.
+- macOS, and any shell other than bash.
+- How long the run takes and what it costs.
+
+## Deviations
+
+- Size: the card expects about 400 lines, and the document has 1,295 lines. It holds the full commands, the helper functions
+  and one row for each of the 38 questions. No split point was named, so it stays one file.
+- The run is much longer than the "about an hour" that the plan gives gate M0-42.
+- The checklist copies transcripts from the paths that the recordings name. Those files lie in Claude Code's own
+  directory. The step reads them there and changes nothing. The card asks for the four kinds of transcript, and also
+  wants no step that reads that directory; the document never names the directory.
+- Waking an idle session with `asyncRewake` is documented. S4-Q5 still asks it, for the text and the events of the wake.
+
+## Resuming From Here
+
+- Last verified state: 2026-12-26, branch `docs/claude-spike-checklist`, on top of `3bc7f12`. The author ran the checks
+  above on the text of the first commit of this branch. An independent review and a verification follow; they record their
+  results here or in the merge. Nothing is pushed.
+- Open decisions, none of which blocks this task:
+  - The spend cap, by the owner, before gate M0-42.
+  - Whether the person runs all of S1 at the gate, or first the spikes that can change the design (S2, S3 and S4).
+- Next action: the independent review of this branch.
