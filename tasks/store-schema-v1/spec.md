@@ -5,6 +5,7 @@
 | Status | Proposed. The owner approves it at gate M0-18; the record of that gate is the approval, not this file. |
 | Recovery plan | **Not confirmed.** A person confirms section 8 at gate M0-18. |
 | Written | 2026-12-26, by task M0-13 |
+| Changed | 2026-12-27, by task M0-24, after the gate: sections 2.2, 2.3, 3.1 to 3.4, 8.1, 8.3, 9.2 and 12. [`tasks/M0-24/todo.md`](../M0-24/todo.md) has the list. |
 | Decisions assumed | D-03 (a), D-05 (a), D-06 (a), D-09 (a), D-11 (a), D-14 (a), D-15 (a): the defaults of the V1 plan |
 | Decision records | [ADR-0002](../../docs/adr/0002-sqlite-driver-and-cgo-off-builds.md), [ADR-0008](../../docs/adr/0008-migration-policy.md), [ADR-0009](../../docs/adr/0009-data-directory-and-process-model.md) |
 
@@ -110,7 +111,7 @@ directory; `repo`, `status` and the hook never do.
 
 | Name | What it is | Made by |
 |---|---|---|
-| `signalbox.db` | The database. `signalbox.db-wal` and `signalbox.db-shm` belong to it while it is open and after a crash. | M0-24 |
+| `signalbox.db` | The database. `signalbox.db-wal` and `signalbox.db-shm` belong to it while it is open and after a crash. `signalbox.db-journal` belongs to it for the moment in which a new or a restored file changes to WAL mode, and after a crash in that moment. | M0-24 |
 | `signalbox.lock` | The instance lock. Empty. Never deleted. | M0-23 |
 | `runtime.json` | How to reach the running daemon (section 2.4). | M0-23 |
 | `backups/` | Copies made before a migration (section 4.2). A name that ends in `.partial` is a copy that was not finished. | M0-25 |
@@ -129,12 +130,15 @@ No file holds a GitHub token: `gh` keeps its own credentials, and Signalbox stor
 | The directory, `backups/`, `shadow/` and every directory that the daemon makes below `shadow/` | 0700 | Created with this mode and an explicit chmod, so that the umask cannot loosen it. |
 | Every file that the daemon creates | 0600 | The mode is there before the first byte: `O_CREATE\|O_EXCL` with 0600, then write. |
 
-- An existing directory is refused if it is a symbolic link, is not a directory, belongs to another user, or has any
-  group or other bit. The daemon says what to change and changes nothing itself. The same holds for `backups/` and
+- An existing directory is refused if it is a symbolic link, is not a directory, belongs to another user, or has another
+  mode than 0700. The daemon says what to change and changes nothing itself. The same holds for `backups/` and
   `shadow/`.
 - `signalbox.db` is created empty with 0600 before the driver opens it. SQLite's own default is 0644 (V2-19). Run for
   this document under umask 022: the driver then gives `-wal` and `-shm` 0600 as well. M0-24 repeats this as a test,
-  and its start-up check refuses a database file with a wider mode.
+  and its start-up check refuses a database file with another mode than 0600, also with a narrower one: the daemon could
+  not work with it, and the same command repairs it.
+- Something new that does not have its mode after the chmod is refused: `<path> cannot be private, because the file
+  system there does not keep permissions; choose a place on another file system with --data-dir or SIGNALBOX_HOME`.
 - Git makes files and directories of its own below `shadow/`. They have the mode that git gives them, and the daemon
   does not change it. The 0700 of `shadow/` keeps other users out.
 
@@ -227,7 +231,9 @@ Section 8.4 of the [foundation spec](../foundation-ci/spec.md) lists the cases a
 **The path.** The data source name is built with `net/url`, never by joining strings:
 `url.URL{Scheme: "file", Path: abs, RawQuery: q.Encode()}`. The path comes from a flag, the environment or `HOME`; the
 parameters are constants. Joined as text, a directory name with `?` or `#` opened a database at another place without an
-error (plan review). Run for this document: a directory named `a ?#%41'b` works in the form above.
+error (plan review). Run for this document: a directory named `a ?#%41'b` works in the form above. Every name has
+`mode=rw`, or `mode=ro` for the check of section 3.3. Without a mode the driver makes a missing file, with 0644 under
+umask 022 (run for M0-24).
 
 **Strict pragmas.** `sqlite.StrictPragmas(true)` is called before the first connection. It holds for the whole process
 and makes the driver refuse a pragma value with a second statement in it. No parameter of the data source name does
@@ -245,6 +251,7 @@ Each is a `_pragma` parameter, because every one except `journal_mode` belongs t
 | `recursive_triggers` | 1 | 1 | Off by default. Without it `INSERT OR REPLACE` removed an audit row and no delete trigger ran (V2-18). |
 | `busy_timeout` | 5000 | 5000 | Milliseconds. For another program on the file, such as `sqlite3`. |
 | `secure_delete` | 1 | - | See below. |
+| `temp_store` | `MEMORY` | `MEMORY` | See below. |
 | `query_only` | - | 1 | A write on the reader handle fails: "attempt to write a readonly database". |
 
 At start-up the daemon reads `journal_mode`, `foreign_keys` and `recursive_triggers` back on both handles and refuses to
@@ -263,17 +270,22 @@ loses none.
 with a marker text, 50 copies were still in the file after a checkpoint with 0, and none with 1. A purge is what a
 person runs after a secret got into the database, so deleted text has to go.
 
+**`temp_store`.** By default a large sort writes the text of rows to a file in the temporary directory of the system. It
+has no name and nobody else can open it, but it can be on another disk, and `secure_delete` does not reach it. Run for
+M0-24: a sort of 24 MB did that on a connection of the reader, and did not with `MEMORY`. The price is the memory of the
+sort.
+
 ### 3.3 Start-up order
 
-Steps 1 to 6 change nothing in an existing database.
+Steps 1 to 6 change nothing in an existing database, except that step 5 lets SQLite undo a write that a crash cut off.
 
 | Step | What `serve` does | Refusal (section 3.4) |
 |---|---|---|
 | 1 | Resolve the directory. Create it if it is missing, else check it. | 1 |
-| 2 | Take the lock. Then remove what a crash left: `runtime.json`, `wal-check.db` and its two side files. | 2 |
+| 2 | Take the lock. Then remove what a crash left: `runtime.json`, `wal-check.db` and its side files (`-journal`, `-wal`, `-shm`). | 2 |
 | 3 | Test WAL on a file of its own. Create `wal-check.db`, 0600; open it as the writer does; `journal_mode` must answer `wal`; create a scratch table and insert one row; run `PRAGMA wal_checkpoint`, which must answer busy 0 and as many pages copied as logged. Close it and remove it. | 3 |
-| 4 | Check type, owner and mode of `signalbox.db`, `-wal`, `-shm`, `backups/` and `shadow/`, each if it exists. | 1 |
-| 5 | Check the names and numbers of the migration files in the binary. If `signalbox.db` exists, open it read-only (`mode=ro`) and compare `user_version` with the highest number. | 6, 5, 4 |
+| 4 | Check type, owner and mode of `signalbox.db`, `-wal`, `-shm`, `-journal`, `backups/` and `shadow/`, each if it exists. | 1 |
+| 5 | Check the names and numbers of the migration files in the binary. Refuse a `-wal` with content beside a `signalbox.db` that is missing or has 0 bytes. If `signalbox.db` has content and `-journal` has too, let SQLite undo the write that was cut off. Then open `signalbox.db` read-only (`mode=ro`) and compare `user_version` with the highest number. | 6, 5, 4 |
 | 6 | On the same connection run `PRAGMA quick_check`, then close it. | 5 |
 | 7 | Create `signalbox.db` if it is missing, open the writer and the reader, read the pragmas back. | 10 |
 | 8 | If a migration is pending: remove what an interrupted backup left, back up, migrate (section 4), and run `quick_check` again. | 7, 8, 9 |
@@ -285,7 +297,16 @@ Steps 1 to 6 change nothing in an existing database.
   closes copies the write-ahead log into the main file. Run for this document on a copy with a left `-wal`: read-only,
   the log's rows were visible and both files stayed byte-identical; read-write, the main file changed.
 - `quick_check` reads the whole file. A database of 39 MB took 0.18 s from memory; a disk adds its read time.
-- A database file of 0 bytes passes both checks. It has version 0 and no table, and is migrated like a new one.
+- A database file of 0 bytes has version 0 and no table, and is migrated like a new one. Beside a `-wal` with content it
+  is refused, and so is a missing one: SQLite deletes such a log, even on a read-only connection, and the last commits
+  can be in it (run for M0-24).
+- The writer of step 7 changes a new file, and a backup that was put in its place, to WAL mode. SQLite keeps a rollback
+  journal for that moment, and a kill can leave it. Then every read-only connection fails with code 776. So in step 5 a
+  connection with `mode=rw` and only `busy_timeout` reads `user_version` once: SQLite puts back what the journal holds
+  and deletes it. Run for M0-24: of the kills at every file system call of a start after a restore, 5 locked out every
+  later start without this, and none did with it.
+- SQLite cannot tell whose log or journal it finds. One that belongs to another file damages the database without a word.
+  Only the steps of section 8.3 prevent that.
 
 ### 3.4 Start-up failures
 
@@ -294,7 +315,7 @@ first five; the other five are what else can go wrong up to step 8.
 
 | Failures | What has changed |
 |---|---|
-| 1 to 6 | For the database, its side files and `backups/`, nothing is modified: no row, no schema object, no byte. The daemon may have created the directory and the lock file, and it removes its own `wal-check.db`. The read-only connection of steps 5 and 6 may leave a `-shm` file and an empty `-wal`, which hold no data; SQLite removes them when the next writer closes. |
+| 1 to 6 | For the database, its side files and `backups/`, nothing is modified: no row, no schema object, no byte. If a crash left `signalbox.db-journal`, SQLite has undone the write that was cut off. The daemon may have created the directory and the lock file, and it removes its own `wal-check.db`. The read-only connection of steps 5 and 6 may leave a `-shm` file and an empty `-wal`, which hold no data; SQLite removes them when the next writer closes. |
 | 7, 10 | No row and no schema object. Opening the writer may have copied the log that a crash left into the main file. |
 | 8 | The file that failed is rolled back. Files that the same start applied before it stay. |
 | 9 | Every pending migration is applied. |
@@ -303,9 +324,9 @@ first five; the other five are what else can go wrong up to step 8.
 |---|---|---|---|
 | 1 | Loose permissions | Mode, type and owner of the directory and of the database files | `<path> has mode 0750, but it must be 0700; run: chmod 700 <path>`. For a file: `0600`. Also: `<path> is a symbolic link`, `<path> is not a directory`, `<path> belongs to another user`, each followed by `; signalbox does not use it` |
 | 2 | Another daemon holds the lock | `flock` | `another signalbox daemon is using <dir>` |
-| 3 | The file system does not support WAL | Step 3 | `the file system of <dir> does not support SQLite WAL mode; choose a directory on a local disk with --data-dir or SIGNALBOX_HOME` |
+| 3 | The file system does not support WAL | Step 3: `journal_mode` is not `wal`, the checkpoint answers something else, or the shared memory cannot be mapped (code 5386) | `the file system of <dir> does not support SQLite WAL mode (<reason>); move the directory to a local disk, or choose a new one there, with --data-dir or SIGNALBOX_HOME`. Every other error of step 3, such as a full disk, says nothing about WAL: `cannot write to <dir>: <reason>`. That message names no other directory, because an empty store there would have no holds. |
 | 4 | A newer schema | `user_version` is above the highest migration in the binary | `<dir>/signalbox.db has schema version 5, but this signalbox knows versions up to 3; start the newer signalbox` |
-| 5 | A damaged file | Step 6: `quick_check` fails. Step 5: SQLite cannot read the version, because the header is damaged. | `<dir>/signalbox.db is damaged (<reason>); signalbox has not changed it. Newest backup: <path>`. The reason is the first line of `quick_check` or the error of SQLite, such as `file is not a database`. Without a backup: `There is no backup in <dir>/backups` |
+| 5 | A damaged file | Step 6: `quick_check` fails. Step 5: SQLite cannot read the version, because the header is damaged, or a `-wal` with content is beside a missing or empty file. | `<dir>/signalbox.db is damaged (<reason>); signalbox has not changed it. Newest backup: <path>`. The reason is the first line of `quick_check` or the error of SQLite, such as `file is not a database`. For a `-wal` without its database it says what to do with the log. Without a backup: `There is no backup in <dir>/backups`. If SQLite cannot check the file for a reason that says nothing about its content, such as a lock of another program: `<dir>/signalbox.db cannot be checked (<reason>); signalbox has not changed it`. A person who reads "damaged" there would put an old backup over a good database. |
 | 6 | A migration file with a wrong name, or a gap or a duplicate in the numbers | Step 5 | `this signalbox binary is faulty: migration file <name>: <reason>; the database was not opened` |
 | 7 | The backup fails: disk full, name exists, or the copy does not pass its check | Step 8 | `cannot back up <dir>/signalbox.db to <path>: <error>; nothing was migrated` |
 | 8 | A migration fails | Step 8 | `migration 0003_control.sql failed: <error>; <dir>/signalbox.db has schema version 2. Backup of this start: <path>` |
@@ -1614,7 +1635,7 @@ standing approval to go on with the plan does not count as that confirmation.
 | The process or the machine stops during a migration | None: SQLite rolls the open transaction back at the next open. | All |
 | A migration succeeds and is wrong | The new tables and columns it made. The policy of section 4.1 allows no change of old rows, so a file that keeps to it cannot damage them. | The state before it is in the backup. |
 | The database file is damaged (disk, another program) | Every table | What the newest backup holds |
-| Somebody deletes or moves `signalbox.db` | Every table. The daemon takes a missing file for a first start and makes an empty database without a message. | What the newest backup holds |
+| Somebody deletes or moves `signalbox.db` | Every table. If `signalbox.db-wal` stayed and has content, the daemon refuses to start (failure 5 of section 3.4). If not, it takes the missing file for a first start and makes an empty database without a message. | What the newest backup holds |
 | A power loss on macOS, or on a disk that ignores a sync | The last commits | Everything before them |
 | A bug in the retention job | `timeline_events`, `control_commands` | The backups that hold them |
 | A collector write that replaces a set deletes too much | The rows of `changed_paths` of one card, and its proofs of source `github` and `signalbox` | Proofs of source `runner`, and every other table. The next good pass writes the deleted rows again. |
@@ -1684,7 +1705,7 @@ N=2
     echo "not a good backup of version $N, nothing was moved: $B" >&2; exit 1
   fi
   mkdir "$K"
-  for f in signalbox.db signalbox.db-wal signalbox.db-shm; do
+  for f in signalbox.db signalbox.db-wal signalbox.db-shm signalbox.db-journal; do
     if [ -e "$D/$f" ]; then mv "$D/$f" "$K/"; fi
   done
   mv "$D/restored.db" "$D/signalbox.db"
@@ -1707,8 +1728,9 @@ N=2
   above every value given out before (section 5.5). A runner that went on polling therefore gets the commands of new
   holds, and an old browser page cannot match a new state. This needs a machine whose clock is not behind the time of
   the loss.
-- All three files move together. If the old `-wal` stayed beside the restored file, SQLite would find a log that
-  belongs to another database.
+- All four files move together, each if it exists. If the old `-wal` or `-journal` stayed beside the restored file, SQLite
+  would write what it holds into that file, without a message. Run for M0-24: the log of another database left 1 of 301
+  rows, and an old journal cut a restored file from 671744 to 20480 bytes. The backup itself stays good.
 - `sqlite3` has to be 3.38 or newer: the tables are `STRICT` and use JSON functions. Without it, first run
   `od -An -tu1 -j60 -N4 "$B"`: it must print the version as four bytes, for example `0 0 0 2`, and it fails on an
   empty file. Then leave out the lines from `V=` to `fi` and the last command. The daemon runs `quick_check` itself at
@@ -1773,10 +1795,13 @@ document, or changes it at M0-18.
 | Busy timeout 5000 ms; four reader connections | 3.1, 3.2 | This document | Numbers |
 | WAL is tested on `wal-check.db`, before the database is opened | 3.3 | This document. The cards put a scratch table into the check and leave its place open. | A table in the database of the user, and a statement that removes it at every start |
 | Version and `quick_check` are read on a read-only connection | 3.3 | This document | After a crash a refused start would still copy the log into the main file. |
+| A `-wal` with content beside a missing or empty database is refused as failure 5 | 3.3, 3.4, 8.1 | M0-24 | SQLite deletes the log and the commits in it. |
+| SQLite undoes a write that was cut off before the read-only check | 3.3 | M0-24, from its review | A kill during the first start after a restore locks out every later start. |
+| `temp_store=MEMORY` on both handles | 3.2 | M0-24, from its review | Text of rows reaches the temporary directory of the system. |
 | The names `signalbox.db`, `signalbox.lock`, `runtime.json`, `signalbox.log`, `signalbox.sock`, `wal-check.db`, `SIGNALBOX_ADDR` and the members of `runtime.json` | 2.2, 2.4, 2.5 | This document. The plan asks it for names. | Names. No command of V1 reads `SIGNALBOX_ADDR` (section 2.5). If the owner strikes it, M0-23 builds the reader of `runtime.json` and no address resolver. |
 | Backup names carry milliseconds and are never removed by the daemon | 4.2 | This document | A limit on their number deletes user data by itself. |
 | A copy gets the name of a backup only after a check and a sync; the daemon removes unfinished copies | 4.2 | This document, from its review | An interrupted copy looks like the newest backup. |
-| A missing database is a first start, also when `backups/` has files | 8.1 | This document. The plan names five start-up failures, and this is none of them. | M0-24 refuses instead, and a person who wants to start over has to move `backups/` away. |
+| A missing database without a log is a first start, also when `backups/` has files | 8.1 | This document. The plan names five start-up failures, and this is none of them. | M0-24 refuses instead, and a person who wants to start over has to move `backups/` away. |
 | The retention job runs once a day, 1000 rows in a transaction | 4.3 | This document. The periods are from V2-17. | Numbers |
 | Sessions, escalations, spend events and merges are kept for ever | 4.3 | This document. The plan names no period. | A period needs a rule for metrics and for the sum on the card. |
 | A collector write replaces the set of one card and deletes what the set no longer holds: rows of `changed_paths`, and proofs of source `github` and `signalbox`. A deleted proof records no event | 4.3, 7.4 | Section 7.3 of the [collectors spec](../collectors/spec.md), where a synthetic row goes away with its situation. The form is from this document. | Rows that stay with a mark that they have ended: every reader has to leave them out, one query that forgets the mark lets a "CI" row block again, and both tables grow for ever. |
@@ -1844,7 +1869,7 @@ met by sections 3.2 and 5; the list of tables there grows by the ones V2-12 foun
 |---|---|
 | M1-01 | Add `Escalation.permissionMode`; the column exists. In section 4 of the contract the row "Stored rows" names M0-23 where M0-31 is meant. Section 4.4 there classes as stored whatever its tables do not name. Four of these members are constant in V1 and have no column (section 6.2): `RepoPolicy.dailyBudgetEnforced`, `RepoPolicy.identityPolicy`, `AgentIdentity.tokenScopeSummary` and `TaskCard.claimedPaths`. Types that are built for one answer are neither stored nor derived. Add a member for the tool outcome of an escalation, with an enum: `tool_outcome` and `tool_outcome_at` exist (M2-46 fills them). |
 | M0-15, M1-19 | A path that is not valid UTF-8: the escaped form of section 4.8 of the [collectors spec](../collectors/spec.md) serves the wire and the paths inside `diff_files`, `outside_gate_paths` and `escalations.sensitive_paths` (section 5.6). |
-| M0-24 | Read the modes with `os.Lstat`, never through an opened file (section 3.1). The card runs the scratch-table check last. Section 3.3 runs it first and on its own file, runs `quick_check` on a read-only connection, and adds `secure_delete` and `query_only`. Step 4 checks `backups/` and `shadow/` as well. Failure 5 has a second cause, a version that cannot be read, and failure 10 is a pragma that is read back with another value (section 3.4). |
+| M0-24 | Read the modes with `os.Lstat`, never through an opened file (section 3.1). The card runs the scratch-table check last. Section 3.3 runs it first and on its own file, runs `quick_check` on a read-only connection, and adds `secure_delete` and `query_only`. Step 4 checks `backups/` and `shadow/` as well. Failure 5 has two more causes, a version that cannot be read and a log without its database, and failure 10 is a pragma that is read back with another value (section 3.4). |
 | M0-25 | The card lets `Migrate` refuse a newer database after `Open`. Section 3.3 compares the version before a writer opens. Its test holds in both cases. The backup is written under a `.partial` name, checked, synced and linked (section 4.2). Tests to add: after a copy that was killed, and with an empty file, no backup is offered; the next start removes the leftover; the restore steps refuse an empty file, a cut one and one of another version and move nothing. Messages 6 to 9 of section 3.4. |
 | M0-35, M2-63 | Section 3.4 has ten failures, not five. |
 | M0-31 | `tasks` has `pair_listed` and `pr_state` for M1-18 and M1-23, and `pr_required_checks` for M1-24 (section 5.3). |
