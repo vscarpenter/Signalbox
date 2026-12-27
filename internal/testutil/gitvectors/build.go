@@ -30,10 +30,11 @@ func build(t testing.TB, prepare func(*Repository)) *Repository {
 	t.Helper()
 	r := &Repository{Fixture: gitfix.New(t), t: t, globalConfig: os.DevNull}
 	for _, name := range []string{
-		"committed.txt", "old name.txt", "staged.txt", "staged away.txt", "edited.txt", "touched.txt",
+		"committed.txt", GeneratedFile, "old name.txt", "staged.txt", "staged away.txt", "edited.txt", "touched.txt",
 	} {
 		r.Write(filepath.Join(gitfix.MainWorktree, name), Lines(name, 20))
 	}
+	r.Write(gitfix.MainWorktree+"/.gitattributes", GeneratedFile+" -diff\n")
 	if prepare != nil {
 		prepare(r)
 	}
@@ -70,6 +71,7 @@ func (r *Repository) work(worktree string) {
 	}
 
 	write("committed.txt", 21)
+	write(GeneratedFile, 21)
 	write("added.txt", 3)
 	rename("old name.txt", "new name.txt")
 	r.Commit(worktree, "work in "+worktree)
@@ -108,8 +110,8 @@ func (r *Repository) config(dir, key, value string) {
 	r.Git(dir, "config", key, value)
 }
 
-// attributes makes each worktree select a driver in its file .gitattributes,
-// which is untracked.
+// attributes makes each worktree select a driver in its file .gitattributes. The
+// change is not staged.
 func (r *Repository) attributes(lines string) {
 	r.t.Helper()
 	for _, worktree := range Worktrees() {

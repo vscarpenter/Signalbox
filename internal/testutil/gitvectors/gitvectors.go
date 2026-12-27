@@ -34,6 +34,9 @@ const (
 	// BareRepository is the directory in each worktree where V14 has a bare
 	// repository.
 	BareRepository = "planted"
+	// GeneratedFile is changed in a commit of each worktree. The committed file
+	// .gitattributes says that git shows and counts none of its lines.
+	GeneratedFile = "generated.txt"
 
 	markerFile     = "fired"
 	operatorConfig = "home/.gitconfig"

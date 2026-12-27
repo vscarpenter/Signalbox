@@ -5,7 +5,6 @@ package gitvectors_test
 import (
 	"bytes"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,7 +13,6 @@ import (
 	"time"
 
 	"github.com/vscarpenter/Signalbox/internal/clock"
-	"github.com/vscarpenter/Signalbox/internal/gitparse"
 	"github.com/vscarpenter/Signalbox/internal/proc"
 	"github.com/vscarpenter/Signalbox/internal/testutil/gitfix"
 	"github.com/vscarpenter/Signalbox/internal/testutil/gitvectors"
@@ -154,6 +152,13 @@ func TestStrategies(t *testing.T) {
 // TestContentCommands guards what sets A+ apart. The vectors show it only with a
 // git that ignores --no-lazy-fetch, and most runs have a newer one.
 func TestContentCommands(t *testing.T) {
+	for _, s := range strategies {
+		t.Run(s.name+"/should_take_no_revision_for_an_option_when_a_command_gets_one", func(t *testing.T) {
+			r := gitvectors.Plain().Plant(t)
+			c, _ := observe(t, r, s)
+			checkTerminators(t, r, c)
+		})
+	}
 	t.Run("should_read_no_content_in_place_when_content_is_read_only_in_the_shadow_directory", func(t *testing.T) {
 		r := gitvectors.Plain().Plant(t)
 		c, _ := observe(t, r, shadowForContent)
@@ -165,6 +170,34 @@ func TestContentCommands(t *testing.T) {
 			}
 		}
 	})
+}
+
+// checkTerminators fails the test when a revision stands before the option that
+// ends the options. A revision is an id here, which no git takes for an option,
+// so nothing that git prints would show it.
+func checkTerminators(t *testing.T, r *gitvectors.Repository, c *collector) {
+	t.Helper()
+	revisions := []string{gitvectors.BaseRef, "HEAD"}
+	for _, w := range c.trees {
+		revisions = append(revisions, w.head, w.base)
+	}
+	want := []string{"G10", "G11", "G12", "G13", "G14", "G15", "G16", "G17", "G4", "G6"}
+	if c.strategy.counts != nil {
+		want = slices.Concat([]string{"A10", "A5", "A6", "A7"}, want)
+	}
+	var rows []string
+	for _, call := range c.calls {
+		first := slices.IndexFunc(call.Args, func(arg string) bool { return slices.Contains(revisions, arg) })
+		if first < 0 || call.Method == "A2" { // read-tree has none in the area spec
+			continue
+		}
+		rows = append(rows, call.Method)
+		if end := slices.Index(call.Args, "--end-of-options"); end < 0 || end > first {
+			t.Errorf("%s has no --end-of-options before its revision: git %q", call.Method, call.Args)
+		}
+	}
+	slices.Sort(rows)
+	checkNames(t, "rows with a revision:", slices.Compact(rows), want...)
 }
 
 // TestPlantedBareRepository repeats the commands that ran in a worktree inside
@@ -216,90 +249,6 @@ func TestOperatorPrograms(t *testing.T) {
 			checkControl(t, r)
 			t.Log(o)
 		})
-	}
-}
-
-var (
-	committedLetters  = []string{"A added.txt", "M committed.txt", "R new name.txt"}
-	shadowUncommitted = []string{"edited.txt", "staged away.txt", "staged.txt"}
-	shadowCountsWant  = []gitparse.NumStat{
-		{Path: "added.txt", Added: 3}, {Path: "committed.txt", Added: 1}, {Path: "edited.txt", Added: 5},
-		{Path: "new name.txt", OldPath: "old name.txt", Added: 1},
-		{Path: "staged here.txt", OldPath: "staged away.txt", Added: 1},
-		{Path: "staged new.txt", Added: 4}, {Path: "staged.txt", Added: 2},
-	}
-)
-
-func shadowLetters(staged ...string) map[string][]string {
-	return map[string][]string{
-		"G13": committedLetters, "G17": staged,
-		"A5": {"M edited.txt", "R staged here.txt", "A staged new.txt", "M staged.txt"},
-	}
-}
-
-var readTests = []struct {
-	name        string
-	strategy    strategy
-	uncommitted []string
-	working     []gitparse.NumStat
-	patches     map[string]string // a line in the patch of each file
-	letters     map[string][]string
-}{
-	{"should_read_names_lines_and_patches_when_a_shadow_directory_is_used", shadowDirectory,
-		shadowUncommitted, shadowCountsWant,
-		map[string]string{
-			"committed.txt": "+committed.txt, line 21", "new name.txt": "rename from old name.txt",
-			"edited.txt": "+edited.txt, line 25", "staged here.txt": "rename from staged away.txt"},
-		shadowLetters("R staged here.txt", "A staged new.txt", "M staged.txt")},
-	{"should_read_the_same_when_content_is_read_only_in_the_shadow_directory", shadowForContent,
-		shadowUncommitted, shadowCountsWant,
-		map[string]string{
-			"committed.txt": "+committed.txt, line 21", "new name.txt": "rename from old name.txt",
-			"edited.txt": "+edited.txt, line 25", "staged here.txt": "rename from staged away.txt"},
-		shadowLetters("D staged away.txt", "A staged here.txt", "A staged new.txt", "M staged.txt")},
-	{"should_read_names_of_uncommitted_work_when_a_private_index_is_used", privateIndex,
-		[]string{"edited.txt", "touched.txt"}, nil,
-		map[string]string{
-			"committed.txt": "+committed.txt, line 21", "new name.txt": "rename from old name.txt"},
-		map[string][]string{
-			"G13": committedLetters, "G17": {"R staged here.txt", "A staged new.txt", "M staged.txt"},
-			"G20": {"M edited.txt", "M touched.txt"}}},
-}
-
-// TestWhatIsRead shows that the commands read what they are for. A collector
-// that finds nothing would start nothing either.
-func TestWhatIsRead(t *testing.T) {
-	for _, tt := range readTests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			r := gitvectors.Plain().Plant(t)
-			c, _ := observe(t, r, tt.strategy)
-			for _, name := range gitvectors.Worktrees() {
-				w := c.trees[r.Path(name)]
-				checkNames(t, "committed", w.committed, "added.txt", "committed.txt", "new name.txt", "old name.txt")
-				checkNames(t, "staged", w.staged, "staged away.txt", "staged here.txt", "staged new.txt", "staged.txt")
-				checkNames(t, "uncommitted", w.uncommitted, tt.uncommitted...)
-				checkNames(t, "untracked", w.untracked, "untracked.txt")
-				if !slices.Equal(w.workingCounts, tt.working) {
-					t.Errorf("counts of the working tree = %v, want %v", w.workingCounts, tt.working)
-				}
-				if !maps.EqualFunc(w.letters, tt.letters, slices.Equal) {
-					t.Errorf("letters = %q, want %q", w.letters, tt.letters)
-				}
-				for file, line := range tt.patches {
-					if !strings.Contains(w.patches[file], "\n"+line+"\n") {
-						t.Errorf("the patch of %s is %q, want the line %q", file, w.patches[file], line)
-					}
-				}
-			}
-		})
-	}
-}
-
-func checkNames(t *testing.T, what string, got []string, want ...string) {
-	t.Helper()
-	if !slices.Equal(got, want) {
-		t.Errorf("%s names = %q, want %q", what, got, want)
 	}
 }
 

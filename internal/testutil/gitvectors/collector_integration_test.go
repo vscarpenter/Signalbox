@@ -192,7 +192,9 @@ func (c *collector) commits(w *worktree) {
 		diffArgs("diff-tree -r --name-only -z", "--end-of-options", w.base, w.head, "--")...))
 	w.committedCounts = c.counts(diffTree("G12", "-M -l1000 --numstat -z"))
 	w.note("G13", c.records(diffTree("G13", "-M -l1000 --raw -z")))
-	w.patches["committed.txt"] = string(diffTree("G14", "-p --full-index", "committed.txt"))
+	for _, name := range []string{"committed.txt", gitvectors.GeneratedFile} {
+		w.patches[name] = string(diffTree("G14", "-p --full-index", name))
+	}
 	w.patches["new name.txt"] = string(diffTree("G15", "-M -l1000 -p --full-index", "old name.txt", "new name.txt"))
 	c.strategy.content(c, "G21", w, "cat-file", "blob", c.blob)
 }
@@ -210,7 +212,11 @@ func (c *collector) index(w *worktree) {
 func (w *worktree) note(row string, records []record) {
 	w.letters[row] = nil
 	for _, record := range records {
-		w.letters[row] = append(w.letters[row], record.letter+" "+record.path)
+		name := record.path
+		if record.former != "" {
+			name = record.former + " -> " + name
+		}
+		w.letters[row] = append(w.letters[row], record.letter+" "+name)
 	}
 }
 
