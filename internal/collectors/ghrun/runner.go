@@ -1,11 +1,10 @@
 // Package ghrun runs the GitHub CLI, and is the only package that does. A scan
 // in its tests fails when another one starts gh.
 //
-// It has one method for each command of section 6.3 of tasks/collectors/spec.md
-// but H6, which M1-53 adds, and all of them only read. The repository comes from
-// an Identity and is named in every call, and never comes from a directory or a
-// variable. No method takes an argument of gh. The operator's own configuration
-// of gh stays in force.
+// It has one method for each command of section 6.3 of tasks/collectors/spec.md,
+// and all of them only read. The repository comes from an Identity and is named
+// in every call, and never comes from a directory or a variable. No method takes
+// an argument of gh. The operator's own configuration of gh stays in force.
 //
 // gh uses its own credential store. This package never reads, passes or keeps a
 // token, and no error of it repeats what gh printed.
@@ -24,19 +23,20 @@ import (
 // Options are the values of section 5.1 of tasks/collectors/spec.md that a call
 // of gh needs.
 type Options struct {
-	Dir             string        // where gh runs: the data directory, never a repository
-	Timeout         time.Duration // of each call, the wait for a place in the pool included
-	MaxOutputBytes  int
-	MaxErrorBytes   int
-	OpenListLimit   int // pull requests in the open list
-	MergedListLimit int // pull requests in the merged list
+	Dir                string        // where gh runs: the data directory, never a repository
+	Timeout            time.Duration // of each call, the wait for a place in the pool included
+	MaxOutputBytes     int
+	MaxErrorBytes      int
+	OpenListLimit      int // pull requests in the open list
+	MergedListLimit    int // pull requests in the merged list
+	RequiredQueryPulls int // pull requests in one query for required checks
 }
 
 // DefaultOptions returns the options for a data directory, an absolute path.
 func DefaultOptions(dir string) Options {
 	return Options{
 		Dir: dir, Timeout: 30 * time.Second, MaxOutputBytes: 8 << 20, MaxErrorBytes: 64 << 10,
-		OpenListLimit: 100, MergedListLimit: 100,
+		OpenListLimit: 100, MergedListLimit: 100, RequiredQueryPulls: 10,
 	}
 }
 

@@ -127,6 +127,8 @@ var arguments = map[string][]string{
 	"PullRequest": {"pr", "view", "12", "--repo=R",
 		"--json=number,url,state,isDraft,headRefName,headRefOid,headRepositoryOwner,isCrossRepository,author,createdAt," +
 			"mergedAt,mergedBy,closedAt,statusCheckRollup"},
+	"RequiredChecks": {"api", "graphql", "--hostname=H", "--include", "--raw-field=query=" + requiredQuery(1),
+		"--raw-field=owner=example-owner", "--raw-field=name=example-repo", "--field=pr0=12"},
 }
 
 func TestArguments(t *testing.T) {
@@ -186,6 +188,16 @@ func TestNoChecks(t *testing.T) {
 			`"statusCheckRollup": [`, `"statusCheckRollup": null, "unknown": [`, 1)}, "pr", "view")
 		if one, err := r.PullRequest(t.Context(), identity(t), 12); err != nil || one.Number != 12 || len(one.Checks) != 0 {
 			t.Errorf("pull request = %+v, %v; want one without checks", one, err)
+		}
+	})
+	t.Run("should_return_empty_list_when_pull_request_has_no_required_checks", func(t *testing.T) {
+		r, gh := fakeRunner(t)
+		probe(t, r)
+		gh.Answer(fakegh.Answer{Stdout: fakegh.WithHeaders(fakegh.Canned("no_required_checks.json"))}, "api", "graphql")
+		answer, err := r.RequiredChecks(t.Context(), identity(t), []int{12})
+		want := []RequiredCheck{{Name: "unit-tests", Required: false}}
+		if err != nil || !slices.Equal(answer.Pulls[12].Checks, want) {
+			t.Errorf("answer = %+v, %v; want %+v", answer, err, want)
 		}
 	})
 }
