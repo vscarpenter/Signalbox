@@ -275,16 +275,16 @@ reproduced, and all are fixed. None was declined or deferred.
 | V-5 Two refusals without a message | NIT | Fixed: 1.3, 3.3, 3.4, 8.2, 12 | `PRAGMA user_version` on a file with a damaged header fails with "file is not a database": failure 5. A pragma with another value: failure 10. |
 | V-6 Order of these notes | NIT | Fixed | "Open decisions" stands before "Next action". |
 
-**Red run.** 2026-12-26, 22:17 PST, on `411129e`, before any edit. The first script had the example of section 4.3 as a new
-check and seeds for the new columns; a third script has one or two checks for each finding. Both read the contract and
-`lifecycle.md` as they are on `develop`. Results: `15 of 21`, `11 of 14` and `0 of 8 checks pass`, each with exit 1. Key
-lines: `0 queries in the spec give the cost of a card from its own spend events`, `no column tasks.pair_listed`,
-`tasks.skeleton_cost_micro_usd: in 0 patches`. Three of the six failures of the first script and one of the second have
-only one cause, a new column in the seeds that the old schema lacks.
+**Red run.** 2026-12-26, 22:17 PST, on `411129e`, before any edit. The first script had the example of section 4.3 as
+a new check and seeds for the new columns; a third script has one or two checks for each finding. Both read the
+contract and `lifecycle.md` as they are on `develop`. Results: `15 of 21`, `11 of 14` and `0 of 8 checks pass`, each
+with exit 1. Key lines: `0 queries in the spec give the cost of a card from its own spend events`,
+`no column tasks.pair_listed`, `tasks.skeleton_cost_micro_usd: in 0 patches`. Three of the six failures of the first
+script and one of the second have only one cause, a new column in the seeds that the old schema lacks.
 
-**Green run.** 2026-12-26, 22:24 PST, on the fixed documents: `21 of 21`, `14 of 14` and `8 of 8 checks pass`, exit 0. 42
-statements have to be refused and 14 accepted. Between the runs two things in the scripts were corrected: a marker that
-matched two queries, and a section reference that a line break had hidden.
+**Green run.** 2026-12-26, 22:24 PST, on the fixed documents: `21 of 21`, `14 of 14` and `8 of 8 checks pass`, exit 0.
+42 statements have to be refused and 14 accepted. Between the runs two things in the scripts were corrected: a marker
+that matched two queries, and a section reference that a line break had hidden.
 
 **Mutations.** 16 new changes to a copy of the fixed documents, one at a time: each is reported by the check that should
 find it. Of the 16 changes of the first round, 14 still apply and are reported as before. The other two were made to a
@@ -302,12 +302,14 @@ The project checks were run again, with the results of the table above.
 
 ## Last verified state
 
-2026-12-26, 22:24 PST, on the files of this branch: the three check scripts, the project checks, the four commands of the
-plan card and the checks of `docs/adr/README.md`. The spec was read against `develop` at `08d08f7`, which has
-`tasks/wire-contract-v1/lifecycle.md` and the contract that M0-12 changed. The branch itself still starts at `7bdd08f`
-and has neither, so the orchestrating session has to bring `develop` in; the five files of this task overlap with
-nothing there. Not verified: the statements in section 11 of the spec, among them a power loss during a backup, and
-anything on macOS. The fixes of the verification have not been read by a second person or agent.
+2026-12-26, 22:24 PST, on the files of this branch: the three check scripts, the project checks, the four commands of
+the plan card and the checks of `docs/adr/README.md`. The spec was read against `develop` at `104c693`, which has
+`tasks/wire-contract-v1/lifecycle.md` and the contract that M0-12 changed. (Commit `4e190d2` named an older commit
+here by mistake; a check now compares the two files with those of the commit that is named.) The branch itself still
+starts at `7bdd08f` and has neither, so the orchestrating session has to bring `develop` in. A trial merge in the
+session's scratch directory had no conflict, and the three scripts pass on its result. Not verified: the statements in
+section 11 of the spec, among them a power loss during a backup, and anything on macOS. The fixes of the verification
+have not been read by a second person or agent.
 
 ## Open decisions
 
