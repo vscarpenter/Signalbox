@@ -141,10 +141,37 @@ func TestJSONMemberNames(t *testing.T) {
 		for _, name := range []string{"max_" + token + "s", token + "Count", "my " + password, ""} {
 			checkJSON(t, object(name, "two words"), object(name, "two words"), nil)
 		}
-		checkJSON(t, `{"`+apiKey+`":123456789,"`+token+`":["two words"]}`, `{"`+apiKey+`":123456789,"`+token+`":["two words"]}`, nil)
+		checkJSON(t, `{"`+apiKey+`":123456789}`, `{"`+apiKey+`":123456789}`, nil)
 	})
 	t.Run("should_look_at_the_name_again_when_the_filter_took_the_reference_away", func(t *testing.T) {
 		checkJSON(t, object(apiKey, token+"='ab`cdef'"), object(apiKey, Marker), map[Kind]int{KindAssignment: 2})
+	})
+}
+
+func TestJSONArrays(t *testing.T) {
+	t.Run("should_redact_every_string_when_an_array_stands_under_a_secret_like_name", func(t *testing.T) {
+		document := func(value string) string {
+			return `{"headers":{"X-Api` + `-Key":["` + value + `"],"Accept":["two words"]},` +
+				`"` + token + `":["` + value + `",1,["` + value + `",[[],"` + value + `"],"abcde"],"$OTHER_NAME",null,"` + value + `"],` +
+				`"note":"two words","list":["two words"],"` + password + `":"` + value + `"}`
+		}
+		checkJSON(t, document("two words"), document(Marker), map[Kind]int{KindAssignment: 6})
+		checkToolInput(t, document("two words"), document(Marker), false, map[Kind]int{KindAssignment: 6})
+	})
+	t.Run("should_keep_strings_when_the_name_of_an_array_is_harmless_or_typed", func(t *testing.T) {
+		upperToken := strings.ToUpper(token)
+		for _, document := range []string{
+			`["two words",["two words"]]`,
+			`{"list":["two words",["two words"]],"max_` + token + `s":["two words"]}`,
+			// The members of an object have names of their own.
+			`{"` + token + `":{"type":"two words","list":["two words"]}}`,
+			`{"` + token + `":[{"type":"two words","list":["two words"]},[{"type":"two words"}]]}`,
+			`{"env":[{"name":"X_` + upperToken + `","value":"two words"}]}`,
+		} {
+			checkJSON(t, document, document, nil)
+		}
+		typed := `{"` + token + `":["two words",["two words"]],"` + apiKey + `":"two words"}`
+		checkJSON(t, typed, typed, nil, token, apiKey)
 	})
 }
 

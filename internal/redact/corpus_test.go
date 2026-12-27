@@ -65,7 +65,8 @@ func basicCredential(n int) string {
 }
 
 func secretCases() []secretCase {
-	return append(append(blockAndURLCases(), prefixCases()...), append(headerCases(), assignmentCases()...)...)
+	cases := append(append(blockAndURLCases(), prefixCases()...), headerCases()...)
+	return append(append(cases, assignmentCases()...), escapedCases()...)
 }
 
 func blockAndURLCases() []secretCase {
@@ -198,8 +199,8 @@ func TestCorpus(t *testing.T) {
 		for _, c := range plainCases() {
 			negative[c.kind] = true
 		}
-		if len(redactor.rules) != 14 {
-			t.Errorf("the list has %d patterns, want the 14 of the area spec", len(redactor.rules))
+		if len(redactor.rules) != 16 {
+			t.Errorf("the list has %d patterns, want the 16 of the area spec", len(redactor.rules))
 		}
 		for _, r := range redactor.rules {
 			if !positive[r.kind] || !negative[r.kind] {
