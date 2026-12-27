@@ -1740,8 +1740,8 @@ N=2
 
 4. **Read the output.** It must be two lines: the number `N` of the backup, then `size ok`. Until then do not start the
    daemon: beside a missing `signalbox.db` it would make an empty one. After `not a whole backup` check `N`, then take
-   the next older backup. After any other end, such as an interruption or a full disk, remove the cause and run the
-   block again with the same backup.
+   the next older backup. After any other end, such as a wrong path, an interruption or a full disk, remove the cause
+   and run the block again with the same backup.
 5. **Start the daemon** with the binary from above. If a migration is pending it writes a new backup first. If it
    refuses the restored file as damaged, run the block with the next older backup.
 6. **Look at what the backup did not know.** If a freeze or a pause was in force, apply it again: holds of after the
