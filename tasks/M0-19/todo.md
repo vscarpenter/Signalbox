@@ -31,7 +31,7 @@ The web, code generation and browser jobs and the coverage gates (M0-41), the cr
 branch protection and `AGENTS.md` (M0-43), and any Go linter.
 
 The comparison of the pins with the dependency sheet: a follow-up task brings it back at once, on a branch stacked on this
-one. The orchestrating session gives it its number. "Needs decision 3" has the reason.
+one: M0-48, on the branch `ci/workflow-pins`. "Needs decision 3" has the reason.
 
 ## Plan
 
@@ -172,8 +172,8 @@ On `cbbeaf6`, all exit 0: `gofmt -l cmd internal tools` (prints nothing), `go ve
 Not verified, because nothing ran on GitHub: that GitHub accepts the file, that the three jobs are green, which Go patch
 release they get, and where the image keeps Node. The integration tier has not run on git 2.45.0.
 
-Also not verified: `make adr-check` with the shell and the awk of the runner. It uses `sh` and `awk`, which are bash and
-GNU awk here. Stock Ubuntu has dash and mawk, and neither is installed here. So a red `go` job at that step is possible.
+`make adr-check` with the shell and the awk of the runner: the verifier ran it in an Ubuntu 24.04 image that was already
+on the machine, with dash 0.5.12 and mawk 1.3.4. It exits 0, and exits 2 for each of four faults.
 
 ## Size
 
@@ -215,7 +215,7 @@ was not tried. At `cbbeaf6` the same 18 changes give the same result.
 
 ## Follow-ups
 
-- The follow-up task, on a branch stacked on this one: `git revert cbbeaf6` brings the comparison back. Tried in a clone
+- The follow-up task M0-48, on a branch stacked on this one: `git revert cbbeaf6` brings the comparison back. Tried in a clone
   with `--no-commit`: it applies without a conflict, and every file outside `tasks/` is then the one of `7057305`.
   `go vet ./...` and `go test -race -count=1 ./...` pass there, with all 66 changes to the fixture.
 - `tasks/foundation-ci/spec.md`: add `-count=1` to the two commands in section 5.1, and say in 6.3 that both cases of the
@@ -232,8 +232,13 @@ Proposed edit to `AGENTS.md`, not made here because it needs an explicit request
 ## Last verified state
 
 2026-12-27, at `cbbeaf6`: `make ci` exits 0 in this worktree, and the fresh-clone script exits 0 in a new clone. The fixer
-verified this after the independent review. The commit after it changes only this file. A verification of the fixes
-follows, and the orchestrating session records its result here. The agents of this task pushed nothing, and read or
+verified this after the independent review. The commits after it change only this file.
+
+Verification, 2026-12-27: an Opus agent that wrote no part of the task verified `e4faa97` together with M0-48 at
+`465a8c8`. Verdict: pass, with nothing blocking, nothing important and two minor points, both about M0-48. Two of its 29
+criteria are unverified: the first hosted run and the run on git 2.45.0. A trial merge of both branches onto `develop`
+passes `make ci`. Code that uses git also passes on git 2.43.0 in that Ubuntu image, with cgo off; this is not the run
+that decision 2 asks for. The agents of this task pushed nothing, and read or
 changed no GitHub setting.
 
 ## Open decisions
@@ -269,10 +274,10 @@ Until then, row 9 of section 17 of the foundation spec stays open.
 400. On 2026-12-27 the orchestrating session decided to use the split point of the card. The decision is the session's,
 under the plan's rule for a task that goes over 400 lines, and not the owner's. The comparison with the dependency sheet
 leaves this branch, with its parser, its fixture and its tests. A follow-up task brings it back at once, on a branch
-stacked on this one. The session gives it its number, and merges both into the local `develop` one after the other,
+stacked on this one. It is M0-48. The session merges both into the local `develop` one after the other,
 before anything is pushed. So no pushed state lacks the comparison.
 
 ## Next action
 
-The verification of the review fixes, and the follow-up task on the stacked branch. After them, the orchestrating session
-merges both into the local `develop`, pushes it, and records the first hosted run. Decision 2 waits for the owner.
+The orchestrating session merges this branch and M0-48 into the local `develop`, pushes it, and records the first hosted
+run. Decision 2 waits for the owner.
