@@ -1,6 +1,7 @@
 package clock
 
 import (
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -152,6 +153,12 @@ func f() {
 		want: []string{"cmd/a/a.go:5: time.Now"},
 	},
 	{
+		name: "should_report_the_call_when_time_is_between_other_imports",
+		path: "a.go",
+		src:  "package a\n\nimport (\n\t\"fmt\"\n\t\"time\"\n\n\t\"x/y\"\n)\n\nvar t = time.Now()\n",
+		want: []string{"a.go:10: time.Now"},
+	},
+	{
 		name: "should_report_a_clock_function_when_it_is_passed_on_and_not_called",
 		path: "a.go",
 		src:  "package a\n\nimport \"time\"\n\nvar now = time.Now\n",
@@ -174,6 +181,12 @@ func f() {
 		path: "internal/clock/manual.go",
 		src:  callsNow,
 		want: []string{"internal/clock/manual.go:5: time.Now"},
+	},
+	{
+		name: "should_report_the_call_when_another_package_has_a_file_named_like_the_system_clock",
+		path: "internal/a/clock.go",
+		src:  callsNow,
+		want: []string{"internal/a/clock.go:5: time.Now"},
 	},
 	{
 		name: "should_report_nothing_when_the_system_clock_calls_a_clock_function",
@@ -231,6 +244,14 @@ func TestRealClockScan(t *testing.T) {
 			t.Error("no error, want one")
 		}
 	})
+	t.Run("should_fail_when_a_file_or_directory_cannot_be_read", func(t *testing.T) {
+		for _, name := range []string{"internal/a", "internal/a/a.go"} {
+			tree := unreadable{fstest.MapFS{"internal/a/a.go": {Data: []byte(callsNow)}}, name}
+			if _, err := realClockUses(tree); !errors.Is(err, fs.ErrPermission) {
+				t.Errorf("%s: error = %v, want %v", name, err, fs.ErrPermission)
+			}
+		}
+	})
 	t.Run("should_find_no_real_clock_use_when_the_repository_is_scanned", func(t *testing.T) {
 		tree := os.DirFS(moduleRoot(t))
 		// Without this, a scan of the wrong directory would pass as well.
@@ -245,6 +266,21 @@ func TestRealClockScan(t *testing.T) {
 			t.Errorf("%s: take the time from a clock.Clock instead", use)
 		}
 	})
+}
+
+// unreadable is a tree in which one file or directory cannot be opened. The
+// tree is a field and not embedded, because fs.ReadFile and fs.ReadDir would
+// then use its own methods and go around Open.
+type unreadable struct {
+	tree fs.FS
+	name string
+}
+
+func (u unreadable) Open(name string) (fs.File, error) {
+	if name == u.name {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrPermission}
+	}
+	return u.tree.Open(name)
 }
 
 // moduleRoot returns the nearest directory above this package that holds go.mod.

@@ -23,6 +23,12 @@ func TestManual(t *testing.T) {
 		m.Set(epoch.Add(time.Hour))
 		wantTime(t, timer.C(), epoch.Add(time.Minute))
 	})
+	t.Run("should_keep_its_time_when_manual_clock_is_moved_by_zero", func(t *testing.T) {
+		m := NewManual(epoch)
+		m.Set(epoch)
+		m.Advance(0)
+		wantNow(t, m, epoch)
+	})
 	t.Run("should_panic_when_manual_clock_is_moved_backwards", func(t *testing.T) {
 		m := NewManual(epoch)
 		wantPanic(t, func() { m.Set(epoch.Add(-time.Nanosecond)) })
