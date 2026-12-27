@@ -13,9 +13,9 @@ the first edit: `git status --short --branch` printed `## feat/request-security`
   specs under the owner's standing approval of 2026-12-26, not in the owner's own words. It names the commit of the
   specs: `develop` at `0800fa5`, with `1282665` as the last commit that changed one of them. Since then M0-28 changed
   section 4 of `routes.md` (`83f8d43`), and a docs branch two lines of the foundation spec that this task does not use
-  (`878b567`). `5f3bb79` of this branch changes sections 4.1 to 4.5 of the security baseline and the row
-  `HOST_NOT_ALLOWED` in section 5 of `routes.md`, after the review of this task. The orchestrating session approved that
-  for this task, not the owner in their own words.
+  (`878b567`). `5f3bb79`, `ef35de4` and `144f1c6` of this branch change sections 3.2, 4.1 to 4.5 and 14 of the
+  security baseline and three rows in section 5 of `routes.md`, after the review and the verification of this task. The
+  orchestrating session approved that for this task, not the owner in their own words.
 - Area specs: section 4 of the [security baseline](../security-baseline/spec.md) with its sections 2.5 and 14, and
   sections 2, 4 and 5 of [`routes.md`](../wire-contract-v1/routes.md). The development origin is from section 8.5 of the
   [foundation spec](../foundation-ci/spec.md).
@@ -49,7 +49,7 @@ Out of scope: the list with owners is in `spec.md`.
 - [x] Every rule broken on purpose in a copy, and a test notices
 - [x] Project checks
 - [x] Independent review and its fixes
-- [ ] Verification by an agent that wrote no part of it
+- [x] Verification by an agent that wrote no part of it, and its points
 - [ ] Merge into `develop`
 
 ## Acceptance criteria
@@ -96,6 +96,11 @@ After the review, `64ca149` has the tests for R-1, and a stub that keeps the old
 - `should_count_a_path_as_one_under_api_when_it_cannot_be_decoded`: `a path that cannot be decoded is outside /api, want
   it under /api`
 
+After the verification, `a463c63` has six more content types for V-3. Four of them fail for each of the four write
+methods, with `status = 200, want 415`: a `charset*` that Go cannot decode, the type with U+0130 in place of an i, and
+U+00A0 and U+0085 around the type. `charset*0*` and a byte that is no UTF-8 were refused already. The message of that
+commit says that all six fail, which is wrong.
+
 ## Green run
 
 The same command with the code of `7df2b40`, on its first run: exit 0. Also with `-count=40`.
@@ -139,6 +144,9 @@ Beside them, all from scripts and tests outside the repository:
   through `--resolve`, which is what DNS rebinding looks like; another port; a foreign origin; a preflight; a form; the
   daemon used as a proxy. The own address, `localhost` and the development origin get the answer of the handler.
 
+After the verification, two changes to the rule of V-3, the star left out and the bytes outside ASCII left out: rows
+fail for each.
+
 ## What net/http does with a refusal
 
 Run on raw connections. When a request declares a body and the body does not come, `net/http` holds back any answer that
@@ -165,11 +173,26 @@ orchestrating session took all of them up.
 
 None. No finding was declined or deferred.
 
+## Verification
+
+Another agent, which wrote no part of the change, verified `ef35de4` on 2026-12-27: pass, 20 of 20 criteria, five nits.
+Its own program sent 60,666 requests to a running server. None with a foreign `Host` or origin reached a handler, and
+no good one was refused. In 1,940,141 parsed requests it found no path that the router takes for one under `/api` and
+the check does not. The orchestrating session took all five nits up:
+
+| Point | Action |
+|---|---|
+| V-1: these notes and `spec.md` did not name the rows of `ef35de4` in section 14 | corrected |
+| V-2: the three rules had no mark `Default` in the text of the baseline | marked in `144f1c6` |
+| V-3: Go reads JSON in some content types that name something else, and the check passed them | fixed in `7aba2a0`, stated in section 4.4 of the baseline |
+| V-4: two triggers in section 5 of `routes.md` were less exact than the rules | corrected in `144f1c6` |
+| V-5: a page of another site can cause a `GET` with `Sec-Fetch-Site: none` through a redirect after an address that was opened by hand | named in sections 3.2 and 4.3 of the baseline; the rule that no `GET` writes covers it |
+
 ## Differences from the card and the area specs
 
 - Three rules were stricter than the baseline: a header that is sent twice, a charset other than UTF-8, and a request
-  target that names a host. Since `5f3bb79` the baseline has them. They are not in the list of defaults in its section
-  14, because the approval for this task was for the rules themselves and nothing else.
+  target that names a host. Since `5f3bb79` the baseline has them, and since `ef35de4` its section 14 lists them as
+  defaults for the owner.
 - `should_refuse_options_star_when_host_is_not_allowed` is in the integration tier and not in the unit tier, because it
   needs a listener (`docs/testing.md`).
 - The card gives the choice of the `Cache-Control` for a refusal outside `/api` to this task. It is `no-store`.
@@ -178,9 +201,9 @@ No place was found where the baseline and `routes.md` disagree on these checks.
 
 ## Checks
 
-After the review, with the code of `74295a5`, all exit 0: `make ci` (which runs `make fmt-check`,
+After the verification, with the code of `7aba2a0`, all exit 0: `make ci` (which runs `make fmt-check`,
 `make mod-check`, `make adr-check`, `make vet`, `make test`, `make build` and `make test-nocgo`), `go build ./...`,
-`CGO_ENABLED=0 go build -o /dev/null ./cmd/signalbox`, and `go test -race -count=40 -tags=integration ./internal/api`.
+`CGO_ENABLED=0 go build -o /dev/null ./cmd/signalbox`, and `go test -race -count=20 -tags=integration ./internal/api`.
 
 These print nothing: `gofmt -l cmd internal tools`, `git diff --stat develop...HEAD -- go.mod go.sum
 internal/api/routes.go`, `grep -rn 'Access-Control' internal/api --include='*.go' --exclude='*_test.go'`,
@@ -189,8 +212,8 @@ internal/api/routes.go`, `grep -rn 'Access-Control' internal/api --include='*.go
 
 ## Deviations
 
-- Size, by `wc -l`: 171 lines of production code more, from 590 to 761: `security.go` 153, `server.go` 13, `errors.go`
-  3, `listen.go` 2. Tests: 999 lines more, from 1780 to 2779. Code and tests together pass 400 lines; most of the tests
+- Size, by `wc -l`: 178 lines of production code more, from 590 to 768: `security.go` 160, `server.go` 13, `errors.go`
+  3, `listen.go` 2. Tests: 1001 lines more, from 1780 to 2781. Code and tests together pass 400 lines; most of the tests
   are tables of requests that have to be refused.
 - Two tests and four rows were written after the code (section "Green run").
 - `spellsAPI` is a function of its own so that a test can give it a path that cannot be decoded. No request has one.
@@ -198,6 +221,10 @@ internal/api/routes.go`, `grep -rn 'Access-Control' internal/api --include='*.go
 
 ## Notes for later tasks
 
+- Every task that adds a `GET`: it must not write. A page of another site can cause one that passes the checks (V-5).
+- M0-40: the first real browser. Check that the page's `fetch`, its `EventSource` and a write pass, and that a page of
+  another origin gets the 403.
+- M1-04: the operator decoder uses `hasJSONType` and does not read the content type a second time in its own way.
 - M0-33 and every later task with a row: nothing to do for the checks. A test sends its requests with `newRequest`, or
   through `connection.send` with `Host: OWN`, and a write needs the JSON media type; without them the answer is 403 or
   415. `should_guard_every_row_when_the_real_table_is_walked` covers a new row by itself. It runs the handler once for
@@ -232,13 +259,11 @@ internal/api/routes.go`, `grep -rn 'Access-Control' internal/api --include='*.go
 
 ## Last verified state
 
-By the fixer, on 2026-12-27: `74295a5`, with the checks above. After it only this file and `spec.md` changed. The
-verification by an agent that wrote no part of the change follows. The orchestrating session records its result here.
+On 2026-12-27, by the orchestrating session: `7aba2a0`, with the checks above. After it only this file changed.
 
 Not verified: macOS, a release of Go other than 1.27.5, and a real browser. What browsers send is taken from the area
 spec. M0-40 is the first task with a browser.
 
 ## Next action
 
-The verification of `git diff develop...HEAD` against `spec.md` and section 4 of the security baseline, and then the
-merge into `develop`.
+A reader who wrote none of it checks the commits after `ef35de4`. Then the merge into `develop`.
