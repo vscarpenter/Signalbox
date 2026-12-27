@@ -623,11 +623,11 @@ the value begins behind such a quote and ends like this:
 - A quote inside the value does not end it. The next other quote of the same kind does, also with a number of backslashes that
   fits neither case: then an outer string ends there.
 - The search for that quote ends at a line end and, except between single quotes without a backslash, at a `$` or a backtick.
-  If it has found only quotes inside the value until then, the first of them ends the value. If it has found none, there is no
+  If it has found only quotes inside the value until then, the last of them ends the value. If it has found none, there is no
   value.
 - A value under 6 characters stays, counted as written. So does one of nothing but white space, commas, colons, semicolons,
-  brackets and the escapes `\n`, `\r` and `\t`. That is the text between two strings, the first of which ends with a name and a
-  colon, such as the label of an input field.
+  round, square and curly brackets, and the escapes `\n`, `\r` and `\t`. That is the text between two strings, the first of
+  which ends with a name and a colon, such as the label of an input field.
 - The backslashes in front of the quote that ends a value stay, except those that the value holds itself. If the value took
   them, the quote would change its meaning, and a JSON body in a shell string would no longer be JSON. For the same reason the
   row for shell assignments and flags leaves all backslashes in front of a quote behind its value, and the first two rows for
@@ -759,9 +759,9 @@ The first 14 rows ran with the rule of section 9.3 in a scratch program: 43 posi
 twice; 54,763 words of a word list after "Basic", of which none was replaced; and 90 seconds of fuzzing for a secret that
 stays and for a second filtering that changes something. The families A, B and C, 400,000 built texts and 60 seconds of
 fuzzing were filtered twice as well. The second filtering changed nothing and counted nothing. With one pass only, it changed
-all six forms of A and B. The four texts that fix the open points ran too, each filtered or walked twice, with the results of their table
-(run). M0-27 repeats this with its own corpus. All of these tokens were assembled; that the patterns match the tokens
-that issuers give out today is **unverified** (M0-27).
+all six forms of A and B. The four texts that fix the open points ran too, each filtered or walked twice, with the results of
+their table (run). M0-27 repeats this with its own corpus. All of these tokens were assembled; that the patterns match the
+tokens that issuers give out today is **unverified** (M0-27).
 
 ### 9.5 JSON
 

@@ -52,16 +52,16 @@ The price is one pass more for a text that holds both an old and a new form.
 - **Where a value in quotes ends.** Putting a text into a string doubles its backslashes, and a quote gets one more if the
   string needs that. So `n` backslashes in front of the opening quote tell how a quote inside the value looks: it has `n + a`
   of them, where `a` is the smallest power of two above `n`, and each backslash that the value itself holds adds `2a`. Such a
-  quote does not end the value. The next other quote of the same kind does. If no quote ends the value on its line, the first
-  one does.
+  quote does not end the value. The next other quote of the same kind does. If none does on the line, the last quote inside
+  the value ends it: what the search read up to there is more likely a part of the value than not.
 - **The backslashes in front of a quote belong to the quote** and stay, also in the first 14 rows. If the value took them, an
   escaped quote would become a closing one, and a JSON body in a shell string would no longer be JSON. Backslashes that the
   value holds itself are replaced with it.
 - A `$` or a backtick still ends the search for a closing quote, except between single quotes without a backslash. In a shell,
   a command between two `\'` runs, so it has to stay readable for the person who approves it.
-- A "value" of nothing but white space, commas, colons, semicolons, brackets and the escapes `\n`, `\r` and `\t` stays. It is
-  the text between two strings: a JSON text in one line can have a string that ends with `password:`, and the closing quote
-  of that string looks like the opening quote of a value.
+- A "value" of nothing but white space, commas, colons, semicolons, round, square and curly brackets and the escapes `\n`,
+  `\r` and `\t` stays. It is the text between two strings: a JSON text in one line can have a string that ends with
+  `password:`, and the closing quote of that string looks like the opening quote of a value.
 
 ### 3.3 The points of the notes
 
