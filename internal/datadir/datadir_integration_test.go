@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -84,6 +85,8 @@ func makeDir(t *testing.T, path string, mode fs.FileMode) {
 	if err := os.Mkdir(path, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	// Without its bits the owner could not remove the directory.
+	t.Cleanup(func() { _ = os.Chmod(path, 0o700) })
 	write(t, filepath.Join(path, "keep"), "content")
 	if err := os.Chmod(path, mode); err != nil {
 		t.Fatal(err)
@@ -150,7 +153,10 @@ func wantRefusal(t *testing.T, root, path string, uid int, reason string) {
 
 func TestOpenRefuses(t *testing.T) {
 	t.Run("should_refuse_to_start_when_directory_is_group_or_world_accessible", func(t *testing.T) {
-		for _, mode := range []fs.FileMode{0o750, 0o705, 0o777} {
+		// Each bit alone as well. 0500 is open to nobody else, but of no use.
+		for _, mode := range []fs.FileMode{
+			0o750, 0o705, 0o777, 0o701, 0o702, 0o704, 0o710, 0o720, 0o740, 0o500,
+		} {
 			t.Run(fmt.Sprintf("%04o", mode), func(t *testing.T) {
 				root := homeguard.New(t)
 				path := filepath.Join(root, "signalbox")
@@ -174,6 +180,27 @@ func TestOpenRefuses(t *testing.T) {
 	})
 }
 
+func TestRefusalCommand(t *testing.T) {
+	t.Run("should_name_a_command_that_a_shell_can_run_when_the_path_has_special_characters", func(t *testing.T) {
+		root := homeguard.New(t)
+		for _, name := range []string{"my data", `it's "$HOME" & more;`, "~", "a*?"} {
+			path := filepath.Join(root, name)
+			makeDir(t, path, 0o750)
+			_, err := datadir.Open(path, clock.NewManual(startTime))
+			if err == nil {
+				t.Fatalf("Open(%q) gives no error, want one", path)
+			}
+			_, command, _ := strings.Cut(err.Error(), "; run: ")
+			shell := exec.Command("sh", "-c", command)
+			shell.Dir = root
+			if output, err := shell.CombinedOutput(); err != nil {
+				t.Errorf("%s: %v: %s", command, err, output)
+			}
+			wantMode(t, path, fs.ModeDir|0o700)
+		}
+	})
+}
+
 func TestOpenFails(t *testing.T) {
 	t.Run("should_fail_when_path_cannot_be_the_directory", func(t *testing.T) {
 		root := homeguard.New(t)
@@ -181,13 +208,22 @@ func TestOpenFails(t *testing.T) {
 		file := filepath.Join(root, "file")
 		write(t, file, "content")
 		wantRefusal(t, root, file, os.Geteuid(), "is not a directory; signalbox does not use it")
+		parent := filepath.Join(root, "missing")
+		wantRefusal(t, root, filepath.Join(parent, "signalbox"), os.Geteuid(),
+			"cannot be created, because "+parent+" does not exist; create that directory first,"+
+				" or choose another one with --data-dir or SIGNALBOX_HOME")
 
 		before := snapshot(t, root)
-		for _, path := range []string{"", "signalbox", filepath.Join(root, "missing", "signalbox")} {
+		for _, path := range []string{"", "signalbox", filepath.Join(file, "signalbox")} {
 			_, err := datadir.Open(path, clock.NewManual(startTime))
 			if err == nil || !strings.Contains(err.Error(), path) {
 				t.Errorf("Open(%q): error = %v, want one that names the path", path, err)
 			}
+		}
+		// This parent exists, so the error must not call it missing.
+		_, err := datadir.Open(filepath.Join(file, "signalbox"), clock.NewManual(startTime))
+		if !errors.Is(err, syscall.ENOTDIR) {
+			t.Errorf("error = %v, want %v", err, syscall.ENOTDIR)
 		}
 		if after := snapshot(t, root); after != before {
 			t.Errorf("the failure changed the disk.\nbefore:\n%safter:\n%s", before, after)
@@ -262,8 +298,11 @@ func TestLockFile(t *testing.T) {
 		if err := os.Symlink(target, filepath.Join(path, "signalbox.lock")); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := datadir.Open(path, clock.NewManual(startTime)); err == nil {
-			t.Error("Open followed the link, want an error")
+		_, err := datadir.Open(path, clock.NewManual(startTime))
+		var refused *datadir.RefusedError
+		want := filepath.Join(path, "signalbox.lock") + " is a symbolic link; signalbox does not use it"
+		if !errors.As(err, &refused) || err.Error() != want {
+			t.Errorf("error = %v, want a RefusedError: %s", err, want)
 		}
 		wantNames(t, root, "home", "signalbox")
 	})

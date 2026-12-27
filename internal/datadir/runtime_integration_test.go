@@ -6,8 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/vscarpenter/Signalbox/internal/buildinfo"
 	"github.com/vscarpenter/Signalbox/internal/datadir"
@@ -59,6 +63,71 @@ func TestWriteRuntime(t *testing.T) {
 		}
 		wantAddress(t, path, address)
 	})
+}
+
+func TestRuntimeAddress(t *testing.T) {
+	t.Run("should_give_back_the_address_when_it_is_ipv6_with_the_highest_port", func(t *testing.T) {
+		path := filepath.Join(homeguard.New(t), "signalbox")
+		writeRuntime(t, openDir(t, path), "[::1]:65535")
+		wantAddress(t, path, "[::1]:65535")
+	})
+}
+
+func TestTemporaryFile(t *testing.T) {
+	t.Run("should_not_write_through_a_link_when_one_has_the_name_of_the_temporary_file", func(t *testing.T) {
+		root := homeguard.New(t)
+		path, target := filepath.Join(root, "signalbox"), filepath.Join(root, "target")
+		write(t, target, "content")
+		dir := openDir(t, path)
+		if err := os.Symlink(target, filepath.Join(path, "runtime.json.tmp")); err != nil {
+			t.Fatal(err)
+		}
+		before := snapshot(t, target)
+		if err := dir.WriteRuntime(address); err == nil {
+			t.Error("WriteRuntime gives no error, want one")
+		}
+		if after := snapshot(t, target); after != before {
+			t.Errorf("WriteRuntime wrote through the link.\nbefore: %safter: %s", before, after)
+		}
+		wantNames(t, path, "signalbox.lock")
+	})
+
+	t.Run("should_keep_the_former_file_when_the_new_one_is_written_only_in_part", func(t *testing.T) {
+		path := filepath.Join(homeguard.New(t), "signalbox")
+		dir := openDir(t, path)
+		writeRuntime(t, dir, address)
+
+		// As on a full disk, the first bytes are written and the rest is not.
+		restore := limitFileSize(t, 10)
+		err := dir.WriteRuntime("127.0.0.1:1")
+		restore()
+		if err == nil {
+			t.Error("WriteRuntime gives no error, want one")
+		}
+		wantNames(t, path, "runtime.json", "signalbox.lock")
+		wantAddress(t, path, address)
+	})
+}
+
+// limitFileSize makes every write of this process fail that goes beyond the
+// first size bytes of a file. The output of the test can be a file as well, so
+// call restore before the test reports anything.
+func limitFileSize(t *testing.T, size uint64) (restore func()) {
+	t.Helper()
+	var before syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &before); err != nil {
+		t.Fatal(err)
+	}
+	signal.Ignore(syscall.SIGXFSZ) // it would end the process
+	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: size, Max: before.Max}); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &before); err != nil {
+			t.Error(err)
+		}
+		signal.Reset(syscall.SIGXFSZ)
+	}
 }
 
 func TestWriteRuntimeFails(t *testing.T) {
@@ -180,6 +249,52 @@ func TestMalformedRuntimeFile(t *testing.T) {
 			makeDir(t, filepath.Join(path, "runtime.json"), 0o700)
 			wantNoRuntimeFile(t, path)
 		})
+	})
+}
+
+func TestLargeRuntimeFile(t *testing.T) {
+	t.Run("should_read_only_the_first_16_kib_when_the_file_is_larger", func(t *testing.T) {
+		const start = `{"pid":1,"address":"127.0.0.1:49152","startedAt":"2026-12-26T16:29:03.250Z","version":"`
+		const limit = 16 << 10
+		path := homeguard.New(t)
+		content := start + strings.Repeat("1", limit-len(start)-len(`"}`)) + `"}`
+		write(t, filepath.Join(path, "runtime.json"), content)
+		wantAddress(t, path, address)
+
+		write(t, filepath.Join(path, "runtime.json"), start+"1"+strings.TrimPrefix(content, start))
+		wantNoRuntimeFile(t, path)
+	})
+}
+
+func TestRuntimeFileThatIsAPipe(t *testing.T) {
+	t.Run("should_report_no_runtime_file_at_once_when_it_is_a_named_pipe", func(t *testing.T) {
+		for _, hasWriter := range []bool{false, true} {
+			path := homeguard.New(t)
+			name := filepath.Join(path, "runtime.json")
+			if err := syscall.Mkfifo(name, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if hasWriter { // one that says nothing
+				writer, err := os.OpenFile(name, os.O_RDWR, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer writer.Close()
+			}
+			result := make(chan error, 1)
+			go func() {
+				_, err := datadir.ReadRuntime(path)
+				result <- err
+			}()
+			select {
+			case err := <-result:
+				if !errors.Is(err, datadir.ErrNoRuntimeFile) {
+					t.Errorf("writer %v: error = %v, want ErrNoRuntimeFile", hasWriter, err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Errorf("writer %v: ReadRuntime still waits after 5 seconds", hasWriter)
+			}
+		}
 	})
 }
 

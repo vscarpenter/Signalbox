@@ -22,6 +22,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -39,13 +40,16 @@ const (
 
 	dirMode  fs.FileMode = 0o700
 	fileMode fs.FileMode = 0o600
-	// othersMode has the permission bits of everybody but the owner.
-	othersMode fs.FileMode = 0o077
+
+	notUsed = "; signalbox does not use it"
 )
 
 // Resolve returns the absolute path of the data directory: flagValue, else
 // SIGNALBOX_HOME, else .signalbox in the home directory. An empty value counts
 // as not given. Resolve creates nothing.
+//
+// The error is a *RefusedError for a path that begins with "~". A shell does not
+// expand it in --data-dir=~/x, and the path would be below the working directory.
 func Resolve(flagValue string) (string, error) {
 	path := cmp.Or(flagValue, os.Getenv(HomeVariable))
 	if path == "" {
@@ -54,6 +58,10 @@ func Resolve(flagValue string) (string, error) {
 			return "", fmt.Errorf("find the data directory without %s: %w", HomeVariable, err)
 		}
 		path = filepath.Join(home, defaultName)
+	}
+	if strings.HasPrefix(path, "~") {
+		return "", &RefusedError{Path: path, Reason: `begins with "~", which signalbox does not expand; ` +
+			"write the path in full, or put ./ before it for a directory with that name"}
 	}
 	path, err := filepath.Abs(path)
 	if err != nil {
@@ -74,7 +82,8 @@ type Dir struct {
 	startedAt time.Time
 }
 
-// A RefusedError says why Open does not use a path. Nothing on disk has changed.
+// A RefusedError says why Resolve or Open does not use a path. Nothing on disk
+// has changed.
 type RefusedError struct {
 	Path   string
 	Reason string
@@ -91,13 +100,13 @@ func (e *LockHeldError) Error() string { return "another signalbox daemon is usi
 
 // Open creates the directory with mode 0700 if it is missing, takes its lock and
 // removes the runtime file that a crash left. path is absolute, as Resolve
-// returns it, and its parent exists. The time of the call is the start time that
-// WriteRuntime stores.
+// returns it. The time of the call is the start time that WriteRuntime stores.
 //
 // The error is a *RefusedError for a symbolic link, something that is not a
-// directory, a directory of another user, or one that is open to others. Open
-// never changes the mode of a directory that exists. The error is a
-// *LockHeldError while another Dir has the lock, in this process or in another.
+// directory, a directory of another user, one with another mode than 0700, and
+// one whose parent is missing. Open never changes the mode of a directory that
+// exists. The error is a *LockHeldError while another Dir has the lock, in this
+// process or in another.
 func Open(path string, clk clock.Clock) (*Dir, error) {
 	return open(path, clk, os.Geteuid())
 }
@@ -141,7 +150,11 @@ func createOrCheck(path string, uid int) error {
 		return os.Chmod(path, dirMode)
 	}
 	info, err := os.Lstat(path)
-	if err != nil {
+	switch {
+	case err != nil && errors.Is(createErr, fs.ErrNotExist):
+		return &RefusedError{Path: path, Reason: fmt.Sprintf("cannot be created, because %s does not exist; "+
+			"create that directory first, or choose another one with --data-dir or %s", filepath.Dir(path), HomeVariable)}
+	case err != nil:
 		return fmt.Errorf("create the data directory: %w", createErr)
 	}
 	if reason := refusal(path, info, uid); reason != "" {
@@ -153,7 +166,6 @@ func createOrCheck(path string, uid int) error {
 // refusal says why the daemon of the user uid does not use an existing path. It
 // returns "" for a path that is in order.
 func refusal(path string, info fs.FileInfo, uid int) string {
-	const notUsed = "; signalbox does not use it"
 	switch owner, known := info.Sys().(*syscall.Stat_t); {
 	case info.Mode().Type() == fs.ModeSymlink:
 		return "is a symbolic link" + notUsed
@@ -161,11 +173,22 @@ func refusal(path string, info fs.FileInfo, uid int) string {
 		return "is not a directory" + notUsed
 	case !known || int(owner.Uid) != uid:
 		return "belongs to another user" + notUsed
-	case info.Mode()&othersMode != 0:
+	case info.Mode().Perm() != dirMode:
+		// Without a bit of the owner the daemon could not work in it.
 		return fmt.Sprintf("has mode %04o, but it must be %04o; run: chmod %o %s",
-			info.Mode().Perm(), dirMode, dirMode, path)
+			info.Mode().Perm(), dirMode, dirMode, shellWord(path))
 	}
 	return ""
+}
+
+// shellWord returns path in a form that a shell reads as one word. A path of
+// plain characters stays as it is.
+func shellWord(path string) string {
+	const plain = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._-+,:@%="
+	if strings.Trim(path, plain) == "" {
+		return path
+	}
+	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
 }
 
 // takeLock opens the lock file in dir and locks it. The kernel releases the lock
@@ -174,6 +197,9 @@ func refusal(path string, info fs.FileInfo, uid int) string {
 func takeLock(dir string) (*os.File, error) {
 	name := filepath.Join(dir, lockName)
 	lock, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, fileMode)
+	if errors.Is(err, syscall.ELOOP) {
+		return nil, &RefusedError{Path: name, Reason: "is a symbolic link" + notUsed}
+	}
 	if err != nil {
 		return nil, fmt.Errorf("open the lock file: %w", err)
 	}

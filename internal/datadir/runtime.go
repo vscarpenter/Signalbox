@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
 	"strconv"
+	"syscall"
 	"time"
 
 	"github.com/vscarpenter/Signalbox/internal/buildinfo"
@@ -18,6 +20,8 @@ const (
 	runtimeName = "runtime.json"
 	// temporaryName is the runtime file while it is written.
 	temporaryName = runtimeName + ".tmp"
+	// maxRuntimeSize is as much as ReadRuntime reads. A daemon writes far less.
+	maxRuntimeSize = 16 << 10
 
 	// timeLayout is the timestamp form of the wire contract, for a time in UTC.
 	timeLayout = "2006-01-02T15:04:05.000Z"
@@ -39,7 +43,8 @@ type Runtime struct {
 }
 
 // WriteRuntime tells other commands that the daemon listens on address, which
-// has the port that was bound. A reader sees the whole file or none.
+// has the port that was bound. A reader sees the whole file or none. The error
+// is an ErrBadAddress for an address that is not host:port.
 func (d *Dir) WriteRuntime(address string) error {
 	if err := d.checkHeld(); err != nil {
 		return err
@@ -92,10 +97,10 @@ func (d *Dir) checkHeld() error {
 // same to the caller.
 //
 // A crash leaves the file behind, so only a connection to the address shows that
-// a daemon runs.
+// a daemon runs. ReadRuntime itself never waits for another program.
 func ReadRuntime(dir string) (Runtime, error) {
 	var found Runtime
-	content, err := os.ReadFile(filepath.Join(dir, runtimeName))
+	content, err := readStart(filepath.Join(dir, runtimeName))
 	if err == nil {
 		err = json.Unmarshal(content, &found)
 	}
@@ -109,6 +114,25 @@ func ReadRuntime(dir string) (Runtime, error) {
 		return Runtime{}, fmt.Errorf("%w: %w", ErrNoRuntimeFile, err)
 	}
 	return found, nil
+}
+
+// readStart returns the first maxRuntimeSize bytes of a regular file. A larger
+// object is cut off there, so it counts as malformed.
+func readStart(name string) ([]byte, error) {
+	// Without O_NONBLOCK the open of a named pipe waits for a program that writes.
+	file, err := os.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", name)
+	}
+	return io.ReadAll(io.LimitReader(file, maxRuntimeSize))
 }
 
 func checkAddress(name, address string) error {

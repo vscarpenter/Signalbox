@@ -1,6 +1,7 @@
 package datadir_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -42,6 +43,39 @@ func TestResolve(t *testing.T) {
 		t.Setenv(datadir.HomeVariable, "")
 		if got, err := datadir.Resolve(""); err == nil {
 			t.Errorf("Resolve = %q and no error, want an error", got)
+		}
+	})
+}
+
+func TestResolveTilde(t *testing.T) {
+	const reason = ` begins with "~", which signalbox does not expand;` +
+		` write the path in full, or put ./ before it for a directory with that name`
+	t.Run("should_refuse_the_path_when_it_begins_with_a_tilde", func(t *testing.T) {
+		root := homeguard.New(t)
+		t.Chdir(root)
+		for _, test := range []struct{ flag, variable, home, path string }{
+			{flag: "~", path: "~"},
+			{flag: "~/data", path: "~/data"},
+			{variable: "~other/data", path: "~other/data"},
+			{home: "~", path: "~/.signalbox"},
+		} {
+			t.Setenv(datadir.HomeVariable, test.variable)
+			t.Setenv("HOME", test.home)
+			got, err := datadir.Resolve(test.flag)
+			var refused *datadir.RefusedError
+			if want := test.path + reason; !errors.As(err, &refused) || err.Error() != want {
+				t.Errorf("%+v: Resolve = %q, %v; want a RefusedError: %s", test, got, err, want)
+			}
+		}
+	})
+
+	t.Run("should_accept_a_directory_named_tilde_when_the_path_says_so", func(t *testing.T) {
+		root := homeguard.New(t)
+		t.Chdir(root)
+		for _, path := range []string{"./~", filepath.Join(root, "~")} {
+			if got, err := datadir.Resolve(path); err != nil || got != filepath.Join(root, "~") {
+				t.Errorf("Resolve(%q) = %q, %v; want the directory ~ in %s", path, got, err, root)
+			}
 		}
 	})
 }
