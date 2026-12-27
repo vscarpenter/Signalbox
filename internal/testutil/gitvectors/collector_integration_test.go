@@ -46,6 +46,9 @@ type strategy struct {
 	// missing has the commands that fail in a repository like that of V12, as
 	// "row: exit code". They need a file that is gone.
 	missing []string
+	// fetching has the rows that fetch it from there with a git that ignores
+	// --no-lazy-fetch.
+	fetching []string
 
 	guarded bool // the commands run with the guard, except filterRows
 	lazy    bool // they run without --no-lazy-fetch

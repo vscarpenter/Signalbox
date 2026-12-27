@@ -64,16 +64,22 @@ var lazyFetches = []Vector{
 				r.check(os.Rename(r.program(FileNamedGit), r.Path(worktree+"/git")))
 			}
 		}},
+	{ID: "F9", Condition: "the_index_is_sparse_and_names_missing_content", Programs: []string{"F9"},
+		Control: numstat, prepare: addDirectories, plant: func(r *Repository) {
+			r.makeSparse()
+			r.promisor("ssh://host.invalid/owner/name.git", "touched.txt")
+			r.config(mainWorktree, "core.sshCommand", r.command("F9"))
+		}},
 }
 
 // FileNamedGit is what the file named git of F8 leaves in the marker file.
 const FileNamedGit = "file-named-git"
 
-// promisor removes the old content of a changed file, of a committed rename and
-// of a staged one, and names a remote that could have it.
-func (r *Repository) promisor(url string) {
+// promisor removes the old content of a changed file, of a committed rename, of
+// a staged one and of the files in more, and names a remote that could have it.
+func (r *Repository) promisor(url string, more ...string) {
 	r.t.Helper()
-	for _, name := range []string{"committed.txt", "old name.txt", "staged away.txt"} {
+	for _, name := range append([]string{"committed.txt", "old name.txt", "staged away.txt"}, more...) {
 		id := strings.TrimSpace(string(r.Git(mainWorktree, "rev-parse", BaseRef+":"+name)))
 		r.check(os.Remove(r.Path(filepath.Join(mainWorktree, ".git/objects", id[:2], id[2:]))))
 	}

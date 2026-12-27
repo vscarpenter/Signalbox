@@ -32,6 +32,7 @@ var shadowDirectory = strategy{
 	open: openShadow, content: contentInPlace, staged: stagedWithRenames, names: shadowNames, counts: shadowCounts,
 	missing: []string{
 		"A10: 128", "A6: 128", "G12: 128", "G13: 128", "G14: 128", "G15: 128", "G17: 128", "G21: 128"},
+	fetching: []string{"G12", "G13", "G14", "G15", "G17"},
 }
 
 // shadowForContent is A with one change: no command that reads the content of a
@@ -51,7 +52,8 @@ var shadowForContent = strategy{
 var privateIndex = strategy{
 	name: "D", rows: slices.Concat(inPlaceRows, []string{"G19", "G20"}),
 	open: func(*collector, *worktree) {}, content: contentInPlace, staged: stagedWithRenames, names: privateIndexNames,
-	missing: []string{"G12: 128", "G13: 128", "G14: 128", "G15: 128", "G17: 128", "G21: 128"},
+	missing:  []string{"G12: 128", "G13: 128", "G14: 128", "G15: 128", "G17: 128", "G21: 128"},
+	fetching: []string{"G12", "G13", "G14", "G15", "G17"},
 }
 
 func contentInPlace(c *collector, row string, w *worktree, args ...string) []byte {

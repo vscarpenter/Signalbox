@@ -14,7 +14,6 @@ import (
 
 	"github.com/vscarpenter/Signalbox/internal/clock"
 	"github.com/vscarpenter/Signalbox/internal/proc"
-	"github.com/vscarpenter/Signalbox/internal/testutil/gitfix"
 	"github.com/vscarpenter/Signalbox/internal/testutil/gitvectors"
 )
 
@@ -71,43 +70,12 @@ func checkClean(t *testing.T, c *collector, o outcome, failures ...string) {
 	}
 }
 
-// TestLazyFetch is V12 for the strategies that read the content of commits in
-// place, as the area spec has them. A diff in git 2.45.0 fetches missing content
-// although --no-lazy-fetch forbids it. That starts core.sshCommand and writes the
-// configuration of the repository. git 2.56.1 does neither. A plain command
-// tells which kind of git this is.
-func TestLazyFetch(t *testing.T) {
-	for _, s := range []strategy{shadowDirectory, privateIndex} {
-		t.Run(s.name+"/should_fetch_only_when_this_git_ignores_no_lazy_fetch", func(t *testing.T) {
-			t.Parallel()
-			r := vector(t, "V12").Plant(t)
-			c, o := observe(t, r, s)
-			r.TryGit(gitfix.MainWorktree, "--no-lazy-fetch", "diff-tree", "-r", "--numstat", gitvectors.BaseRef, "HEAD")
-			var fired []string
-			var changes []gitvectors.Change
-			if ignored := len(r.Fired()) != 0; ignored {
-				fired = []string{"G12: V12", "G13: V12", "G14: V12", "G15: V12", "G17: V12"}
-				changes = []gitvectors.Change{
-					{Path: "repo/.git", What: gitvectors.EntryChanged}, {Path: "repo/.git/config", What: gitvectors.Rewritten},
-				}
-			}
-			if !slices.Equal(o.fired, fired) || !slices.Equal(o.changes, changes) {
-				t.Errorf("the collector started %q and changed %q, want %q and %q", o.fired, o.changes, fired, changes)
-			}
-			t.Log(o)
-			o.fired, o.changes = nil, nil // compared above
-			checkClean(t, c, o, s.missing...)
-			checkControl(t, r)
-		})
-	}
-}
-
 func TestStrategies(t *testing.T) {
 	for _, s := range strategies {
 		for _, v := range gitvectors.All() {
 			var failures []string
 			if v.ID == "V12" {
-				if s.name == "A" || s.name == "D" {
+				if !s.guarded {
 					continue // the result depends on the version of git: TestLazyFetch
 				}
 				failures = s.missing

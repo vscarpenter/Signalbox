@@ -49,7 +49,7 @@ func TestGuard(t *testing.T) {
 					t.Parallel()
 					r := v.Plant(t)
 					c, o := observe(t, r, guardAlone(s))
-					checkClean(t, c, o, s.missing...)
+					checkClean(t, c, o, guardedFailures(s, v.ID, thisGit(t))...)
 					checkControl(t, r)
 				})
 		}
