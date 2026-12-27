@@ -2250,7 +2250,7 @@ its default, and three audit values are not checked in V1.
       "value": false,
       "source": "merge_history",
       "checkedAt": "2026-12-26T16:05:00.000Z",
-      "reason": null
+      "reason": "No merge by an operator login among the merges listed since 2026-09-27"
     }
   },
   "registeredAt": "2026-12-20T09:15:00.000Z"
