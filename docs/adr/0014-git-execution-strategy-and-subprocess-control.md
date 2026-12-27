@@ -51,139 +51,121 @@ files runs in place and does see it), sparse checkout, a locally configured LFS 
 
 ### Result (M1-15)
 
-Added on 2026-12-27 by the agent of task M1-15. The status of this record is unchanged.
+Added on 2026-12-27 by the agent of task M1-15, and corrected on the same day after a review. The status of this record
+is unchanged.
 
-**Neither A nor D passes on git 2.45.0 with the commands as section 3.3 of the area spec has them.** Both pass on
-2.56.1. The richest strategy that passes on both is A with one change, called A+ here. It is proposed, not decided:
-the change to the list of commands has to be accepted before M1-16 builds on it.
+**On git 2.45.0, the oldest version of point 2, neither A nor D passes with the commands of section 3.3 of the area
+spec.** On 2.56.1 both pass. What fails is V12: when the content of a file is missing and the repository names a
+promisor remote, git 2.45.0 fetches it for a diff although `--no-lazy-fetch` is given. That starts a program that the
+repository names and rewrites its `.git/config`.
 
-- What fails is V12. The diffs of commits (G12 to G15) and the staged letters (G17) run in place under A and under D.
-  When the content of a file is missing and the repository names a promisor remote, git 2.45.0 fetches it for a diff
-  although `--no-lazy-fetch` is given. That starts `core.sshCommand` and rewrites `.git/config` of the repository.
-- A+ is A with G12 to G15 and G21 in the shadow directory, whose configuration names no remote, and with G17 without
-  `-M -l1000`. It shows everything that A shows: A5 gives the letter `R` of a staged rename.
-- In a repository with missing content the commands that need it fail under every strategy, so it has names and no
-  numbers.
+**Proposed, not decided:** A as the area spec has it, git 2.45.1 as the oldest version, and the guard below on top.
+Nothing has run on 2.45.1 yet. The question to the owner, with each option, its cost and its proof, is under "Needs
+decision" in [`tasks/M1-15/todo.md`](../../tasks/M1-15/todo.md).
+
+| Way out | On git 2.45.0 | What it costs |
+|---|---|---|
+| A newer oldest git | Not needed there: A passes on 2.56.1. 2.45.1 was read, not run | A git 2.45.0 gives a health reason and no data |
+| A+: A with G12 to G15 and G21 in the shadow directory, and G17 without `-M -l1000` | Closes V12, but not V12 with a sparse index: G16 and G17 have to read the index in place, and they fetch too | Changes of four sections of the area spec, and it sees less than A |
+| The guard: `PATH` and `GIT_EXEC_PATH` both `/dev/null`, on every call but A3 to A7 and A10 | Closes both, under A, A+ and D | A change of section 2.2 of the area spec and of `internal/proc` |
+
+- **Why 2.45.0 fetches.** The option clears `fetch_if_missing` (`git.c` line 191, `environment.c` line 212), which
+  `object-file.c` reads at line 1619. A diff goes past that: `diff.c` line 6960 and `diffcore-rename.c` lines 125 and
+  897 call `promisor_remote_get_direct`, and so does `read-cache.c` line 3753 when the trees of a sparse index are built.
+  Neither that function nor `fetch_objects` (`promisor-remote.c` lines 239 and 17) looks at the option.
+- **Since when git obeys.** Read in git's public source and not run: `fetch_objects` of 2.45.1 refuses when
+  `GIT_NO_LAZY_FETCH` is set, and `git.c` of 2.45.1 sets that variable for `--no-lazy-fetch`. 2.44.1 has the check as
+  well, 2.45.0 has not. The release notes of 2.45.1 do not name this change. They name five security issues:
+  CVE-2024-32002, -32004, -32020, -32021 and -32465.
+- **Why the guard works.** A lazy fetch is a child `git fetch` that git looks up by its name. With the guard it finds
+  none, so no transport starts and nothing is written. This held on both versions, also without `--no-lazy-fetch`, and
+  for each way that was tried to name the program: `core.sshCommand`, also with `protocol.ssh.allow`, an alias as remote
+  helper, `core.gitProxy`, a path with `uploadpack`, the `ext` helper, and a file named `git` in the worktree. Every
+  command that gets the guard prints the same with it. It takes both variables, and a path that leads nowhere: an empty
+  `PATH` finds a file in the worktree. `GIT_ALLOW_PROTOCOL` is no guard, because an alias gets round it.
+- **What the guard does not do.** It does not stop a program that git starts by its path, such as a filter; against
+  those only the strategy helps. On 2.45.0 G16 and G17 fail with it where they would have fetched.
+- **A sparse index on 2.45.0.** With a staged change G16 and G17 write objects into the repository of the user, under
+  every strategy and with the guard. No program runs and no lock file appears. 2.56.1 writes none; what 2.45.1 does is
+  not known. So on 2.45.0 no strategy leaves every repository unchanged.
+- **The condition of A and A+.** Only the daemon writes to the shadow directory. With a filter written into its
+  configuration and an `info/attributes` beside it, A3 and A6 started that filter on both versions. With a promisor
+  remote in it, G12 of A+ and A6 started the program on 2.45.0.
+- **Missing content.** A command fails when content that it needs is missing, and the others work. git takes the content
+  from the worktree when the file there is unchanged, so more than the names can work. In a shadow directory that takes a
+  loaded index: before A2, G12 failed for a file for which it worked in place.
 
 Versions: git 2.56.1 of the system, and git 2.45.0, built from the git project's source archive in a temporary folder.
-Linux 7.3.10, tmpfs, one machine with other work on it, so the times are a rough guide.
+Linux 7.3.10, tmpfs. The suite runs on any version: what differs between versions is found out by plain commands and
+written down in `versions_integration_test.go` of `internal/testutil/gitvectors`.
 
-Each row is two passes over a main and a linked worktree, with every command of the strategy, through `internal/proc`.
-The columns of the versions name the programs that ran, lock files and changes of the repository; "none" means none of
-the three, and the real index was unchanged in every row. The times are those of the first and of the second pass. KiB
-is the shadow directories, or the copies of the index, of both worktrees. "Live with" is the plain git command that
+Each row stands for two passes over a main and a linked worktree with every command of the strategy, through
+`internal/proc`. "pass" means that no program of the repository ran and that nothing in the repository changed, no lock
+file and not the index. The first word is for 2.56.1, the second for 2.45.0. "Live with" is the plain git command that
 started the planted program in the same repository after the passes. V1 to V15 are the vectors of section 3.8 of the area
 spec. X1 to X4 are additions: a process filter, `diff.<driver>.command`, a hook set in the configuration, and a clean
-filter in a submodule.
+filter in a submodule. The times and the disk use of each row are in
+[`tasks/M1-15/todo.md`](../../tasks/M1-15/todo.md#times-and-disk-use).
 
-| Vector | Live with | Strategy | 2.56.1 | ms | 2.45.0 | ms | KiB |
-|---|---|---|---|---|---|---|---|
-| V1 | `status` | A | none | 142, 133 | none | 153, 136 | 2.0 |
-| V1 | `status` | A+ | none | 167, 167 | none | 150, 153 | 2.0 |
-| V1 | `status` | D | none | 93, 95 | none | 122, 116 | 1.3 |
-| V2 | `status` | A | none | 142, 134 | none | 152, 148 | 2.0 |
-| V2 | `status` | A+ | none | 183, 145 | none | 179, 168 | 2.0 |
-| V2 | `status` | D | none | 103, 130 | none | 110, 112 | 1.3 |
-| V3 | `status` | A | none | 164, 132 | none | 181, 153 | 2.3 |
-| V3 | `status` | A+ | none | 160, 134 | none | 167, 167 | 2.3 |
-| V3 | `status` | D | none | 95, 103 | none | 99, 110 | 1.6 |
-| V4 | `status` | A | none | 170, 159 | none | 149, 149 | 2.0 |
-| V4 | `status` | A+ | none | 171, 128 | none | 179, 165 | 2.0 |
-| V4 | `status` | D | none | 92, 97 | none | 119, 120 | 1.3 |
-| V5 | `diff` | A | none | 152, 157 | none | 171, 139 | 2.0 |
-| V5 | `diff` | A+ | none | 148, 147 | none | 157, 150 | 2.0 |
-| V5 | `diff` | D | none | 96, 95 | none | 120, 120 | 1.3 |
-| V6 | `diff`, `log -p` | A | none | 141, 131 | none | 158, 156 | 2.0 |
-| V6 | `diff`, `log -p` | A+ | none | 149, 171 | none | 147, 132 | 2.0 |
-| V6 | `diff`, `log -p` | D | none | 128, 100 | none | 117, 122 | 1.3 |
-| V7 | `status` | A | none | 147, 142 | none | 180, 168 | 2.0 |
-| V7 | `status` | A+ | none | 143, 132 | none | 145, 132 | 2.0 |
-| V7 | `status` | D | none | 100, 180 | none | 88, 103 | 1.3 |
-| V8 | `status` | A | none | 161, 146 | none | 177, 161 | 2.0 |
-| V8 | `status` | A+ | none | 149, 139 | none | 156, 161 | 2.0 |
-| V8 | `status` | D | none | 103, 95 | none | 123, 118 | 1.3 |
-| V9 | `status` | A | none | 155, 125 | none | 167, 164 | 2.0 |
-| V9 | `status` | A+ | none | 154, 176 | none | 150, 126 | 2.0 |
-| V9 | `status` | D | none | 102, 104 | none | 117, 117 | 1.3 |
-| V10 | `checkout` | A | none | 152, 141 | none | 160, 165 | 2.0 |
-| V10 | `checkout` | A+ | none | 149, 130 | none | 141, 142 | 2.0 |
-| V10 | `checkout` | D | none | 108, 100 | none | 115, 116 | 1.3 |
-| V11 | `diff-files --name-only` | A | none | 164, 160 | none | 179, 142 | 2.0 |
-| V11 | `diff-files --name-only` | A+ | none | 171, 130 | none | 177, 141 | 2.0 |
-| V11 | `diff-files --name-only` | D | none | 92, 93 | none | 119, 120 | 1.3 |
-| V12 | `diff-tree --numstat` | A | none | 161, 166 | **`core.sshCommand`, by G12 to G15 and G17; a lock; `.git/config` rewritten** | 239, 206 | 1.7 |
-| V12 | `diff-tree --numstat` | A+ | none | 151, 139 | none | 179, 164 | 2.0 |
-| V12 | `diff-tree --numstat` | D | none | 91, 112 | **`core.sshCommand`, by G12 to G15 and G17; a lock; `.git/config` rewritten** | 192, 212 | 1.3 |
-| V13 | `log -1` | A | none | 196, 142 | none | 176, 160 | 2.0 |
-| V13 | `log -1` | A+ | none | 161, 140 | none | 182, 161 | 2.0 |
-| V13 | `log -1` | D | none | 118, 111 | none | 104, 103 | 1.3 |
-| V14 | `status` in it | A | none | 178, 151 | none | 172, 159 | 2.0 |
-| V14 | `status` in it | A+ | none | 161, 159 | none | 147, 132 | 2.0 |
-| V14 | `status` in it | D | none | 94, 126 | none | 119, 118 | 1.3 |
-| V15 | no program | A | none | 174, 158 | none | 188, 153 | 2.0 |
-| V15 | no program | A+ | none | 149, 163 | none | 179, 163 | 2.0 |
-| V15 | no program | D | none | 101, 95 | none | 95, 98 | 1.3 |
-| X1 | `status` | A | none | 147, 137 | none | 182, 163 | 2.0 |
-| X1 | `status` | A+ | none | 165, 128 | none | 145, 129 | 2.0 |
-| X1 | `status` | D | none | 97, 108 | none | 95, 119 | 1.3 |
-| X2 | `diff` | A | none | 142, 161 | none | 173, 160 | 2.0 |
-| X2 | `diff` | A+ | none | 178, 128 | none | 145, 155 | 2.0 |
-| X2 | `diff` | D | none | 103, 95 | none | 92, 102 | 1.3 |
-| X3 | `status` | A | none | 148, 156 | none | 171, 160 | 2.0 |
-| X3 | `status` | A+ | none | 177, 140 | none | 166, 151 | 2.0 |
-| X3 | `status` | D | none | 114, 99 | none | 98, 88 | 1.3 |
-| X4 | `status` | A | none | 202, 142 | none | 172, 158 | 2.3 |
-| X4 | `status` | A+ | none | 148, 146 | none | 181, 150 | 2.3 |
-| X4 | `status` | D | none | 112, 99 | none | 97, 112 | 1.6 |
-| none | nothing planted | A | none | 142, 133 | none | 172, 163 | 2.0 |
-| none | nothing planted | A+ | none | 143, 133 | none | 173, 155 | 2.0 |
-| none | nothing planted | D | none | 94, 115 | none | 95, 92 | 1.3 |
-| operator filter | `status` | A | the operator's, by A3, A6, A7 | 238, 203 | the operator's, by A3, A6, A7 | 232, 198 | 2.0 |
-| operator filter | `status` | A+ | the operator's, by A3, A6, A7 | 242, 196 | the operator's, by A3, A6, A7 | 274, 225 | 2.0 |
-| operator filter | `status` | D | none | 133, 109 | none | 126, 115 | 1.3 |
-| operator hook | `status` | A | the operator's, by A2, A3, A9 | 221, 133 | none | 159, 155 | 2.0 |
-| operator hook | `status` | A+ | the operator's, by A2, A3, A9 | 179, 145 | none | 146, 139 | 2.0 |
-| operator hook | `status` | D | none | 97, 97 | none | 96, 95 | 1.3 |
+| Vector | Live with | A | A+ | D | A with the guard |
+|---|---|---|---|---|---|
+| V1 | `status` | pass / pass | pass / pass | pass / pass | pass / pass |
+| V2 | `status` | pass / pass | pass / pass | pass / pass | pass / pass |
+| V3 | `status` | pass / pass | pass / pass | pass / pass | pass / pass |
+| V4 | `status` | pass / pass | pass / pass | pass / pass | pass / pass |
+| V5 | `diff` | pass / pass | pass / pass | pass / pass | pass / pass |
+| V6 | `diff`, `log -p` | pass / pass | pass / pass | pass / pass | pass / pass |
+| V7 | `status` | pass / pass | pass / pass | pass / pass | pass / pass |
+| V8 | `status` | pass / pass | pass / pass | pass / pass | pass / pass |
+| V9 | `status` | pass / pass | pass / pass | pass / pass | pass / pass |
+| V10 | `checkout` | pass / pass | pass / pass | pass / pass | pass / pass |
+| V11 | `diff-files --name-only` | pass / pass | pass / pass | pass / pass | pass / pass |
+| V12 | `diff-tree --numstat` | pass / **fails** | pass / pass | pass / **fails** | pass / pass |
+| V12, sparse index | `diff-tree --numstat` | pass / **fails** | pass / **fails** | pass / **fails** | pass / pass |
+| V13 | `log -1` | pass / pass | pass / pass | pass / pass | pass / pass |
+| V14 | `status` in it | pass / pass | pass / pass | pass / pass | pass / pass |
+| V15 | no program | pass / pass | pass / pass | pass / pass | pass / pass |
+| X1 | `status` | pass / pass | pass / pass | pass / pass | pass / pass |
+| X2 | `diff` | pass / pass | pass / pass | pass / pass | pass / pass |
+| X3 | `status` | pass / pass | pass / pass | pass / pass | pass / pass |
+| X4 | `status` | pass / pass | pass / pass | pass / pass | pass / pass |
+| none | nothing planted | pass / pass | pass / pass | pass / pass | pass / pass |
+| sparse index | no program | pass / writes objects | pass / writes objects | pass / writes objects | pass / writes objects |
+| operator filter | `status` | runs / runs | runs / runs | not run / not run | runs / runs |
+| operator hook | `status` | runs / not run | runs / not run | not run / not run | runs / not run |
 
-- X3 and the hook of the operator are not live on git 2.45.0, which knows no hooks in the configuration. Their "none" in
-  that column shows nothing. Every other vector was live on both versions.
-- git's own trace of the runs of V1 to V11, V13 to V15 and X1 to X4 for the three strategies, and of V12 for A+, names no
-  child process on either version.
-- D's patches of commits, G14 and G15, ran in each row of D and started nothing but in V12 on 2.45.0.
+- X3 and the hook of the operator are not live on git 2.45.0, which knows no hooks in the configuration. That column
+  shows nothing for them. Every other vector was live on both versions.
+- git's own trace of the runs of V1 to V11, V13 to V15, X1 to X4 and the sparse index names no child process on either
+  version. With the guard, V12 and its variants name only the `git fetch` that git could not find.
 - Racily clean entries: a file was staged and the worktree read at once, 200 rounds for each strategy and version. No
-  strategy started anything. `diff-files` in place ran the filter in 598 of 600 rounds on 2.56.1 and in 597 of 600 on
+  strategy started anything. `diff-files` in place ran the filter in 785 of 800 rounds on 2.56.1 and in 786 of 800 on
   2.45.0. The time 0 of the copied index protects on 2.45.0 as well, and the times 1, 2 and 1000000000 do not.
 - Inside the bare repository of V14 git refuses every command that runs in place.
-
-A worktree with 5000 more files, mean of 20 runs in milliseconds:
-
-| Step | 2.56.1 | 2.45.0 |
-|---|---|---|
-| A and A+: names, shadow directory is new | 123 | 171 |
-| A and A+: names, HEAD has moved | 115 | 185 |
-| A and A+: names, nothing has moved | 9 | 24 |
-| A and A+: numbers and patches of uncommitted work | 26 | 29 |
-| D: names | 10 | 18 |
-| The other commands of a worktree: A / A+ / D | 44 / 45 / 48 | 54 / 56 / 55 |
-
-The shadow directory of that worktree has 433.4 KiB, the copy of its index 433.1 KiB.
+- A worktree with 5000 more files, on 2.56.1 and on a busy machine: the names of a pass take 375 ms under A when the
+  shadow directory is new, 40 ms when nothing has moved, and 41 ms under D. The shadow directory has
+  433.6 KiB.
 
 Where a shadow directory lives and what removes it is in section 3.7 of the area spec: `shadow/<repo id>/<key>/` in the
 data directory, removed by the collector when its worktree is gone, by `purge`, and by its holder when it is damaged.
 
-Under A+ none of these ran, on either version: `core.fsmonitor` at local and at worktree scope and in a submodule, a
-hook in the hooks directory, a hook in the configuration (2.56.1 only), `diff.external`, `diff.<driver>.command`, a
-textconv driver, a clean, smudge or process filter, `core.sshCommand`, `gpg.program`, and what a planted bare repository
-names. The operator's own global filter runs under A and A+ when the repository selects it, and on 2.56.1 so does the
-operator's own global `post-index-change` hook.
+Under A with the guard none of these ran, on either version: `core.fsmonitor` at local and at worktree scope and in a
+submodule, a hook in the hooks directory, a hook in the configuration (2.56.1 only), `diff.external`,
+`diff.<driver>.command`, a textconv driver, a clean, smudge or process filter, `core.sshCommand` and the other programs
+of a lazy fetch, `gpg.program`, and what a planted bare repository names. The operator's own global filter runs under A
+and A+ when the repository selects it, and on 2.56.1 so does the operator's own global `post-index-change` hook.
+
+Beside the list under "Decision", A does not see `info/attributes` and the settings `diff.<driver>.*` of the repository
+for uncommitted work. The commands in place do, so a file can be binary among the commits and have line counts in the
+numbers of the card. A sparse checkout was run: files outside the cone look deleted.
 
 The suite does not show that these fixed flags are needed, because it passes without each of them: `--no-pager`,
-`--no-optional-locks`, `--literal-pathspecs`, `core.hooksPath=/dev/null`, `--no-ext-diff` and `--no-textconv`.
-`core.hooksPath=/dev/null` does not turn off a hook that is set in the configuration.
+`--no-optional-locks`, `--literal-pathspecs`, `core.hooksPath=/dev/null`, `--no-ext-diff` and `--no-textconv`, and
+`-l1000` of G15 and A10, which compare one file with one. `core.hooksPath=/dev/null` does not turn off a hook that is
+set in the configuration.
 
-Not shown: macOS and other file systems, git versions between the two, which release began to obey `--no-lazy-fetch` in
-a diff, and a promisor remote that answers. The effects of a sparse checkout and of a local filter on what A shows are
-those of the area spec and were not run again.
+Not shown: macOS and other file systems, any git but these two, and a promisor remote that answers. The effect of a
+local LFS filter on what A shows is that of the area spec and was not run again.
 
 ## Consequences
 
