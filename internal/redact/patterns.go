@@ -1,0 +1,169 @@
+package redact
+
+import (
+	"encoding/base64"
+	"regexp"
+	"slices"
+	"strings"
+	"unicode/utf8"
+)
+
+// A rule is one row of the pattern table in section 9.4 of
+// tasks/security-baseline/spec.md.
+type rule struct {
+	kind Kind
+	// words are parts of the pattern in lower case. Every match holds at least
+	// one of them, so a text that holds none has no match.
+	words []string
+	// pattern has the secret as its group 1. The rest of a match stays.
+	pattern *regexp.Regexp
+	// isSecret decides on a match by its value and the text behind the value.
+	isSecret func(value, rest string) bool
+	// skip says how many bytes of a value that is no secret the search may
+	// pass over, because no secret can be found from there.
+	skip func(value string) int
+}
+
+const (
+	// secretName is a name that ends with a word for a secret, in any case.
+	secretName = `(?i:[a-z0-9_.-]*(?:password|passwd|passphrase|secret|token|credentials?|` +
+		`(?:api|access|secret|private|signing|encryption)[_.-]?key|secret_key_base))`
+	// secretVariable is such a name as shells have it.
+	secretVariable = `[A-Z0-9_]*(?:PASSWORD|PASSWD|PASSPHRASE|SECRET|TOKEN|CREDENTIALS?|` +
+		`(?:API|ACCESS|SECRET|PRIVATE|SIGNING|ENCRYPTION)_?KEY|SECRET_KEY_BASE)`
+	// assigned stands between a name and its value.
+	assigned = `\b` + secretName + `["']?[ \t]*(?::=|=>|=|:)[ \t]*`
+
+	keyBlockLabel = `(?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----`
+)
+
+// newRules returns the pattern table, in its order.
+func newRules() []rule {
+	rules := append(shapeRules(), assignmentRules()...)
+	for i := range rules {
+		if rules[i].isSecret == nil {
+			rules[i].isSecret = func(_, _ string) bool { return true }
+		}
+		if rules[i].skip == nil {
+			rules[i].skip = func(string) int { return 0 }
+		}
+	}
+	return rules
+}
+
+// shapeRules find a secret by its own shape or by the word in front of it.
+func shapeRules() []rule {
+	return []rule{
+		{kind: KindPrivateKey, words: []string{"private key"},
+			pattern: regexp.MustCompile(`(?s)(-----BEGIN ` + keyBlockLabel + `.*?(?:-----END ` + keyBlockLabel + `|\z))`)},
+		{kind: KindURLPassword, words: []string{"://"},
+			pattern: regexp.MustCompile("\\b[A-Za-z][A-Za-z0-9+.-]*://[^\\s/?#:@\"'`<>()$]*:([^\\s/?#@\"'`<>()$]+)@")},
+		{kind: KindGitHubToken, words: []string{"ghp_", "gho_", "ghu_", "ghr_"},
+			pattern: regexp.MustCompile(`\b(gh[pour]_[A-Za-z0-9_]{20,})`)},
+		{kind: KindGitHubToken, words: []string{"ghs_"},
+			pattern: regexp.MustCompile(`\b(ghs_[A-Za-z0-9_-]{20,}(?:\.[A-Za-z0-9_-]+)*)`)},
+		{kind: KindGitHubToken, words: []string{"github_pat_"},
+			pattern: regexp.MustCompile(`\b(github_pat_[A-Za-z0-9_]{20,})`)},
+		{kind: KindSKKey, words: []string{"sk-"},
+			pattern: regexp.MustCompile(`\b(sk-[A-Za-z0-9_-]{20,})`)},
+		{kind: KindAWSAccessKeyID, words: []string{"akia", "asia"},
+			pattern: regexp.MustCompile(`\b((?:AKIA|ASIA)[A-Z0-9]{16,})\b`)},
+		{kind: KindJWT, words: []string{"eyj"},
+			pattern: regexp.MustCompile(`\b(eyJ[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*){2}(?:\.[A-Za-z0-9_-]+){0,2})`)},
+		{kind: KindBearer, words: []string{"bearer"},
+			pattern: regexp.MustCompile(`(?i)\bbearer[ \t]+([A-Za-z0-9._~+/-]{20,}=*)`)},
+		{kind: KindBasic, words: []string{"basic"}, isSecret: isBasicCredential,
+			pattern: regexp.MustCompile(`(?i)\bbasic[ \t]+([A-Za-z0-9+/]{8,}={0,2})`)},
+	}
+}
+
+// assignmentRules find a value by the name that it is assigned to.
+func assignmentRules() []rule {
+	names := []string{"password", "passwd", "passphrase", "secret", "token", "credential", "key"}
+	return []rule{
+		{kind: KindAssignment, words: names,
+			pattern: regexp.MustCompile(`(?:\b` + secretVariable + `|--` + secretName + ")=([^\\s\"'`;&|()<>$]{6,})")},
+		{kind: KindAssignment, words: names,
+			pattern: regexp.MustCompile(assigned + "\"([^\"`$\\r\\n]{6,})\"")},
+		{kind: KindAssignment, words: names,
+			pattern: regexp.MustCompile(assigned + `'([^'\r\n]{6,})'`)},
+		{kind: KindAssignment, words: names, isSecret: isUnquotedSecret, skip: lastName,
+			pattern: regexp.MustCompile(assigned + `([A-Za-z0-9_+/=.~-]{8,})`)},
+	}
+}
+
+// isBasicCredential accepts what decodes to a user name, a colon and a
+// password. The padding is cut off first, so a wrong one saves nothing.
+func isBasicCredential(value, _ string) bool {
+	decoded, err := base64.RawStdEncoding.DecodeString(strings.TrimRight(value, "="))
+	return err == nil && utf8.Valid(decoded) && strings.Contains(string(decoded), ":")
+}
+
+// isUnquotedSecret keeps ordinary words: a value without quotes counts only if
+// it holds a digit and ends where a value ends.
+func isUnquotedSecret(value, rest string) bool {
+	return strings.ContainsAny(value, "0123456789") &&
+		(rest == "" || strings.IndexByte(" \t\r\n,;\"'}])&", rest[0]) >= 0)
+}
+
+// lastName returns where the last name in an unquoted value begins that is no
+// secret. A value that begins before it, behind another name, ends where this
+// one ends. So it is no secret for the same reason: it has no digit either, or
+// the same character behind it. Without the skip, a chain such as
+// "token=token=token=" would be read again from each of its names.
+func lastName(value string) int {
+	return strings.LastIndexAny(value[:len(value)-1], "+/=~") + 1
+}
+
+// rulesFor returns the rules that can match text. One look is enough for all
+// passes: a replacement puts the marker between two parts of the text, and no
+// word holds a bracket or stands in the marker.
+func rulesFor(text string, rules []rule) []rule {
+	// A pattern that ignores case takes U+017F for an "s" and U+212A for a "k".
+	// ToLower turns only the second one into the letter.
+	lower := strings.ReplaceAll(strings.ToLower(text), "\u017f", "s")
+	var possible []rule
+	for _, rule := range rules {
+		if slices.ContainsFunc(rule.words, func(word string) bool { return strings.Contains(lower, word) }) {
+			possible = append(possible, rule)
+		}
+	}
+	return possible
+}
+
+// replace returns text with every secret of the rule replaced by the marker,
+// and how many there were.
+//
+// A value that is no secret does not end the search: it goes on inside the
+// value, where a second name can stand with a secret behind it. The pattern
+// then sees the rest of the text alone, and "\b" means the same there as in
+// the whole text: in front of a value is never a word character, and behind a
+// replaced one never a character that begins a match of the same pattern.
+func (r rule) replace(text string) (string, int) {
+	var out strings.Builder
+	found, copied, at := 0, 0, 0
+	for {
+		match := r.pattern.FindStringSubmatchIndex(text[at:])
+		if match == nil {
+			break
+		}
+		from, to := at+match[2], at+match[3]
+		value := text[from:to]
+		if value == Marker {
+			at = from
+			continue
+		}
+		if !r.isSecret(value, text[to:]) {
+			at = from + r.skip(value)
+			continue
+		}
+		out.WriteString(text[copied:from])
+		out.WriteString(Marker)
+		found, copied, at = found+1, to, to
+	}
+	if found == 0 {
+		return text, 0
+	}
+	out.WriteString(text[copied:])
+	return out.String(), found
+}
