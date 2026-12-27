@@ -47,7 +47,7 @@ types (M1-01, M1-02), the route document (M1-03), label maps and the freeze (M1-
 - [x] The trials of the acceptance criteria, and one trial for each rule of the code
 - [x] Project checks; self-review; staged diff inspected; commit
 - [x] Independent review; its five findings are fixed
-- [ ] Verification
+- [x] Verification
 - [ ] Merge into `develop`, by the orchestrating session
 
 ## Acceptance criteria
@@ -209,6 +209,8 @@ the integration tier.
   that is not exported stops the generator now, which the notes of M0-21 leave open.
 - M1-03: the recipes stay as they are, and `-out` and `-check` take the path of `api.ts` alone. So the program has to
   find the path of `docs/api/routes.md` itself.
+- M0-41: the acceptance row EX-M0-5 of `tasks/foundation-ci/spec.md` names `gents_test.go`. Its test is in
+  `internal/tools/gents/files_test.go` now.
 
 ## Open decisions
 
@@ -226,13 +228,21 @@ An independent review of `11c7f25` against `develop` had five findings, none of 
 | R-4: the temporary file of a killed run is not ignored | NIT | Fixed in `15ae200`: a pattern in `.gitignore`, and a sentence in `docs/testing.md` | A copy of the program that kills itself before the rename left `.api.ts.3135939022.tmp` and a whole `api.ts`. `git check-ignore` matches that name now and did not before; it does not match `api.ts`. A test fails when the program gives the file another name. |
 | R-5: long test functions, and a test file of 578 lines | NIT | Fixed in `7c65296` and `ead52b5`: the tests of `files.go` are in `files_test.go`, and the failures of `TestOut` are a function of their own | The names of the tests and subtests were the same before and after the move. The files have 399 and 228 lines. `TestMembers`, `TestUnsupportedMembers`, `TestBadNames` and `TestCheck` stay longer than 40 lines: each is a list of named subtests, and a split would not read better. |
 
+## Verification
+
+An Opus agent that wrote no part of the task and did not review it verified the branch at `e1158b0` on 2026-12-27. Verdict:
+pass, 25 of 26 criteria. The open one is that TypeScript 7.1.2 accepts `api.ts`, which M0-36 checks. Its own comparison of
+`api.ts` with the Go registry and the area spec, 90 values and members, found no difference. On a trial merge onto `develop`
+at `468d9c4`, `make ci`, `make test-nocgo` and `make gen-check` exit 0. Two minor points: the file name for M0-41, now under
+"Notes for later tasks", and a commit without a body, which stays because history is not rewritten.
+
 ## Last verified state
 
 `15ae200`, the last commit that changes a file outside this directory: every check above and the 85 trials, run by the
 agent that fixed the findings. The runs in a clone, under "Trials", are from `8ec758b` and were not repeated. The
-verification follows; whoever does it, or the orchestrating session, records its result here.
+verification read `e1158b0`; only this file changed after that.
 
 ## Next action
 
-The verification of `git diff develop...feat/ts-type-generator`, then the merge into `develop`. M0-36, M0-38 and M1-05
+The merge into `develop`. M0-36, M0-38 and M1-05
 build on it.
