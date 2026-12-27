@@ -64,6 +64,8 @@ at its end, also when the code under test swallowed the error. The fake refuses:
   without exactly one `--hostname=` with a value
 - a call that lacks what its answer stands for: `--json=`, `--include` for H6, one positive number for H5
 - a probe without `--no-refresh`, a placeholder of `gh api`, and a text with "mutation" in it
+- a text with `=@` in it: `gh api` reads the value of `--field=<name>=@<file>` from the file, or from standard input for
+  `@-`, so a mutation or a stored token could travel unseen. By the help pages no other flag that the fake takes does so.
 - any call with a token variable
 
 It does not judge the value of another flag, such as `--limit=0`. The test of criterion 2 compares the exact arguments.
