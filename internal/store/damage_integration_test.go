@@ -155,6 +155,14 @@ func TestDamagedDatabase(t *testing.T) {
 		wantText(t, s.reader, "SELECT count(*) FROM rows", journalRows)
 		wantText(t, s.reader, "PRAGMA integrity_check", "ok")
 	})
+
+	t.Run("should_open_a_new_database_when_an_empty_journal_is_all_that_is_left", func(t *testing.T) {
+		dir := newDir(t)
+		writeFile(t, filepath.Join(dir, "signalbox.db-journal"), "")
+		s := openStore(t, dir)
+		write(t, s, createRows, insertRow("a"))
+		wantText(t, s.reader, allRows, "a")
+	})
 }
 
 func TestDamageAfterJournal(t *testing.T) {

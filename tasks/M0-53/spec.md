@@ -126,7 +126,8 @@ The numbers are those of the whole in the spec of M0-24. Tests are in `internal/
   `should_return_a_damaged_error_when_sqlite_fails_after_an_undone_write`.
 - 20. A log or a journal without its database is a `*DamagedError`: `should_name_the_backup_when_a_log_has_lost_its_database`,
   `should_refuse_and_keep_the_journal_when_the_database_beside_it_is_missing`. Put back, the database opens with every
-  committed row.
+  committed row. An empty journal alone is no reason to refuse:
+  `should_open_a_new_database_when_an_empty_journal_is_all_that_is_left`.
 - 21. A database that SQLite cannot open or that is locked is not called damaged, and neither is one whose check the context
   ended. `should_not_call_the_database_damaged_when_it_cannot_be_checked`,
   `should_tell_damage_from_a_lock_and_a_missing_file_when_sqlite_answers_with_an_error`,
