@@ -30,8 +30,8 @@ which merge into `develop` in this order:
 | M0-53 | `feat/store-content-check`, stacked on this branch | `damage.go` (157) and its call | 156 more |
 
 - This branch has the files of M0-52 too, with the same content, so the second merge finds them already there.
-- `d4cb787` is the whole. One commit after it, "refactor(store): move the check of the content to M0-53", takes out
-  `damage.go`, its two test files and its call, and changes nothing else. M0-53 reverts that commit.
+- `d4cb787` is the whole. `d8def45` takes out `damage.go`, its two test files and its call, and changes nothing else. M0-53
+  reverts that commit.
 - **Until M0-53 a damaged database is opened like a good one, and nothing may call `Open`.** What this part refuses by
   itself is a log without its database, because a start would delete the commits in it (finding R-1).
 - The orchestrating session merges the parts one right after the other, so that no pushed state lacks M0-53.
@@ -208,11 +208,10 @@ M0-53. On this part alone, after the split:
 
 ## This part alone
 
-At the commit that takes out the check of the content, on linux/amd64:
+At `d8def45`, on linux/amd64:
 
-- `gofmt -l cmd internal tools` prints nothing. `go vet ./...` and `go vet -tags=integration ./...`: exit 0
-- `go test -race -count=1 -tags=integration ./internal/store`: pass; 95.8 % of the statements
-- `make ci` and `make test-nocgo`: exit 0
+- Every command of the table under "Checks" has the same result, `make ci` and `make test-nocgo` among them. The tests cover
+  95.8 % of the statements of `internal/store`.
 - Rules broken on purpose: 7 of 110 without a test, all in the table above
 
 ## Modes of the side files
@@ -325,7 +324,8 @@ gate names an earlier commit.
 
 ## Last verified state
 
-The fixer ran the checks above on `d4cb787` and on this part alone. An independent verification of the three parts follows.
+2026-12-27: the fixer ran the checks above on `d4cb787`, the whole, and on `d8def45`, this part alone. The commit of this
+file changes no code. An independent verification of the three parts follows.
 
 ## Open decisions
 
