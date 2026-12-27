@@ -611,7 +611,7 @@ The deadline of the `repo` commands is fixed in `tasks/M1-17/spec.md`, because t
 | 1 | Repository | `displayName` of the repo whose `id` is `repoId` | text, escaped; the id itself when answer 3 has no such repo |
 | 2 | Title | `title` | text, escaped |
 | 3 | Stage | `stage` | the wire value, such as `in_review` |
-| 4 | Control | `control.desired` | the wire value; followed by ` requested` when `control.observed` is null or another value, unless `control.requestedAt` is null |
+| 4 | Control | `control.desired` | the wire value; followed by ` requested` when it is `paused` or `stopped` and `control.observed` is null or another value |
 | 5 | Health | `healthState` | the wire value |
 | 6 | Heartbeat age | Server time of the meta route minus `lastHeartbeatAt` | `45s` below a minute, `12m` below an hour, `3h` below a day, else `2d`; rounded down; a negative age is `0s`; `unknown` when null |
 | 7 | Spend | `cost` | US dollars with two decimals and the source: `$1.24 estimated`, `$1.24 reported`, `$1.24 simulated`; `unknown` when the source is `none` or the amount is null |
@@ -621,18 +621,20 @@ Example, with tabs shown as `<TAB>`:
 ```text
 payments-api<TAB>Fix the retry loop<TAB>working<TAB>running<TAB>healthy<TAB>45s<TAB>$1.24 estimated
 web-shop<TAB>feat/cart<TAB>needs_you<TAB>paused requested<TAB>stale<TAB>7m<TAB>unknown
-web-shop<TAB>feat/search<TAB>working<TAB>running requested<TAB>healthy<TAB>3s<TAB><$0.01 estimated
+web-shop<TAB>feat/search<TAB>working<TAB>running<TAB>healthy<TAB>3s<TAB><$0.01 estimated
 ```
 
-- **Control.** `requestedAt` is null as long as `desired` has never changed. Such a task prints `running`. After a change the
-  word ` requested` stays until `observed` equals `desired`, also for a resume: a task that was paused prints
-  `running requested` until the resume is confirmed. The draft of the contract gives the UI the same rule.
+- **Control.** The word ` requested` marks a pause or a kill that is not confirmed: it stays until `observed` equals
+  `desired`. A released task prints `running` alone, whether or not anything has confirmed the release, and so does a task
+  that was never held. Section 7.4 of the wire contract gives the UI the same rule; for a held task it is the row of the
+  mode `enforced_hook`.
 - **Amounts** are integer micro-USD on the wire. A known zero prints `$0.00 estimated`. More than zero and less than a cent
   (1 to 9999) prints `<$0.01 estimated`. Every other amount is rounded half up to cents. A known amount always carries the
   word for its source; `unknown` never does.
 - `estimated` stands for the source `transcript_estimate`, `reported` for `runner_reported`, `simulated` for `simulator`.
-  Those names and the field names in the tables are from the draft of `tasks/wire-contract-v1/spec.md` (M0-10). If the
-  approved contract differs, its names win and the output words stay.
+  Those names and the field names in the tables are from the wire contract,
+  [`tasks/wire-contract-v1/spec.md`](../wire-contract-v1/spec.md) (M0-10), sections 6 and 7.1 to 7.4. If gate M0-18
+  changes the contract, its names win and the output words stay.
 - `--json` prints the body of `GET /api/v1/tasks`, byte for byte. Scripts use this form.
 - No tasks: nothing on standard output, exit 0.
 - Another contract version than the one of the binary: one warning line on standard error, and the command goes on.
@@ -820,7 +822,7 @@ Each criterion is checked by the task in the last column, with the test or the c
 | FC-30 | A client route gets `index.html` as `text/html` with `no-cache`, and each asset gets the type of 7.3 | `should_serve_index_with_no_cache_when_path_is_a_client_route`, `should_send_security_headers_and_content_type_when_index_or_asset_is_served` | M0-37 |
 | FC-31 | No path leaves `dist`: a plain `..` is a 307 to the clean path, an encoded one a 404 | `should_not_serve_outside_dist_when_path_has_dot_dot_segments` | M0-37 |
 | FC-32 | `status` exits 1 with nothing on standard output on an error envelope, on an answer that is not from a Signalbox daemon, and when 5 seconds pass | `should_exit_1_with_code_and_message_when_daemon_returns_an_error_envelope`, `should_exit_1_when_answer_is_not_a_signalbox_meta_document`, `should_exit_1_when_daemon_does_not_answer_in_time` | M1-44 |
-| FC-33 | `status` prints the forms of 8.6 for a repo without a match, an unconfirmed resume, a known zero and less than a cent | `should_print_repo_id_when_no_repo_matches`, `should_print_requested_when_control_is_not_confirmed`, `should_print_the_source_when_cost_is_zero_or_below_a_cent` | M1-44 |
+| FC-33 | `status` prints the forms of 8.6 for a repo without a match, an unconfirmed pause, an unconfirmed release, a known zero and less than a cent | `should_print_repo_id_when_no_repo_matches`, `should_print_requested_when_control_is_not_confirmed`, `should_print_running_alone_when_release_is_not_confirmed`, `should_print_the_source_when_cost_is_zero_or_below_a_cent` | M1-44 |
 
 ## 17. Unverified
 

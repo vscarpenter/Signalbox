@@ -54,8 +54,8 @@ approve once.
 
 ## Checks
 
-A script outside the repository, `<scratch>/checks.sh`, with `<scratch>` =
-`/tmp/claude-1000/s/785748654726/scratchpad/impl/M0-09` (a reboot may clear it). It holds the commands of the task
+A script outside the repository, `<scratch>/checks.sh`, with `<scratch>` = the directory of this task in the session's
+scratch directory (a reboot may clear it). It holds the commands of the task
 card's Verify section and the checks for the criteria above.
 
 | Check | Criterion |
@@ -200,7 +200,7 @@ one more commit; nobody but its author has read that commit.
 | The spec said that M0-40 adds `@types/node` if the owner approves it | Corrected in spec 5.1, rule 3 | The plan gives that to a follow-up task, so that M0-40 does not wait for the answer. |
 | The notes gave 82 lines for ADR-0012 | Corrected | `wc -l` prints 83. |
 | The subject of `53e1b29` has the upper-case word "CI" | Left | A commit message changes only by rewriting history, which is a protected action. |
-| Section 8.6 and the wire contract differ on what `status` prints after a release that nothing confirmed | Open | The contract is still on its own branch. The two are aligned when it is merged, before gate M0-18. |
+| Section 8.6 and the wire contract differ on what `status` prints after a release that nothing confirmed | Closed on the branch of M0-10 | Section 8.6 and FC-33 now follow section 7.4 of the contract: a released task prints `running` without ` requested`, also when nothing has confirmed the release, and only `paused` and `stopped` can carry the word. |
 
 ## Follow-ups
 
@@ -213,7 +213,7 @@ The cards of these tasks do not have the points below. Each task takes them from
 | M0-37 | 307 for a plain `..` in its dot-dot test, and `text/html` for `index.html` in its content-type test |
 | M0-41 | `coverage.include`, the reporter `json-summary`, and one real report with an untested file |
 | M1-33 | The question on its card, whether Vite inlines the logo, is answered: yes by default. M0-36 has switched it off by then. |
-| M1-44 | The third request, `GET /api/v1/repos`, and four tests that its card does not name: `should_exit_1_when_daemon_does_not_answer_in_time`, `should_print_repo_id_when_no_repo_matches`, `should_print_requested_when_control_is_not_confirmed`, `should_print_the_source_when_cost_is_zero_or_below_a_cent` |
+| M1-44 | The third request, `GET /api/v1/repos`, and five tests that its card does not name: `should_exit_1_when_daemon_does_not_answer_in_time`, `should_print_repo_id_when_no_repo_matches`, `should_print_requested_when_control_is_not_confirmed`, `should_print_running_alone_when_release_is_not_confirmed`, `should_print_the_source_when_cost_is_zero_or_below_a_cent` |
 | M2-65 | Its line in `ci` goes before `e2e`, not at the end |
 
 ## Last verified state
@@ -229,12 +229,16 @@ Nothing is pushed.
 - **The control "Pause live updates" has no task.** ADR-0025 requires it, because WCAG 2.2.2 is Level A. No card builds it;
   the card of M1-45 only records the gap. The plan needs a task before gate M1-47, or the owner accepts the gap.
 - The six choices of the spec that no decision names (section 18), for gate M0-18.
-- The names in the `status` table come from the draft of the wire contract (M0-10), which is not merged. If the approved
-  contract differs, section 8.6 is corrected.
+- The names in the `status` table are those of the wire contract (M0-10), compared with its sections 3.3, 3.4, 6 and 7.1
+  to 7.4. If gate M0-18 changes the contract, section 8.6 is corrected.
+- **What `status` prints for a held task in the mode `advisory_only`.** Section 8.6 has one rule for every mode, so such a
+  task prints `paused` once a runner has confirmed it. Section 7.4 of the contract never lets the UI show that as
+  confirmed: it shows `heldLabel` ("held (advisory)"). The contract does not say what the command prints. No task has a
+  hold before the M2 control tasks, so M1-44 can start without the answer.
 - `tasks/store-schema-v1/spec.md` (M0-13) describes the data directory in simulate mode as well. Section 8.4 and that spec
   have to agree when both exist.
 
 ## Next action
 
-The merge into `develop`. When the wire contract (M0-10) is merged, section 8.6 is aligned with it. Gate M0-18 reads
+This task is merged into `develop`, and section 8.6 is aligned with the wire contract (M0-10). Gate M0-18 reads
 the spec and sets the status of the three records.
