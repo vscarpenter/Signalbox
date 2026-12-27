@@ -11,10 +11,15 @@ import (
 	"strings"
 )
 
-const workflowDir = ".github/workflows"
+const (
+	workflowDir = ".github/workflows"
+	sheetFile   = "tasks/deps-baseline/spec.md"
+)
 
 var (
-	goLine = regexp.MustCompile(`(?m)^go (\d+\.\d+)`)
+	// sheetRow matches the row of a GitHub Action in the dependency sheet: name, tag and SHA.
+	sheetRow = regexp.MustCompile("(?m)^\\| (\\S+/\\S+) \\| (\\S+) \\| `([0-9a-f]{40})` \\|.*\\| `action-sha` \\|$")
+	goLine   = regexp.MustCompile(`(?m)^go (\d+\.\d+)`)
 
 	usesKey        = regexp.MustCompile(`\buses["']?\s*:`)
 	permissionsKey = regexp.MustCompile(`\bpermissions["']?\s*:`)
@@ -44,6 +49,10 @@ var nodeChecks = []string{
 // hide a key from it. It does not tell a line of YAML from text inside a value, so text can pass for
 // a key or a step. It catches slips, and a review still has to read every change to a workflow.
 func CheckWorkflows(repo fs.FS) ([]string, error) {
+	pins, err := readPins(repo)
+	if err != nil {
+		return nil, err
+	}
 	goVersion, err := readGoVersion(repo)
 	if err != nil {
 		return nil, err
@@ -52,7 +61,7 @@ func CheckWorkflows(repo fs.FS) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := scan{goVersion: goVersion}
+	s := scan{pins: pins, goVersion: goVersion}
 	for _, file := range files {
 		text, err := fs.ReadFile(repo, file)
 		if err != nil {
@@ -67,6 +76,20 @@ func CheckWorkflows(repo fs.FS) ([]string, error) {
 		s.problems = append(s.problems, workflowDir+": no uses: line in any workflow")
 	}
 	return s.problems, nil
+}
+
+// readPins returns the one accepted value of a uses: line for each action in the dependency sheet.
+func readPins(repo fs.FS) (map[string]string, error) {
+	sheet, err := fs.ReadFile(repo, sheetFile)
+	if err != nil {
+		return nil, err
+	}
+	pins := map[string]string{}
+	for _, row := range sheetRow.FindAllStringSubmatch(string(sheet), -1) {
+		name, tag, sha := row[1], row[2], row[3]
+		pins[name] = name + "@" + sha + " # " + tag
+	}
+	return pins, nil
 }
 
 // readGoVersion returns the major and minor version of the go line in go.mod.
@@ -84,6 +107,7 @@ func readGoVersion(repo fs.FS) (string, error) {
 
 // scan holds what the workflows must match, and what the files read so far have shown.
 type scan struct {
+	pins      map[string]string
 	goVersion string
 
 	problems      []string
@@ -132,8 +156,15 @@ func (s *scan) checkUses(file string, l line) {
 	}
 	s.sawUses = true
 	action := strings.TrimPrefix(strings.TrimPrefix(l.text, "- "), "uses: ")
-	if !fullSHA.MatchString(action) {
+	name, _, _ := strings.Cut(action, "@")
+	pin, listed := s.pins[name]
+	switch {
+	case !fullSHA.MatchString(action):
 		s.report(file, l.number, "not pinned to a 40-hex commit SHA: %s", action)
+	case !listed:
+		s.report(file, l.number, "no row in the dependency sheet: %s", action)
+	case action != pin:
+		s.report(file, l.number, "differs from the dependency sheet, which has %s", pin)
 	}
 }
 
