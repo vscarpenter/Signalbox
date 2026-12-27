@@ -166,7 +166,7 @@ Run on 2026-12-26 with the documents in place. This task changes no Go file.
 
 ## Deviations
 
-1. The spec has about 1,600 lines, not 600. About 520 are SQL. The card asks for every
+1. The spec has about 1,700 lines, not 600. About 560 are SQL. The card asks for every
    column, key and index, and for restore steps that a person can follow.
 2. Migration 0003 has two tables that the card does not name: `hold_acks` (the place for the acknowledgement of a
    standing hold) and `control_state` (the control counter, which no other row keeps).
@@ -175,18 +175,12 @@ Run on 2026-12-26 with the documents in place. This task changes no Go file.
    reasons.
 4. `tasks` has a column for the spend of the M0 skeleton, because M0-31 and M0-39 show spend before spend events exist.
 5. Three references to a session have no foreign key, because a session can move to another repository.
-
-## Open decisions
-
-For the owner at gate M0-18:
-
-- **Needs decision: confirm the recovery plan** (section 8 of the spec, questions in 8.5). Only a person can. The
-  standing approval does not cover it.
-- **Needs decision: a damaged database.** Default: refuse to start and change nothing. Alternative: move it aside and
-  start empty with a banner (section 3.4).
-- The 30 defaults of section 9.2. Nine came with the review: they are the rows on unfinished copies, on the purge (two),
-  on refusals without a target, on the spend increment, on the control counter, on the columns for M2-46 and M2-52, on
-  `RepoHealth.updatedAt` and on a repeated `repo add`.
+6. Four members of the contract that count as stored have no column, because they are constant in V1:
+   `RepoPolicy.dailyBudgetEnforced`, `RepoPolicy.identityPolicy`, `AgentIdentity.tokenScopeSummary` and
+   `TaskCard.claimedPaths`. The card says that every stored field has a column. Section 6.2 lists them as a class of
+   this document, and M1-01 is asked to name them in the contract.
+7. The key of `ingest_credentials` is the client key. The card of M1-07 says task and client key, but `lifecycle.md`
+   (section 3.2) gives a client key exactly one card.
 
 ## Follow-ups
 
@@ -197,16 +191,24 @@ what the fixes say, and their cards do not mention it yet. The orchestrating ses
 |---|---|
 | M0-24 | The WAL test first and on its own file; `quick_check` read-only; the check of `backups/` |
 | M0-25 | The `.partial` name, the check, the syncs and the link; tests with a killed copy and an empty file; messages 6 to 9 |
-| M0-35, M2-63 | Nine start-up failures, not five |
+| M0-24 | Failure 5 also for a version that cannot be read; failure 10, a pragma that is read back with another value |
+| M0-31 | `pair_listed` and `pr_state` on `tasks` |
+| M0-35, M2-63 | Ten start-up failures, not five |
 | M0-15, M1-19 | One escaped form for a path that is not valid UTF-8, also inside the JSON columns |
-| M1-01 | Members for `permissionMode` and the tool outcome of an escalation; the counter also rises at a start |
-| M1-07 | The tables `hold_acks` and `control_state`; the spend increment and its trigger |
-| M1-08 | The schema scan leaves out `timeline_events.conflict_task_ids` |
+| M1-01 | Members for `permissionMode` and the tool outcome of an escalation; the counter also rises at a start; the four constant members of section 6.2 |
+| M1-06 | The client key, the turn columns, the reported stage and the counted spend on `sessions`; the key of a runner session |
+| M1-07 | The tables `hold_acks` and `control_state`; five spend increments and four triggers; the client key as the key of `ingest_credentials` |
+| M1-08 | The schema scan leaves out `timeline_events.conflict_task_ids`; the cost of a card is the sum of the increments of its own spend rows |
 | M1-10, M2-10, M2-15 | The audit row of a refusal whose target does not exist |
 | M1-17 | What a repeated `repo add` writes, and merges of a former GitHub repository |
+| M1-18, M1-23 | A card whose key changes is updated by its id; `pair_listed` and `pr_state` are written with their events |
 | M1-29 | Spend of a day is a sum of increments |
+| M2-01, M2-06 | One client key, one card; a session is looked up by client key and session id |
 | M2-14, M2-16 | The start raises the control counter |
+| M2-18 | The 60 seconds of the awaiting-input item count from `turn_changed_at` |
 | M2-18 to M2-20 | Health flags are added and removed, never written as a list |
+| M2-20 | The card says "the latest cumulative row"; it has to be the sum of the increments of the card |
+| M2-54 | The totals to compare with are on the session; cost per merged task is the sum of the increments of the card |
 | M2-46, M2-52 | Their columns exist |
 | M2-62 | The text before the confirmation, the busy checkpoint, the reset of the audit values, the version that `backup` prints |
 
@@ -258,12 +260,73 @@ now.
 
 The project checks were run again after the fixes, with the results of the table above.
 
+### Verification
+
+An independent verifier read commit `411129e` and did not pass it: 1 BLOCKING, 1 IMPORTANT, 4 NIT. M0-12 had been merged
+into `develop` after that commit, so the first two could not be seen on the branch. All six were found in the files or
+reproduced, and all are fixed. None was declined or deferred.
+
+| Finding | Severity | Action | Evidence |
+|---|---|---|---|
+| V-1 Cost of a card | BLOCKING | Fixed: 1.4, 4.4, 5.1, 5.4, 5.5, 6.1, 8.1, 9.2, 12 | Before, with the example of section 4.3 of `lifecycle.md`: 6.00 USD on `feat/y` and no cost on the other two cards. Now 1.50, 3.00 and 1.50 USD, and the same split in each token class. After a purge of the former repository an increase of 0.50 USD was refused and 6.50 accepted; now it is the other way round. |
+| V-2 Values without a column | IMPORTANT | Fixed: 5.3, 5.4, 6.3, 7.4, 9.2, 12 | Five columns. The two comparisons found two more errors. Two runners on one card with the same session id collided: the key is now the client key and the id. One client key could have two cards: it is now the primary key of `ingest_credentials`. |
+| V-3 Constant members | NIT | Fixed: 6.2, 9.2, 12, "Deviations" | The class is named as this document's own, with its four members for M1-01. |
+| V-4 Two columns without a place | NIT | Fixed: 6.3, 7.4 | A check now compares every column with sections 6.1 and 6.3. It found these two and no other. |
+| V-5 Two refusals without a message | NIT | Fixed: 1.3, 3.3, 3.4, 8.2, 12 | `PRAGMA user_version` on a file with a damaged header fails with "file is not a database": failure 5. A pragma with another value: failure 10. |
+| V-6 Order of these notes | NIT | Fixed | "Open decisions" stands before "Next action". |
+
+**Red run.** 2026-12-26, 22:17 PST, on `411129e`, before any edit. The first script had the example of section 4.3 as a new
+check and seeds for the new columns; a third script has one or two checks for each finding. Both read the contract and
+`lifecycle.md` as they are on `develop`. Results: `15 of 21`, `11 of 14` and `0 of 8 checks pass`, each with exit 1. Key
+lines: `0 queries in the spec give the cost of a card from its own spend events`, `no column tasks.pair_listed`,
+`tasks.skeleton_cost_micro_usd: in 0 patches`. Three of the six failures of the first script and one of the second have
+only one cause, a new column in the seeds that the old schema lacks.
+
+**Green run.** 2026-12-26, 22:24 PST, on the fixed documents: `21 of 21`, `14 of 14` and `8 of 8 checks pass`, exit 0. 42
+statements have to be refused and 14 accepted. Between the runs two things in the scripts were corrected: a marker that
+matched two queries, and a section reference that a line break had hidden.
+
+**Mutations.** 16 new changes to a copy of the fixed documents, one at a time: each is reported by the check that should
+find it. Of the 16 changes of the first round, 14 still apply and are reported as before. The other two were made to a
+trigger that has been replaced.
+
+**Facts run for the fixes**, with the driver and versions named above, offline, on tmpfs:
+
+| Fact | Result |
+|---|---|
+| The three migrations with the new columns and the four spend triggers | Version 3, `quick_check` ok |
+| 200,000 spend rows through the triggers, ids of full length | 40 microseconds and 368 bytes a row. Section 4.3 of the spec has the new figure. |
+| A lower token class, a wrong increment, a card the session is not on | Refused, code 1811, each with its own message |
+
+The project checks were run again, with the results of the table above.
+
 ## Last verified state
 
-2026-12-26, 21:32 PST, on the files of this branch: both check scripts, the project checks, the four commands of the
-plan card and the checks of `docs/adr/README.md`. Not verified: the statements in section 11 of the spec, among them a
-power loss during a backup, and anything on macOS. The fixes have not been read by a second reviewer.
+2026-12-26, 22:24 PST, on the files of this branch: the three check scripts, the project checks, the four commands of the
+plan card and the checks of `docs/adr/README.md`. The spec was read against `develop` at `08d08f7`, which has
+`tasks/wire-contract-v1/lifecycle.md` and the contract that M0-12 changed. The branch itself still starts at `7bdd08f`
+and has neither, so the orchestrating session has to bring `develop` in; the five files of this task overlap with
+nothing there. Not verified: the statements in section 11 of the spec, among them a power loss during a backup, and
+anything on macOS. The fixes of the verification have not been read by a second person or agent.
+
+## Open decisions
+
+For the owner at gate M0-18:
+
+- **Needs decision: confirm the recovery plan** (section 8 of the spec, questions in 8.5). Only a person can. The
+  standing approval does not cover it.
+- **Needs decision: a damaged database.** Default: refuse to start and change nothing. Alternative: move it aside and
+  start empty with a banner (section 3.4).
+- The 34 defaults of section 9.2. Nine came with the review: they are the rows on unfinished copies, on the purge (two),
+  on refusals without a target, on the spend increment, on the control counter, on the columns for M2-46 and M2-52, on
+  `RepoHealth.updatedAt` and on a repeated `repo add`. Five came with the verification: the names of the five values
+  from `lifecycle.md`, `turn_changed_at` before the first turn, the counted values on the session, the purge that
+  forgets a session, and the four constant members. One went: that the card key covers finished cards is a rule of
+  `lifecycle.md` (TI-1).
+- For M0-12 as well: a purge of the repository that a session **is** on forgets its counters, so its next report counts
+  in full on the new card (section 5.5). Section 14 of `lifecycle.md` rules only on the repository a session came from.
 
 ## Next action
 
-A verification of the fixes. After that gate M0-18, where a person answers the two "Needs decision" points.
+A verification of the fixes, and the merge of `develop` into this branch. After that gate M0-18, where a person answers
+the two "Needs decision" points.

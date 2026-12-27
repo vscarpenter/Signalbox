@@ -43,7 +43,7 @@ daemon can show it again after a restart. Task cards named here are in `tasks/v1
 | M1-08 | Scoped queries, what the read model derives: sections 6 and 7 |
 | M1-09 | Which column each ingest method writes: sections 6.1 and 7.4 |
 | M1-10 | The audit log and its guards: section 5.4 |
-| M1-48 | The column groups of a task: section 7.4 |
+| M1-48 | The column groups of a task and of a session: section 7.4 |
 | M2-62 | Retention, backup and purge: sections 4.2 to 4.4 |
 
 Two more tasks take one thing each: M1-11 the name of the log file (section 2.2), M2-63 the messages of section 3.4.
@@ -55,8 +55,8 @@ Two more tasks take one thing each: M1-11 the name of the log file (section 2.2)
 2. Every stored member of the wire contract has a column (section 6.1). M0-31 and M1-06 test that against this document.
 3. No table stores a value that the read model computes (section 6.2).
 4. No query runs without a repository scope or an explicit `AllRepos()` (section 7.2).
-5. Each start-up failure of section 3.4 ends with its message and exit status 1. Failures 1 to 7 change no row and no
-   schema object. Failures 8 and 9 come after the backup and name the version the database then has.
+5. Each start-up failure of section 3.4 ends with its message and exit status 1. Failures 8 and 9 come after the backup
+   and name the version the database then has. All others change no row and no schema object.
 6. A database with rows is backed up before a migration changes it, and the backup restores every row. An interrupted
    backup never has the name of a finished one, and the restore steps refuse it (sections 4.2, 8.3).
 7. No update, delete or replace of an audit row succeeds on any connection of the daemon (section 5.4).
@@ -75,6 +75,8 @@ For this document, each run on SQLite 3.54.1 with the SQL taken out of this file
 5. The purge block of section 4.4 removes one repository's rows and no other row, and changes no spend figure of another
    repository.
 6. The statement of section 5.5 that raises the control counter gives no value twice, also after a restore.
+7. The example in section 4.3 of `lifecycle.md` gives each card the cost it states, and the same split for each token
+   class. After a purge of the repository a session came from, its next increase is still right.
 
 For the code, the tests named in the cards of the covered tasks. `make test-integration` runs them.
 
@@ -262,9 +264,9 @@ Steps 1 to 6 change nothing in an existing database.
 | 2 | Take the lock. Then remove what a crash left: `runtime.json`, `wal-check.db` and its two side files. | 2 |
 | 3 | Test WAL on a file of its own. Create `wal-check.db`, 0600; open it as the writer does; `journal_mode` must answer `wal`; create a scratch table and insert one row; run `PRAGMA wal_checkpoint`, which must answer busy 0 and as many pages copied as logged. Close it and remove it. | 3 |
 | 4 | Check type, owner and mode of `signalbox.db`, `-wal`, `-shm` and `backups/`, each if it exists. | 1 |
-| 5 | Check the names and numbers of the migration files in the binary. If `signalbox.db` exists, open it read-only (`mode=ro`) and compare `user_version` with the highest number. | 6, 4 |
+| 5 | Check the names and numbers of the migration files in the binary. If `signalbox.db` exists, open it read-only (`mode=ro`) and compare `user_version` with the highest number. | 6, 5, 4 |
 | 6 | On the same connection run `PRAGMA quick_check`, then close it. | 5 |
-| 7 | Create `signalbox.db` if it is missing, open the writer and the reader, read the pragmas back. | - |
+| 7 | Create `signalbox.db` if it is missing, open the writer and the reader, read the pragmas back. | 10 |
 | 8 | If a migration is pending: remove what an interrupted backup left, back up, migrate (section 4), and run `quick_check` again. | 7, 8, 9 |
 | 9 | Raise the control counter (section 5.5). Services, listener, `runtime.json`, the listening line ([foundation spec](../foundation-ci/spec.md), section 8.2). | - |
 
@@ -279,12 +281,12 @@ Steps 1 to 6 change nothing in an existing database.
 ### 3.4 Start-up failures
 
 Each prints one message on standard error after `signalbox serve: ` and ends with exit status 1. The plan names the
-first five; the other four are what else can go wrong up to step 8.
+first five; the other five are what else can go wrong up to step 8.
 
 | Failures | What has changed |
 |---|---|
 | 1 to 6 | For the database, its side files and `backups/`, nothing is modified: no row, no schema object, no byte. The daemon may have created the directory and the lock file, and it removes its own `wal-check.db`. The read-only connection of steps 5 and 6 may leave a `-shm` file and an empty `-wal`, which hold no data; SQLite removes them when the next writer closes. |
-| 7 | No row and no schema object. Opening the writer may have copied the log that a crash left into the main file. |
+| 7, 10 | No row and no schema object. Opening the writer may have copied the log that a crash left into the main file. |
 | 8 | The file that failed is rolled back. Files that the same start applied before it stay. |
 | 9 | Every pending migration is applied. |
 
@@ -294,11 +296,12 @@ first five; the other four are what else can go wrong up to step 8.
 | 2 | Another daemon holds the lock | `flock` | `another signalbox daemon is using <dir>` |
 | 3 | The file system does not support WAL | Step 3 | `the file system of <dir> does not support SQLite WAL mode; choose a directory on a local disk with --data-dir or SIGNALBOX_HOME` |
 | 4 | A newer schema | `user_version` is above the highest migration in the binary | `<dir>/signalbox.db has schema version 5, but this signalbox knows versions up to 3; start the newer signalbox` |
-| 5 | A failed `quick_check` | Step 6 | `<dir>/signalbox.db is damaged (<first line of quick_check>); signalbox has not changed it. Newest backup: <path>`. Without one: `There is no backup in <dir>/backups` |
+| 5 | A damaged file | Step 6: `quick_check` fails. Step 5: SQLite cannot read the version, because the header is damaged. | `<dir>/signalbox.db is damaged (<reason>); signalbox has not changed it. Newest backup: <path>`. The reason is the first line of `quick_check` or the error of SQLite, such as `file is not a database`. Without a backup: `There is no backup in <dir>/backups` |
 | 6 | A migration file with a wrong name, or a gap or a duplicate in the numbers | Step 5 | `this signalbox binary is faulty: migration file <name>: <reason>; the database was not opened` |
 | 7 | The backup fails: disk full, name exists, or the copy does not pass its check | Step 8 | `cannot back up <dir>/signalbox.db to <path>: <error>; nothing was migrated` |
 | 8 | A migration fails | Step 8 | `migration 0003_control.sql failed: <error>; <dir>/signalbox.db has schema version 2. Backup of this start: <path>` |
 | 9 | A failed `quick_check` after a migration | Step 8 | `<dir>/signalbox.db was migrated to version 3 and fails quick_check (<first line>). Backup of this start: <path>` |
+| 10 | The database does not open with the pragmas of section 3.2 | Step 7: a value that is read back is another one | `<dir>/signalbox.db cannot be opened safely: pragma foreign_keys is 0, but it must be 1; no row was changed` |
 
 The words may be polished by the tasks that write them. The paths, both versions, the modes and the path of the backup
 must stay: M2-63 compares them.
@@ -397,8 +400,8 @@ name. One without a name cannot be dropped without a rebuild of the table. From 
   for a long delete. The periods are constants.
 - Removing the last `lock_conflict` event of a conflict that lasts longer than 90 days makes the next collector pass
   record it once more. That is accepted.
-- `spend_events` grows fastest. Run for this document: 310 bytes for a row with its indexes. A session that reports a
-  change every 30 seconds for eight hours adds about 0.3 MB, ten such sessions 3 MB a day. V1 removes none of it.
+- `spend_events` grows fastest. Run for this document: 368 bytes for a row with its indexes. A session that reports a
+  change every 30 seconds for eight hours adds about 0.35 MB, ten such sessions 3.5 MB a day. V1 removes none of it.
 
 ### 4.4 Purge
 
@@ -436,7 +439,8 @@ WHERE id = :repo;
 | Open escalation of the repository | The purge is refused. |
 | The `repos` row | Stays, with its policy, thresholds and what `repo add` found. What was collected later goes back to the start: the five audit values, the bot logins and the covered period of the merges. |
 | `audit_log` | Every row stays. The purge adds one: actor `cli`, channel `local_socket`, action `repo_purged`. |
-| Rows of other repositories | Untouched, also when one of their sessions was in this repository before (section 5.2). Their spend figures stay too (section 5.5, with one limit). |
+| Rows of other repositories | Untouched, also when one of their sessions was in this repository before (section 5.2). Their spend figures stay too, and the next increase of such a session is still right (section 5.5). |
+| A session that is on a card of this repository | The purge forgets the session. At its next event it is a new one, and its first spend row counts in full (section 5.5). |
 | After the commit | `PRAGMA wal_checkpoint(TRUNCATE)`, so that neither the log nor an old page of the file holds the deleted text. The pragma waits for readers as long as the busy timeout, 5 seconds. |
 | It answers busy 1 | Another program reads the database. The purge is done and stays done, exit status 0. The command adds: `the deleted text may still be in the database files, because another program has them open; close it, then stop and start signalbox`. |
 
@@ -472,11 +476,11 @@ A registered repository also gets new cards at the next collector pass.
 | `control_state` | 0003 | Global: one counter orders the holds of every scope, so it cannot belong to one repository. | The control counter |
 | `control_commands` | 0003 | `repo_id` | What a runner has to be told, one row for each covered task |
 | `idempotency_keys` | 0003 | `repo_id`, null for a fleet request and for a target that does not exist | Answers that a retry gets again |
-| `spend_events` | 0003 | `repo_id` | Reported counters over time |
+| `spend_events` | 0003 | `repo_id` | Reported counters over time, and what each report adds to its card |
 | `merges` | 0003 | `repo_id` | Merged pull requests |
 | `settings` | 0003 | Global: a setting applies to the daemon. A value for one repository is a column of `repos`. | Operator logins, default thresholds |
 | `repo_health` | 0003 | `repo_id` | State of the git and of the GitHub collector |
-| `ingest_credentials` | 0003 | `repo_id` | Hash of the credential of a runner for a task |
+| `ingest_credentials` | 0003 | `repo_id` | Client keys of runners, the card of each, and the hash of its credential |
 
 ### 5.2 Rules for all tables
 
@@ -489,7 +493,7 @@ A registered repository also gets new cards at the next collector pass.
 | Booleans | `INTEGER` with a check for 0 and 1. |
 | Enums | `TEXT` with the wire value. No `CHECK` lists the values (section 4.1). A check names a value only where the rule is about that value, such as `stage <> 'needs_you'`, and then has a name. |
 | Lists and small objects | JSON text with a check on its type (section 5.6). A value that a query filters or joins on is a column or a table. |
-| Defaults | A default that a policy may change later is written by the insert, from a Go constant. SQL has only the defaults that cannot change: `'[]'`, 0, `'unmanaged'`, `'unknown'`, `'default'` and `''`. |
+| Defaults | A default that a policy may change later is written by the insert, from a Go constant. SQL has only the defaults that cannot change: `'[]'`, 0, 1, `'unmanaged'`, `'unknown'`, `'default'` and `''`. |
 | Upserts | `INSERT ... ON CONFLICT (...) DO UPDATE`. `REPLACE` is banned in every form: it deletes the old row. M0-31 scans the source for it. |
 | Text | Redacted before it reaches the store, by the rules of M0-14. |
 
@@ -563,8 +567,9 @@ CREATE TABLE tasks (
   id                       TEXT    NOT NULL PRIMARY KEY,
   repo_id                  TEXT    NOT NULL REFERENCES repos (id),
   source                   TEXT    NOT NULL,
-  branch                   TEXT    CHECK (branch <> ''),   -- null for a detached HEAD
+  branch                   TEXT    CHECK (branch <> ''),   -- null for a card that is keyed by its path
   worktree_path            TEXT    NOT NULL,
+  pair_listed              INTEGER NOT NULL DEFAULT 1 CHECK (pair_listed IN (0, 1)),  -- not on the wire
   head_sha                 TEXT,
   harness                  TEXT    NOT NULL DEFAULT 'unmanaged',
   agent_id                 TEXT,                            -- declared by a runner
@@ -598,26 +603,37 @@ CREATE TABLE tasks (
   diff_deletions           INTEGER CHECK (diff_deletions >= 0),
   diff_files               TEXT    NOT NULL DEFAULT '[]' CHECK (json_type(diff_files) = 'array'),
   diff_truncated           INTEGER NOT NULL DEFAULT 0 CHECK (diff_truncated IN (0, 1)),
-  pr_number                INTEGER,                         -- the four are null together
+  pr_number                INTEGER,                         -- the five are null together
   pr_url                   TEXT,
   pr_head_sha              TEXT,
   pr_draft                 INTEGER CHECK (pr_draft IN (0, 1)),
+  pr_state                 TEXT,                            -- open, merged or closed at the last poll; not on the wire
   budget_cap_micro_usd     INTEGER CHECK (budget_cap_micro_usd >= 0),
   skeleton_cost_micro_usd  INTEGER CHECK (skeleton_cost_micro_usd >= 0),  -- M0 only, see section 5.3
   UNIQUE (id, repo_id),
   CHECK ((control_observed IS NULL) = (control_ack_at IS NULL)
      AND (control_observed IS NULL) = (control_ack_via IS NULL)),
   CHECK ((pr_number IS NULL) = (pr_url IS NULL) AND (pr_number IS NULL) = (pr_head_sha IS NULL)
-     AND (pr_number IS NULL) = (pr_draft IS NULL))
+     AND (pr_number IS NULL) = (pr_draft IS NULL) AND (pr_number IS NULL) = (pr_state IS NULL))
 ) STRICT;
 
 CREATE UNIQUE INDEX tasks_card_key ON tasks (repo_id, worktree_path, ifnull(branch, ''));
 ```
 
-- **Card key.** One card for each repository, worktree and branch (D-06). A detached HEAD has no branch, and `UNIQUE`
-  treats two nulls as different, so the index uses `ifnull(branch, '')`. An upsert names the same expression in its
-  `ON CONFLICT`. The key covers cards in every stage: a branch that is used again in the same worktree gets its old
-  card back. If `lifecycle.md` (M0-12) rules otherwise, this index changes before M0-31 builds it.
+- **Card key.** One card for each repository, worktree and branch (D-06). A card that is keyed by its path has no
+  branch, and `UNIQUE` treats two nulls as different, so the index uses `ifnull(branch, '')`. An upsert names the same
+  expression in its `ON CONFLICT`. The key covers cards in every stage: a branch that is used again in the same worktree
+  gets its old card back (TI-1 and TI-8, section 3.1 of `lifecycle.md`).
+- **A key that changes.** A detached worktree that gets a branch keeps its card (TI-7), and a card follows its branch to
+  another worktree (TI-11). The collector then updates `branch` or `worktree_path` of the row that it found by its id.
+  An upsert with the new pair finds no row under that key and inserts a second card. Run for this document: the update
+  leaves one card and the upsert two, and the index refuses an update to a pair that another card has.
+- **`pair_listed`** is 1 while the last complete worktree list holds the pair of the card ("listed", section 1.7 of
+  `lifecycle.md`). `worktree_removed` is sent when it goes to 0 and `worktree_returned` when it goes back to 1.
+- **`pr_state`** is `open`, `merged` or `closed`, as the last poll found the pull request of the card. The poller sends
+  an event when it finds another state or another pull request. `lifecycle.md` calls it `pull_request_state`.
+- Each of these two columns is written in the transaction that applies its event. So a restart neither loses the event
+  nor sends it twice.
 - **Values an insert has to give.** Each `audit_*` column starts as unknown: value null, source `not_checked`, no
   time, and a reason. `require_ci`, `loop_threshold` and `overlap_ignore_globs` come from Go constants with the
   defaults of the contract. A simulated repository has made-up absolute paths in `git_common_dir` and `local_path`;
@@ -648,6 +664,7 @@ CREATE TABLE sessions (
   source              TEXT    NOT NULL,                    -- hook, api, simulator
   harness             TEXT    NOT NULL,
   harness_session_id  TEXT    NOT NULL,
+  client_key          TEXT,                                -- set only for a session of a runner; not on the wire
   parent_session_id   TEXT,                                -- no foreign key, see section 5.2
   agent_id            TEXT,                                -- the harness's subagent id
   agent_type          TEXT,
@@ -658,16 +675,26 @@ CREATE TABLE sessions (
   hook_version        TEXT,
   cli_version         TEXT,
   turn_state          TEXT    NOT NULL CONSTRAINT sessions_turn_state CHECK (turn_state <> 'none'),
+  turn_prompt_id      TEXT,                                -- of the current or last turn; not on the wire
+  turn_changed_at     INTEGER,                             -- null until the first turn; not on the wire
+  reported_stage      TEXT,                                -- the last one a runner reported; not on the wire
   started_at          INTEGER NOT NULL,
   last_event_at       INTEGER NOT NULL,
   ended_at            INTEGER,
-  FOREIGN KEY (task_id, repo_id) REFERENCES tasks (id, repo_id)
+  -- the newest counters that a spend event has counted, null before the first; written by a trigger (section 5.5)
+  counted_cost_micro_usd      INTEGER,
+  counted_tokens_input        INTEGER,
+  counted_tokens_output       INTEGER,
+  counted_tokens_cache_read   INTEGER,
+  counted_tokens_cache_write  INTEGER,
+  FOREIGN KEY (task_id, repo_id) REFERENCES tasks (id, repo_id),
+  CONSTRAINT sessions_client_key CHECK ((source <> 'api' OR client_key IS NOT NULL)
+     AND (source <> 'hook' OR client_key IS NULL))
 ) STRICT;
 
 CREATE UNIQUE INDEX sessions_harness_key ON sessions (harness, harness_session_id, ifnull(agent_id, ''))
-  WHERE source <> 'api';
-CREATE UNIQUE INDEX sessions_runner_key ON sessions (task_id, harness, harness_session_id, ifnull(agent_id, ''))
-  WHERE source = 'api';
+  WHERE client_key IS NULL;
+CREATE UNIQUE INDEX sessions_runner_key ON sessions (client_key, harness_session_id) WHERE client_key IS NOT NULL;
 CREATE INDEX sessions_by_task ON sessions (task_id, started_at);
 CREATE INDEX sessions_by_repo ON sessions (repo_id);
 
@@ -841,9 +868,15 @@ BEGIN
 END;
 ```
 
-- **Session key.** A hook session is known by its harness and its harness id, wherever it works, because it moves
-  between cards. A runner chooses its session id itself, and two runners may choose the same one, so for `api` the
-  card is part of the key; a runner session never moves.
+- **Session key** (SE-1, section 4.1 of `lifecycle.md`). A hook session is known by its harness and its harness id,
+  wherever it works, because it moves between cards. A runner chooses its session id itself, and two runners may choose
+  the same one, also on one card. So a runner session is known by its client key and its id. A client key has exactly
+  one card (section 3.2 of `lifecycle.md`), so such a session never moves. A simulated session has a client key if it
+  stands for the session of a runner.
+- **Turn.** `turn_prompt_id` is the prompt of the current or last turn; an end that names another one is late (section
+  7.1 of `lifecycle.md`). `turn_changed_at` is the time of the last change of `turn_state`, and null until the session
+  has had a turn. The awaiting-input item counts its 60 seconds from it, because `last_event_at` moves with events that
+  change no turn. `reported_stage` says whether a heartbeat starts a turn (section 7.2 of `lifecycle.md`).
 - **Escalation keys.** One row exists for each `(session_id, tool_call_id)`, and one for each `client_key` of a card
   (or of the repository when there is no card). A retry finds the row in any status, so a retry that arrives late gets
   the resolution and does not ask the person again (M2-07). The wire member `toolCallPin` is set only if `input_hash`
@@ -988,43 +1021,71 @@ CREATE TABLE spend_events (
   repo_id             TEXT    NOT NULL,
   recorded_at         INTEGER NOT NULL,
   source              TEXT    NOT NULL CONSTRAINT spend_events_source CHECK (source <> 'none'),
-  cost_micro_usd      INTEGER CHECK (cost_micro_usd >= 0), -- cumulative for the session
-  cost_increment_micro_usd INTEGER CHECK (cost_increment_micro_usd >= 0),  -- what this row adds to the last known cost
-  tokens_input        INTEGER CHECK (tokens_input >= 0),   -- the four are null together
+  -- the counters, cumulative for the session; the four token classes are null together
+  cost_micro_usd      INTEGER CHECK (cost_micro_usd >= 0),
+  tokens_input        INTEGER CHECK (tokens_input >= 0),
   tokens_output       INTEGER CHECK (tokens_output >= 0),
   tokens_cache_read   INTEGER CHECK (tokens_cache_read >= 0),
   tokens_cache_write  INTEGER CHECK (tokens_cache_write >= 0),
+  -- what this row adds to its card, for each counter; null where the counter is null
+  cost_increment_micro_usd      INTEGER CHECK (cost_increment_micro_usd >= 0),
+  tokens_input_increment        INTEGER CHECK (tokens_input_increment >= 0),
+  tokens_output_increment       INTEGER CHECK (tokens_output_increment >= 0),
+  tokens_cache_read_increment   INTEGER CHECK (tokens_cache_read_increment >= 0),
+  tokens_cache_write_increment  INTEGER CHECK (tokens_cache_write_increment >= 0),
   reason              TEXT,                                -- why cost_micro_usd is null
   FOREIGN KEY (task_id, repo_id) REFERENCES tasks (id, repo_id),
   CHECK ((tokens_input IS NULL) = (tokens_output IS NULL) AND (tokens_input IS NULL) = (tokens_cache_read IS NULL)
      AND (tokens_input IS NULL) = (tokens_cache_write IS NULL)),
   CHECK (cost_micro_usd IS NOT NULL OR tokens_input IS NOT NULL),
-  CHECK ((cost_micro_usd IS NULL) = (cost_increment_micro_usd IS NULL))
+  CHECK ((cost_micro_usd IS NULL) = (cost_increment_micro_usd IS NULL)
+     AND (tokens_input IS NULL) = (tokens_input_increment IS NULL)
+     AND (tokens_output IS NULL) = (tokens_output_increment IS NULL)
+     AND (tokens_cache_read IS NULL) = (tokens_cache_read_increment IS NULL)
+     AND (tokens_cache_write IS NULL) = (tokens_cache_write_increment IS NULL))
 ) STRICT;
 
-CREATE INDEX spend_events_by_session ON spend_events (session_id, seq);
+CREATE INDEX spend_events_by_task ON spend_events (task_id, session_id, seq);
 CREATE INDEX spend_events_by_repo ON spend_events (repo_id, recorded_at);
 
-CREATE TRIGGER spend_events_never_fall BEFORE INSERT ON spend_events
+CREATE TRIGGER spend_events_on_card BEFORE INSERT ON spend_events
+WHEN NOT EXISTS (SELECT 1 FROM sessions
+                 WHERE id = NEW.session_id AND task_id = NEW.task_id AND repo_id = NEW.repo_id)
 BEGIN
-  SELECT RAISE(ABORT, 'spend_events: a cumulative value fell inside one session')
-  WHERE NEW.cost_micro_usd < (
-      SELECT cost_micro_usd FROM spend_events
-      WHERE session_id = NEW.session_id AND cost_micro_usd IS NOT NULL ORDER BY seq DESC LIMIT 1)
-    OR EXISTS (
-      SELECT 1 FROM (
-        SELECT tokens_input AS i, tokens_output AS o, tokens_cache_read AS r, tokens_cache_write AS w
-        FROM spend_events
-        WHERE session_id = NEW.session_id AND tokens_input IS NOT NULL ORDER BY seq DESC LIMIT 1)
-      WHERE NEW.tokens_input < i OR NEW.tokens_output < o OR NEW.tokens_cache_read < r OR NEW.tokens_cache_write < w);
+  SELECT RAISE(ABORT, 'spend_events: the session is not on this card');
+END;
+
+CREATE TRIGGER spend_events_never_fall BEFORE INSERT ON spend_events
+WHEN EXISTS (SELECT 1 FROM sessions WHERE id = NEW.session_id AND (
+       NEW.cost_micro_usd     < counted_cost_micro_usd
+    OR NEW.tokens_input       < counted_tokens_input
+    OR NEW.tokens_output      < counted_tokens_output
+    OR NEW.tokens_cache_read  < counted_tokens_cache_read
+    OR NEW.tokens_cache_write < counted_tokens_cache_write))
+BEGIN
+  SELECT RAISE(ABORT, 'spend_events: a cumulative value fell inside one session');
 END;
 
 CREATE TRIGGER spend_events_increment BEFORE INSERT ON spend_events
-WHEN NEW.cost_increment_micro_usd <> NEW.cost_micro_usd - ifnull((
-    SELECT cost_micro_usd FROM spend_events
-    WHERE session_id = NEW.session_id AND cost_micro_usd IS NOT NULL ORDER BY seq DESC LIMIT 1), 0)
+WHEN EXISTS (SELECT 1 FROM sessions WHERE id = NEW.session_id AND (
+       NEW.cost_increment_micro_usd     <> NEW.cost_micro_usd     - ifnull(counted_cost_micro_usd, 0)
+    OR NEW.tokens_input_increment       <> NEW.tokens_input       - ifnull(counted_tokens_input, 0)
+    OR NEW.tokens_output_increment      <> NEW.tokens_output      - ifnull(counted_tokens_output, 0)
+    OR NEW.tokens_cache_read_increment  <> NEW.tokens_cache_read  - ifnull(counted_tokens_cache_read, 0)
+    OR NEW.tokens_cache_write_increment <> NEW.tokens_cache_write - ifnull(counted_tokens_cache_write, 0)))
 BEGIN
-  SELECT RAISE(ABORT, 'spend_events: the increment is not the difference from the last known cost');
+  SELECT RAISE(ABORT, 'spend_events: an increment is not the difference from the last counted value');
+END;
+
+CREATE TRIGGER spend_events_count AFTER INSERT ON spend_events
+BEGIN
+  UPDATE sessions SET
+    counted_cost_micro_usd     = ifnull(NEW.cost_micro_usd, counted_cost_micro_usd),
+    counted_tokens_input       = ifnull(NEW.tokens_input, counted_tokens_input),
+    counted_tokens_output      = ifnull(NEW.tokens_output, counted_tokens_output),
+    counted_tokens_cache_read  = ifnull(NEW.tokens_cache_read, counted_tokens_cache_read),
+    counted_tokens_cache_write = ifnull(NEW.tokens_cache_write, counted_tokens_cache_write)
+  WHERE id = NEW.session_id;
 END;
 
 CREATE TABLE merges (
@@ -1062,37 +1123,43 @@ CREATE TABLE repo_health (
 ) STRICT, WITHOUT ROWID;
 
 CREATE TABLE ingest_credentials (
+  client_key          TEXT    NOT NULL PRIMARY KEY,        -- belongs to exactly one card
   task_id             TEXT    NOT NULL,
-  client_key          TEXT    NOT NULL,
   repo_id             TEXT    NOT NULL,
   credential_hash     TEXT    NOT NULL UNIQUE,             -- never the credential
   current_session_id  TEXT    REFERENCES sessions (id),    -- the session the latest upsert of this key named
   created_at          INTEGER NOT NULL,
-  PRIMARY KEY (task_id, client_key),
   FOREIGN KEY (task_id, repo_id) REFERENCES tasks (id, repo_id)
 ) STRICT, WITHOUT ROWID;
 
-CREATE INDEX ingest_credentials_by_repo ON ingest_credentials (repo_id);
-CREATE INDEX ingest_credentials_by_client_key ON ingest_credentials (client_key);
+CREATE INDEX ingest_credentials_by_repo ON ingest_credentials (repo_id, task_id);
 ```
 
-- **Spend.** The key under which a cumulative value may not fall is the **session**, not the task: a second session on
-  the same card counts from zero, and the contract adds the sessions up (section 7.3 of the wire contract). The
-  trigger compares a new row with the newest row of its session that has a value, separately for the cost and for the
-  tokens. Equal values pass. A null cost is not compared.
-- **Spend rows are complete.** When a report leaves out the cost or the tokens, the writer copies the last known value
-  of the session into the new row. The newest row of a session then carries its totals. A cost becomes null only with
-  a `reason`, when a model has no price.
-- **Spend and a moved session.** `task_id` and `repo_id` name the card at the time of the event. The cost of a card is
-  summed over the sessions attached to it now.
-- **Spend of a day and a repository** is a sum of increments, with the query below this list. The writer stores in
-  each row what it adds to the last known cost of its session, and a trigger refuses any other value.
-  - The first row of a session counts in full, on the day it arrives. What a session cost before Signalbox saw it
-    falls on that day.
-  - A row without a cost has no increment. The next row with one counts from the last known cost.
-  - The increment belongs to the repository of its row, also after the session has moved. A purge of the repository it
-    came from changes no other figure. One limit: if that purge comes before the first row in the new repository, no
-    row of the session is left, and its next row counts in full there.
+- **What a card costs** is the sum of the increments of the spend rows with its `task_id`, and so is each of its four
+  token classes: the first query below this list (section 4.3 of `lifecycle.md`, section 7.3 of the wire contract). It
+  is not the newest counters of the sessions that are on the card now. What a session spent before it moved stays with
+  the card it was spent on, and the budget of the next card does not see it.
+- **Counters and increments.** A sender reports cumulative counters. The key under which one may not fall is the
+  **session**, not the task: a second session on the same card counts from zero. The newest values are in the
+  `counted_*` columns of the row in `sessions`. A trigger takes them over from each new spend row, so no Go code writes
+  them. Three more triggers refuse a row that breaks one of these rules, for the cost or for a token class:
+  - `task_id` and `repo_id` name the card that the session is on when the event arrives.
+  - No counter is below its counted value. Equal values pass. A null cost is not compared.
+  - Each increment is the difference from the counted value, or from 0 if there is none. The writer computes it.
+- **The first row of a session** counts in full, on the card and on the day it arrives. What a session cost before
+  Signalbox saw it falls there.
+- **After a purge.** The counted values stand on the row of the session and not only in its spend rows, because that
+  row moves with the session. A purge of the repository it came from removes the earlier spend rows and leaves these
+  values, so the next increase is right, also when no spend row of the session is left. A purge of the repository the
+  session **is** on forgets the session with its counters. At its next event it is a new session, whose first row counts
+  in full, also what it had spent in another repository.
+- **Spend rows are complete.** When a report leaves out the cost or the tokens, the writer copies the counted value of
+  the session into the new row, with the increment 0. A cost becomes null only with a `reason`: the model has no price,
+  or the session never reported a cost. The next row with a cost counts from the last known one.
+- **An unknown cost.** `costMicroUsd` of a card is null when the newest row of one of its sessions on this card has no
+  cost, with the `reason` of that row. The token classes are still shown.
+- **Spend of a day and a repository** is a sum of the same increments: the second query below. An increment belongs to
+  the repository of its row, also after the session has moved, so a purge changes no figure of another repository.
 - **Control counter.** One counter for the daemon, which rises with every hold applied or released (section 7.4 of the
   wire contract). It has its own row because no other row keeps it: commands expire, and a purge removes holds. The
   two triggers refuse a fall and a removal. Without a row the counter and the freeze sequence are 0. While
@@ -1100,7 +1167,7 @@ CREATE INDEX ingest_credentials_by_client_key ON ingest_credentials (client_key)
 - **The counter at a start.** Restoring a backup brings back an old counter, or none if the backup has version 2.
   Values that were given out would then be given out again, and a runner whose cursor is ahead would miss the commands
   of new holds. So every start raises the counter to the clock, in Unix milliseconds, before the listener opens
-  (second query below). A hold change adds one, so the counter stays behind the clock unless there are more than a
+  (third query below). A hold change adds one, so the counter stays behind the clock unless there are more than a
   thousand changes a second. The next start is therefore above every value given out before. A clock that was set back
   changes nothing: the counter never falls. `Control.sequence` and `FreezeState.sequence` take a value only at a hold
   change, so a restart alone does not make an operator's view stale.
@@ -1114,8 +1181,16 @@ CREATE INDEX ingest_credentials_by_client_key ON ingest_credentials (client_key)
 - **Merges** have a null task when no known worktree had the branch.
 - **Health.** The git and the GitHub collector each write their own row, so a good git pass cannot clear a GitHub
   reason. A missing row reads as `unavailable` with the reason "No collector pass has finished yet" and without times.
-- **Credentials.** One for each task and client key, issued on the first upsert of the pair, also when the card
-  existed. Only the hash is stored. `current_session_id` is the session that a heartbeat without a session id means.
+- **Credentials.** One for each client key, issued on the first upsert of the key, also when the card existed. A client
+  key belongs to exactly one card, and a card can have several (rows 2 to 4 in section 3.2 of `lifecycle.md`). Only the
+  hash is stored. `current_session_id` is the session that a heartbeat without a session id means.
+
+```sql
+-- what one card cost, and its tokens by class
+SELECT sum(cost_increment_micro_usd), sum(tokens_input_increment), sum(tokens_output_increment),
+       sum(tokens_cache_read_increment), sum(tokens_cache_write_increment)
+FROM spend_events WHERE repo_id = :repo AND task_id = :task;
+```
 
 ```sql
 -- spend of each repository from :from up to, not including, :to
@@ -1209,8 +1284,8 @@ migrations. V1 does not create them, and M1-07 tests that they are absent.
 | `EnforcementEvidence` | `sessions` | `hookVersion`, `cliVersion` | - | - |
 | `Enforcement` | `tasks` | `changedOutsideGate` | - | - |
 | `PullRequest` | `tasks` | - | `number`: `pr_number`, `url`: `pr_url`, `headSha`: `pr_head_sha`, `draft`: `pr_draft` | - |
-| `Cost` | `spend_events` | `source`, `costMicroUsd`, `reason` | `updatedAt`: `recorded_at` | `tokens` (nested) |
-| `TokenCounts` | `spend_events` | - | `input`: `tokens_input`, `output`: `tokens_output`, `cacheRead`: `tokens_cache_read`, `cacheWrite`: `tokens_cache_write` | - |
+| `Cost` | `spend_events` | `source`, `reason` | `costMicroUsd`: `cost_increment_micro_usd`, `updatedAt`: `recorded_at` | `tokens` (nested) |
+| `TokenCounts` | `spend_events` | - | `input`: `tokens_input_increment`, `output`: `tokens_output_increment`, `cacheRead`: `tokens_cache_read_increment`, `cacheWrite`: `tokens_cache_write_increment` | - |
 | `Control` | `tasks` | - | `observed`: `control_observed`, `requestedAt`: `control_requested_at`, `ackAt`: `control_ack_at`, `ackVia`: `control_ack_via`, `sequence`: `control_sequence` | - |
 | `Hold` | `holds` | `id`, `scope`, `repoId`, `taskId`, `reason`, `stopMeaning`, `actor`, `note`, `createdAt` | - | - |
 | `FreezeState` | `control_state` | - | `sequence`: `freeze_sequence`, `updatedAt`: `freeze_updated_at` | - |
@@ -1228,12 +1303,16 @@ migrations. V1 does not create them, and M1-07 tests that they are absent.
 | `TimelineEvent` | `timeline_events` | `id`, `scope`, `repoId`, `taskId`, `type`, `summary`, `escalationId`, `createdAt` | - | - |
 
 `RepoHealth.updatedAt` is the later one of the two rows, or the only one. With no row, which is so before the first
-pass and after a purge, it is `repos.registered_at`. The members of `Cost` are computed over the newest rows of the
-sessions (section 5.5). A blast radius is stored for an escalation only: it is what the person saw when deciding.
+pass and after a purge, it is `repos.registered_at`. `Cost` is computed over the spend rows of the card (section 5.5):
+the cost and the token classes are sums of increments, `updatedAt` is the time of the newest row, and `source` is the
+weakest one among them. A blast radius is stored for an escalation only: it is what the person saw when deciding.
 
 ### 6.2 Not stored
 
-These members of the read model have no column. The classes are those of section 4.4 of the wire contract.
+These members of the read model have no column. The first two classes are those of section 4.4 of the wire contract.
+The third is added here. That section counts as stored whatever its tables do not name, so it counts these four as
+well; but the contract fixes their value in V1, and a column could only repeat a constant. The tests of M0-31 and M1-06
+that look for a column for each stored member take this section as their list of exceptions.
 
 | Class | Members | Why |
 |---|---|---|
@@ -1262,12 +1341,20 @@ In memory only, and not on the wire either:
 |---|---|
 | `repos.git_common_dir`, `repos.source` | Identity of a repository (M1-17) |
 | `repos.stale_after_ms`, `offline_after_ms`, `merges_covered_from`, `merges_covered_to` | M2-18; M1-26 and M1-29 |
+| `tasks.pair_listed` (`pair_listed` in section 14 of `lifecycle.md`) | M1-18: one `worktree_removed` and one `worktree_returned`, also after a restart |
+| `tasks.pr_state` (`pull_request_state` there) | M1-23: one event for each change of the pull request |
+| `tasks.skeleton_cost_micro_usd` | M0-31 and M0-39, until M1-09 (section 5.3) |
+| `sessions.client_key` | M2-06: the key of a runner session |
+| `sessions.turn_prompt_id` (`turn_prompt_id` there), `turn_changed_at` (`turn_changed_at` there) | M1-12 and M1-48: late events; M2-18: the 60 seconds of the awaiting-input item |
+| `sessions.reported_stage` (`reported_stage` there) | M1-12, M2-06: what a heartbeat does to the turn |
+| `sessions.counted_*` | The increments of `spend_events` (section 5.5) |
 | `sessions.transcript_path` | M2-53 |
 | `escalations.permission_mode`, `client_key`; `session_id` and `tool_call_id` without an `input_hash` | M2-48; M2-07 |
 | `escalations.tool_outcome`, `tool_outcome_at` | M2-46 |
 | `tasks.outside_gate_paths` | M2-52 |
 | `timeline_events.conflict_task_ids` | M1-21 |
 | `holds.sequence`, `released_at`, `released_by`, `released_sequence` | M2-14 |
+| `control_state.counter` | M2-14: the next sequence (section 5.5) |
 | `updated_at` of `repos` and `tasks` | A person who looks into the file |
 | `changed_paths`, `hold_acks`, `idempotency_keys`, `spend_events`, `merges`, `settings`, `ingest_credentials`, `audit_log` | As sections 5.4 and 5.5 say |
 
@@ -1327,10 +1414,10 @@ exception.
 | Patch | Columns of `tasks` | Written by |
 |---|---|---|
 | Insert only | `id`, `repo_id`, `source`, `started_at` | M0-32 |
-| Git facts | `branch`, `worktree_path`, `head_sha`, `git_author_name`, `git_author_email` | M1-18, M1-26 |
+| Git facts | `branch`, `worktree_path`, `pair_listed`, `head_sha`, `git_author_name`, `git_author_email` | M1-18, M1-26 |
 | Change facts | All `diff_*` columns, and the rows of `changed_paths` | M1-19 |
-| Pull request facts | All `pr_*` columns, `github_actor`, `is_personal_account` | M1-23, M1-26 |
-| Agent report | `harness`, `title`, `agent_id`, `agent_role`, `current_step`, `last_action`. The server sets `last_action_at` and `last_heartbeat_at` with it. | M2-06, M2-45, M2-46 |
+| Pull request facts | `pr_number`, `pr_url`, `pr_head_sha`, `pr_draft`, `pr_state`, `github_actor`, `is_personal_account` | M1-23, M1-26 |
+| Agent report | `harness`, `title`, `agent_id`, `agent_role`, `current_step`, `last_action`, and until M1-09 `skeleton_cost_micro_usd`. The server sets `last_action_at` and `last_heartbeat_at` with it. | M0-32, M2-06, M2-45, M2-46 |
 | Lifecycle | `stage`, `completed_at` | `ApplyLifecycle` (M1-48) and nothing else |
 | Health | `health_flags`, as flags to add and flags to remove | M1-48, for M2-18 to M2-20 |
 | Gate cross-check | `changed_outside_gate`, `outside_gate_paths` | M2-52 |
@@ -1338,6 +1425,10 @@ exception.
 | Operator | `budget_cap_micro_usd` | M2-21 |
 
 The simulator stands in for the agent and for the collectors, so its patches have the columns of both.
+
+**A card that changes its key** (TI-7, TI-11). An upsert finds a card by repository, path and branch, so it cannot
+change one of the three. The collector finds the card by its id and updates `branch`, `worktree_path` and `pair_listed`
+of that row. An upsert with the new pair would insert a second card (section 5.3).
 
 **Health.** Three policies share one list: stale and offline (M2-18), loop (M2-19) and budget (M2-20). A policy that
 wrote the whole list from an earlier read would erase a flag of another. So this patch holds the flags to add and the
@@ -1360,10 +1451,12 @@ because the listing starts again. No collector pass writes `display_name` or pol
 
 | Patch | Columns of `sessions` | Written by |
 |---|---|---|
-| Insert only | `id`, `source`, `harness`, `harness_session_id`, `agent_id`, `parent_session_id`, `started_at` | M1-09 |
-| Attachment | `task_id`, `repo_id`, `cwd` | M2-45, on every hook event; a session of a runner never moves |
-| Session report | `agent_type`, `transcript_path`, `permission_mode`, `model`, `hook_version`, `cli_version`. The server sets `last_event_at` with it. | M2-06, M2-45, M2-46 |
-| Lifecycle | `turn_state`, `ended_at` | `ApplyLifecycle` (M1-48) and nothing else |
+| Insert only | `id`, `source`, `harness`, `harness_session_id`, `client_key`, `agent_id`, `parent_session_id`, `started_at` | M1-09 |
+| Attachment | `task_id`, `repo_id` | M2-45, on every hook event; M1-18, when a worktree changes its branch (TI-6). A session of a runner never moves. |
+| Session report | `cwd`, `agent_type`, `transcript_path`, `permission_mode`, `model`, `hook_version`, `cli_version`. The server sets `last_event_at` with it. | M2-06, M2-45, M2-46 |
+| Runner report | `reported_stage` | M2-06, when an upsert names a stage |
+| Lifecycle | `turn_state`, `turn_prompt_id`, `turn_changed_at`, `ended_at` | `ApplyLifecycle` (M1-48) and nothing else |
+| Counted spend | `counted_*` | The trigger `spend_events_count` (section 5.5), and no Go code |
 
 A row of any other table has one writer, which replaces every column but the key and the time of creation. Three kinds
 of rows have steps of their own, and each step writes only its columns: an escalation (opening, resolving, expiring,
@@ -1408,7 +1501,7 @@ holds, after a restore, for what was written since the backup. The list has ever
 | `escalations` | Nothing. A gate that still waits opens a new one at its next exchange. | Past requests with their resolutions |
 | `audit_log`, `timeline_events` | Nothing | All rows |
 | `idempotency_keys` | Nothing | A retry of an action from before the loss counts as a new action. |
-| `spend_events` | The totals of sessions that report again, counted on the day they report | The history by day, and sessions that ended |
+| `spend_events` | The totals of sessions that report again. Each counts in full on the card the session is on then, and on that day. | What each card cost before, the history by day, and sessions that ended |
 | `settings` | `operator_github_logins`, found again through `gh` (M1-26) | Values that a person wrote by hand |
 | `ingest_credentials` | Nothing | The credential of a running runner is no longer known, so its calls are refused. It has to upsert again, which gives it a new one. |
 
@@ -1417,7 +1510,7 @@ holds, after a restore, for what was written since the backup. The list has ever
 | Check | Finds | Does not find |
 |---|---|---|
 | `PRAGMA quick_check` at every start and after a migration | Damaged pages, broken rows, a value that breaks a `CHECK` or `NOT NULL` | A wrong value that is well formed. It does not compare indexes with their tables ([sqlite.org/pragma.html](https://www.sqlite.org/pragma.html)). |
-| `user_version` at every start | A database of a newer binary | - |
+| `user_version` at every start | A database of a newer binary. A file with a damaged header, whose version cannot be read. | - |
 | The error of the migration runner, with the name of the file | A failed migration | - |
 | The check of a new backup (section 4.2) | A copy that is empty, cut short or of another version | Damage to the file later. The restore steps check it again. |
 | An error of a query while the daemon runs | Damage since the start, in a page that is read | Damage in a page that is not read |
@@ -1547,10 +1640,14 @@ document, or changes it at M0-18.
 | Foreign keys stay inside one repository; three references to a session have none | 5.2 | This document | With them, a purge fails or removes rows of another repository when a session has moved. |
 | No `CHECK` lists enum values; a check on one value has a name; a changed constraint needs its own spec | 4.1, 5.2 | This document, from the contract's rule that enums grow | Every new enum value needs a migration, and the values stand in two places. |
 | A refusal whose target does not exist is stored without a repository, and without a scope if the request names none | 5.4 | This document. The plan asks for the row and gives no form. | Without the foreign key, the column could hold any id that a caller sent. |
-| The card key covers finished cards | 5.3 | This document, from D-06 | `lifecycle.md` (M0-12) can ask for a new card when a branch is used again; the index then covers open cards only. |
+| The names of the five values that `lifecycle.md` hands over: `pair_listed` and `pr_state` on `tasks`; `turn_prompt_id`, `turn_changed_at` and `reported_stage` on `sessions` | 5.3, 5.4 | Section 14 of `lifecycle.md` asks for the values and leaves the names to this document. | Names. Without the values a restart sends an event twice or loses it. |
+| `turn_changed_at` is null until the session has had a turn | 5.4 | This document, from section 9.4 of `lifecycle.md` | M2-18 needs another sign that a session has only started. |
 | A column for the spend of the M0 skeleton | 5.3 | This document. M0-31 and M0-39 show spend before spend events exist. | Without it M0 cards show no spend, and M0-31, M0-32 and M0-39 change. |
 | The key of a cumulative counter is the session; a late `NULL` cost is not compared | 5.5 | V2-12 asks for spend records; the contract refuses a fall inside a session | With the task as key, a second session on a card is refused. |
-| Each spend row holds its increment; the first row of a session counts in full on the day it arrives | 5.5 | This document. The plan gives the metric and not its edges. | Computed from the rows, the figure of another repository changes with a purge. |
+| Each spend row holds its increments, for the cost and for each token class; the first row of a session counts in full on the card and the day it arrives | 5.5 | Section 4.3 of `lifecycle.md` gives the rule. The form is from this document. | Computed from the rows, the figure of another repository changes with a purge. |
+| The last counted values stand on the row of the session, and a trigger writes them | 5.4, 5.5 | This document. Section 14 of `lifecycle.md` asks that the next increase stays right after a purge. | Taken from the last spend row, an increase counts in full after a purge of the repository the session came from. |
+| A purge of the repository that a session is on forgets the session; its next report counts in full | 4.4, 5.5 | This document | Something of the session has to outlive the purge, or a purge is refused while a session is live. |
+| Four members that are constant in V1 have no column | 6.2 | This document. Section 4.4 of the wire contract counts them as stored. | Four columns that hold the same value in every row |
 | Every start raises the control counter to the clock | 5.5 | This document. The contract wants a counter that never falls, and a restore would lower it. | A person has to raise it by hand after a restore, or a runner misses commands. |
 | Columns for the tool outcome and for the flagged set of the gate cross-check | 5.3, 5.4 | The cards of M2-46 and M2-52, which add no migration | Both start empty after a restart: an event is recorded twice, and a call stays without an outcome. |
 | `RepoHealth.updatedAt` is the time of registration while no pass has finished | 6.1 | This document | Rows made at registration, which databases from before migration 0003 would lack |
@@ -1597,22 +1694,28 @@ met by sections 3.2 and 5; the list of tables there grows by the ones V2-12 foun
 
 | For | What |
 |---|---|
-| M1-01 | Add `Escalation.permissionMode`; the column exists. In section 4 of the contract the row "Stored rows" names M0-23 where M0-31 is meant. Section 4.4 there classes as stored whatever its tables do not name; types that are built for one answer (section 6.2) are neither. Add a member for the tool outcome of an escalation, with an enum: `tool_outcome` and `tool_outcome_at` exist (M2-46 fills them). Say in section 7.4 there that the counter also rises at a start (section 5.5). |
+| M1-01 | Add `Escalation.permissionMode`; the column exists. In section 4 of the contract the row "Stored rows" names M0-23 where M0-31 is meant. Section 4.4 there classes as stored whatever its tables do not name. Four of these members are constant in V1 and have no column (section 6.2): `RepoPolicy.dailyBudgetEnforced`, `RepoPolicy.identityPolicy`, `AgentIdentity.tokenScopeSummary` and `TaskCard.claimedPaths`. Types that are built for one answer are neither stored nor derived. Add a member for the tool outcome of an escalation, with an enum: `tool_outcome` and `tool_outcome_at` exist (M2-46 fills them). Say in section 7.4 there that the counter also rises at a start (section 5.5). |
 | M0-15, M1-19 | A path that is not valid UTF-8: one escaped form for the wire and for the paths inside `diff_files` and `outside_gate_paths` (section 5.6). |
-| M0-24 | Read the modes with `os.Lstat`, never through an opened file (section 3.1). The card runs the scratch-table check last. Section 3.3 runs it first and on its own file, runs `quick_check` on a read-only connection, and adds `secure_delete` and `query_only`. Step 4 checks `backups/` as well. |
+| M0-24 | Read the modes with `os.Lstat`, never through an opened file (section 3.1). The card runs the scratch-table check last. Section 3.3 runs it first and on its own file, runs `quick_check` on a read-only connection, and adds `secure_delete` and `query_only`. Step 4 checks `backups/` as well. Failure 5 has a second cause, a version that cannot be read, and failure 10 is a pragma that is read back with another value (section 3.4). |
 | M0-25 | The card lets `Migrate` refuse a newer database after `Open`. Section 3.3 compares the version before a writer opens. Its test holds in both cases. The backup is written under a `.partial` name, checked, synced and linked (section 4.2). Tests to add: after a copy that was killed, and with an empty file, no backup is offered; the next start removes the leftover; the restore steps refuse an empty file, a cut one and one of another version and move nothing. Messages 6 to 9 of section 3.4. |
-| M0-35, M2-63 | Section 3.4 has nine failures, not five. |
+| M0-35, M2-63 | Section 3.4 has ten failures, not five. |
+| M0-31 | `tasks` has `pair_listed` and `pr_state` for M1-18 and M1-23 (section 5.3). |
 | M0-31, M0-32, M1-09 | The heartbeat writes `skeleton_cost_micro_usd` until M1-09 appends spend events and stops. |
-| M1-07 | `spend_events` has the column `cost_increment_micro_usd` and a second trigger. The table list has `hold_acks` and `control_state` in addition to the card. `control_commands` has intent, stop meaning and hold in place of "type, payload and delivery columns", because the contract has no payload. Its sequence comes from the control counter, not from the insert. |
+| M1-06 | `sessions` has the client key, two columns for the turn, the reported stage, and five columns for the counted spend (section 5.4). The key of a runner session is its client key and its id, not the card. |
+| M1-07 | `spend_events` has five increments. Three triggers check a row, and a fourth writes the counted values to `sessions` (section 5.5). A spend row needs a session that is on its card, so the tests have to insert one first. The key of `ingest_credentials` is the client key alone; the card says task and client key. The table list has `hold_acks` and `control_state` in addition to the card. `control_commands` has intent, stop meaning and hold in place of "type, payload and delivery columns", because the contract has no payload. Its sequence comes from the control counter, not from the insert. |
 | M1-08, M1-48 | The turn state is a column of `sessions`. The turn state of a card is derived. |
+| M1-08 | The cost and the tokens of a card are the sums of the increments of its own spend rows, also when no session is on the card any more: the first query of section 5.5. |
 | M1-08 | `should_compute_conflict_list_without_storing_it` scans the schema for a column with conflict ids. It has to leave out `timeline_events.conflict_task_ids`, which is recorded history (section 5.4), and no other column. |
 | M1-10, M2-10, M2-15 | The row of a refusal whose target does not exist: section 5.4. `Append` takes a missing scope or repository only with the outcome `refused`. |
 | M1-17 | What a repeated `repo add` writes: section 7.4. If the new origin is another GitHub repository, the merges of the former one stay, and a pull request number can occur in both; the task spec has to say what happens then. |
-| M1-29, M0-15 | Spend of a day and a repository is a sum of increments: section 5.5. |
+| M1-18 | A card whose key changes is updated by its id, never by an upsert (section 7.4). `pair_listed` is written with the event it stands for. |
+| M1-23 | `pr_state` is written with the event it stands for (section 5.3). |
+| M1-29, M0-15 | Spend of a day and a repository is a sum of increments (section 5.5). It belongs to the card and the repository the session was on, not to those it is on now. |
 | M2-14, M2-16 | The start raises the control counter (section 5.5). The cursor of a poll is a value of that counter. |
-| M2-01 | Whether one client key may hold credentials for two tasks. The contract says that a key always names the same task; the primary key allows more. |
+| M2-01, M2-06 | A client key belongs to one card: it is the primary key of `ingest_credentials`. The session that a heartbeat names is looked up by client key and session id, which is what refuses an unknown one (SE-8). |
+| M2-18 | The 60 seconds of the awaiting-input item count from `sessions.turn_changed_at`. |
 | M2-18, M2-19, M2-20 | Flags are added and removed, never written as a whole list (section 7.4). |
-| M2-20 | The cost of a task is the sum over its sessions, not its newest row. |
-| M2-54 | Do not write a row whose totals are below the stored ones after a restart. |
+| M2-20 | The budget breaker reads what the card cost: the sum of the increments of the spend rows with its `task_id` (first query of section 5.5). The card of M2-20 says "the latest cumulative row", which is the total of one session on all its cards. |
+| M2-54 | Do not write a row whose totals are below the counted values of the session (`sessions.counted_*`) after a restart. The cost per merged task is the sum of the increments of the card that `merges` names. |
 | M2-46, M2-52 | `escalations.tool_outcome` and `tasks.outside_gate_paths` are there for them (sections 5.3, 5.4). |
 | M2-62 | Checkpoint after a purge, and the message when it is busy; purge `idempotency_keys` too, whose stored answers can hold cards. The text before the confirmation names the audit rows and the log files as well. The purge test has to look at the audit values of the repository and at the spend figures of the other one. `signalbox backup` prints the schema version. |
