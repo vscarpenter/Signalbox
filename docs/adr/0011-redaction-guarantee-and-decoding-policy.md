@@ -52,10 +52,11 @@ Harder: every new string field needs a class before it ships. A new token family
 - A secret in a branch name, a path or a URL is stored as it is.
 - A secret that no pattern knows is stored. The remedy is to revoke it; `purge` (M2-62) does not remove audit rows.
 - Redaction cannot be undone. A pattern that is too broad loses text.
-- An operator approves a call whose input can hold a marker in place of a part. The hash still pins the raw call.
+- An operator approves a call whose input can hold a marker in place of a part, or of a whole string when the passes run
+  out. The hash still pins the raw call.
 - A short secret can be guessed from the hash by someone who has the database.
 - In a diff, a reviewer sees the marker in place of a secret that the change adds, and no patch at all for a file with
-  a private key block.
+  a private key block or whose passes ran out.
 
 Out of scope: transcripts (M3-08), and secrets inside the worktree itself.
 
@@ -65,6 +66,8 @@ Out of scope: transcripts (M3-08), and secrets inside the worktree itself.
   hashes in text. Rejected (D-09); the limit is documented.
 - **Filter every string.** Simple, and it breaks keys: two branch names could become one, and a required check could
   lose its name. Rejected.
+- **One pass over the list.** Half the time for a text with a match. A second filtering can then replace more, so two
+  sinks can hold two texts of one value. Rejected.
 - **Leave JSON web tokens, URL passwords and `Basic` as gaps.** Their shapes are distinct, and none of 54,763
   dictionary words after "Basic" was taken for a credential. Rejected.
 - **Keep the raw text beside the filtered one.** It would make a wrong pattern harmless and keep every secret.

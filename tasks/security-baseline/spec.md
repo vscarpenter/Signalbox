@@ -577,6 +577,11 @@ changed: no pattern except `private_key` crosses a line feed, and that one finds
   glued to a word is therefore not found; that keeps `task-17` and `risk-high` whole.
 - Lengths are minimums. No pattern relies on the full length of a token, because issuers change it.
 - Only group 1 of a pattern is replaced. A value that is already the marker is skipped.
+- A match whose value is not replaced does not end the search inside that value. The value stays when it is the marker,
+  or when the condition in the column "Replaced" of section 9.4 does not hold. The search for the same pattern then goes
+  on at the first character of the value, not behind the match. So a second name inside such a value is found, and the
+  secret behind it (run). A search that goes on behind the match, as `FindAll` of Go's `regexp` does, would leave that
+  secret in every pass.
 - Except for a key block and a value in single quotes, no pattern replaces a `$` or a backtick. A variable or a command
   substitution, as in `TOKEN=$(...)`, stays readable for the person who approves the command, unless the passes run out.
 - The patterns run in the order of the table. One run through the whole table is a **pass**. Filtering a text means all of its
@@ -626,7 +631,7 @@ In a table cell `\|` stands for `|`. `{NAME}` and `{UPPER}` stand for the name l
 | `aws_access_key_id` | `\b((?:AKIA\|ASIA)[A-Z0-9]{16,})\b` | The id |
 | `jwt` | `\b(eyJ[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*){2}(?:\.[A-Za-z0-9_-]+){0,2})` | The whole token, three to five parts |
 | `bearer` | `(?i)\bbearer[ \t]+([A-Za-z0-9._~+/-]{20,}=*)` | The credential; the word stays |
-| `basic` | `(?i)\bbasic[ \t]+([A-Za-z0-9+/]{8,}={0,2})` | The credential, only if it decodes as base64 to UTF-8 text that holds a colon |
+| `basic` | `(?i)\bbasic[ \t]+([A-Za-z0-9+/]{8,}={0,2})` | The credential, only if it decodes as base64 to UTF-8 text that holds a colon. The `=` characters at its end are cut off before it is decoded, so a wrong number of them does not save the value. |
 | `assignment` | ``(?:\b{UPPER}\|--{NAME})=([^\s"'`;&\|()<>$]{6,})`` | The value of a shell assignment or a flag |
 | `assignment` | ``\b{NAME}["']?[ \t]*(?::=\|=>\|=\|:)[ \t]*"([^"`$\r\n]{6,})"`` | The value in double quotes |
 | `assignment` | `\b{NAME}["']?[ \t]*(?::=\|=>\|=\|:)[ \t]*'([^'\r\n]{6,})'` | The value in single quotes |
@@ -658,7 +663,7 @@ the repository (finding V1-22); tests put it together at run time from short par
 | `aws_access_key_id` | `AKIA` and 16 upper-case letters and digits; the same with `ASIA` | `AKIA` with 4 characters |
 | `jwt` | The base64url form of a JSON header, a dot, that of a JSON payload, a dot and 43 characters | One base64url text without dots |
 | `bearer` | `Authorization: Bearer` and 26 characters; in lower case with 40 | The word Bearer in prose, "Bearer authentication is used" |
-| `basic` | `Authorization: Basic` and the base64 form of a user name, a colon and a password, with and without padding | "Basic authentication", "basic functionality" |
+| `basic` | `Authorization: Basic` and the base64 form of a user name, a colon and a password, with and without padding, and with one padding character where two are due | "Basic authentication", "basic functionality" |
 | `assignment` | `DB_PASSWORD=` and a word; `--password=` and a word; `"password": "` and two words; `clientSecret = '` and a word with `$`; `api_key: ` and 14 letters and digits | `password: string`, `token: getToken()`, `max_tokens=4096`, `TOKEN=$OTHER`, `DEBUG_TOKEN=true` |
 
 No kind matches these either: a 40-hex SHA, a UUID, a prefixed id of the contract, a base64 image, the marker itself.
@@ -671,12 +676,22 @@ Three families of texts need more than one pass that replaces something. The cor
 | B: a value in single quotes inside a value in double quotes | `password`, a colon, a space, a double quote, `token=`, a single quote, two letters, a dollar sign, four letters, a single quote, a space, `ok`, a double quote. The same with `api_key = ` outside, `password=` inside and a backtick for the dollar sign. | The first replaces the inner value, and with it the dollar sign or the backtick that double quotes refuse. The second replaces the outer value. |
 | C: short URLs inside one another | Innermost: `--password=`, three letters, a slash, four letters, a semicolon. One level: `a://:;` in front and `@h` behind. For each further level, `TOKEN=` in front and a semicolon behind, and then `a://:;` in front and `@h` behind. | One more for each level. Up to three levels settle; from four levels on the passes run out. |
 
+Four more texts of the corpus fix points that the table alone leaves open:
+
+| Text | How to build it | What the filter does |
+|---|---|---|
+| Search position, `assignment` | `password=`, then `api_token`, a colon, seven letters and a digit, a space and a letter | The first candidate is `api_token`, nine characters without a digit. It is not replaced. The eight characters behind the colon are replaced. |
+| Search position, `basic` | `Basic`, a space, nine base64 characters, a plus sign, `basic`, a space, the base64 form of a user name, a colon and a password, a space and a letter. The nine characters are such that the 15 characters between the first two spaces do not decode to a text with a colon. | The first candidate is these 15 characters. It is not replaced. The credential behind the second `basic` is replaced. |
+| Padding | `Authorization: Basic`, a space and a credential whose padded form ends with two `=`, written with one `=` | The credential is replaced, with its `=`. |
+| The marker under a secret-like member name | A JSON document with the member `api_key` whose value is the marker | A walk (section 9.5) changes nothing and counts nothing. |
+
 The list ran with the rule of section 9.3 in a scratch program: 43 positive and 48 negative texts, each filtered twice; 54,763
 words of a word list after "Basic", of which none was replaced; and 90 seconds of fuzzing for a secret that stays and for a
 second filtering that changes something. The families A, B and C, 400,000 built texts and 60 seconds of fuzzing were filtered
 twice as well. The second filtering changed nothing and counted nothing. With one pass only, it changed all six forms of A and
-B. M0-27 repeats this with its own corpus. All of these tokens were assembled; that the patterns match the tokens that issuers
-give out today is **unverified** (M0-27).
+B. The four texts that fix the open points ran too, each filtered or walked twice, with the results of their table
+(run). M0-27 repeats this with its own corpus. All of these tokens were assembled; that the patterns match the tokens
+that issuers give out today is **unverified** (M0-27).
 
 ### 9.5 JSON
 
@@ -688,9 +703,10 @@ back. Member names, numbers, order and nesting stay (M0-27).
   `label` and `reason` are typed in one type and free text in another (section 10). V1 uses it for a tool input, which has no
   typed member, and for recordings, whose typed members M2-42 names.
 - **Default.** A string value of at least 6 characters whose member name matches `{NAME}` as a whole is replaced entirely, as
-  kind `assignment`. A tool input such as `{"api_key": "..."}` has no text that the patterns see. The value stays if it is a
-  reference: `$NAME` or `${...}` and nothing else, or a text with `$(` or a backtick. Another `$` does not save it, since a
-  password can hold one. `internal/logx` treats the key of an attribute the same way.
+  kind `assignment`. A tool input such as `{"api_key": "..."}` has no text that the patterns see. A value that is
+  already the marker is skipped and not counted. The value stays if it is a reference: `$NAME` or `${...}` and nothing
+  else, or a text with `$(` or a backtick. Another `$` does not save it, since a password can hold one. `internal/logx`
+  treats the key of an attribute the same way.
 - That rule looks at the value and, if the value stays, once more at its filtered text. The filter can replace the very part
   that saved the value, as in `token=` and a text with a backtick in single quotes. With one look, a second walk would replace
   a value that the first one kept (run).
@@ -1188,11 +1204,22 @@ texts:
    4.2), and a missing `Host` belongs to it. Proposed: "`net/http` answers a request itself, and not as JSON, when its
    headers are malformed or too large or when an HTTP/1.1 request has no `Host` or two of them."
 
-One text of `tasks/wire-contract-v1/spec.md` needs a small change too, and this task does not make it. Section 7.6,
+Two texts of `tasks/wire-contract-v1/spec.md` need a small change too, and this task does not make it. Section 7.6,
 `EscalationRequest`, row `inputTruncated`, says "True when the input exceeded 65536 bytes and the stored copy was cut." A
 smaller input can give a cut copy as well, because escapes and markers make the copy longer (sections 9.5 and 9.7): an input of
 39,014 bytes with 13,000 direction overrides gave a copy of 65536 bytes that was cut (run). Proposed: "True when the stored copy
 was cut." The two sentences behind it stay.
+
+Section 7.5, `FilePatch`, row `available`, says "False when no patch can be shown: a binary file, or a git strategy
+without patches (M1-15)." This document withholds a patch in three more cases (section 9.6): a private key block, the
+end line of one, and passes that ran out. Proposed: "False when no patch can be shown: a binary file, a git strategy
+without patches (M1-15), or a patch that the filter withholds (`tasks/security-baseline/spec.md` section 9.6)."
+
+One decision is open and has no proposed text. A person who sees only the marker in a tool input cannot tell a value
+whose passes ran out from a secret that was replaced. A withheld patch has a reason; a tool input has none. A built text
+of 73 bytes is enough to hide a whole string value from the person who approves: family C with four levels (section
+9.4), alone or inside a longer value (run). A flag for it would be a new member of `EscalationRequest` in the contract,
+and it has to be decided before the contract is frozen (M1-05). This document adds none.
 
 No refusal of this document lacks a code in `routes.md`. Two kinds of refusal have none, because no handler runs: the answers
 of `net/http` itself (section 4.2), and the connection of another account on the socket, which is closed before a request is
@@ -1207,7 +1234,7 @@ an escalation without a task. Section 8 sets the outer limit.
 |---|---|
 | M0-13 | The file name `operator-session.json` (section 6.4). The runtime file holds no credential. |
 | M0-15 | The direction characters (section 12.2). The patch is cut first and filtered then, and the cost of the filter is an argument for the value of `maxPatchBytes` (section 9.6). What happens to a collected link that breaks the rule (section 12.3). |
-| M0-27 | Section 9 as a whole. Beyond its card: the kinds `url_password`, `jwt` and `basic`, the prefix `ASIA`, the rule for member names, the escapes, the two limits of the walker (section 9.7), and the rule that the list repeats, with what happens when the passes run out (section 9.3). The families A, B and C of section 9.4 go into its corpus and into the seeds of its fuzz target. Where the card says "a second pass", in `should_be_idempotent_when_applied_twice` and in the fuzz target, it means a second filtering; both hold for every text by the rule. New tests: `should_repeat_the_list_when_a_pass_replaced_something` (new), `should_replace_the_whole_value_when_the_passes_run_out` (new), `should_change_nothing_when_a_filtered_document_is_walked_again` (new), `should_filter_a_bounded_part_when_a_tool_input_is_megabytes_long` (new), `should_leave_no_half_secret_when_the_bound_cuts_a_value` (new), `should_redact_value_when_json_member_name_is_secret_like` (new), `should_keep_command_substitution_visible_when_it_is_assigned_to_a_secret_like_name` (new) |
+| M0-27 | Section 9 as a whole. Beyond its card: the kinds `url_password`, `jwt` and `basic`, the prefix `ASIA`, the rule for member names, the escapes, the two limits of the walker (section 9.7), and the rule that the list repeats, with what happens when the passes run out (section 9.3). The families A, B and C of section 9.4 go into its corpus and into the seeds of its fuzz target. The four built texts of section 9.4 go into its corpus too. They fix three points: where the search goes on after a match that is not replaced (section 9.3), the padding of a `Basic` credential (section 9.4), and the marker under a secret-like member name (section 9.5). Where the card says "a second pass", in `should_be_idempotent_when_applied_twice` and in the fuzz target, it means a second filtering; both hold for every text by the rule. New tests: `should_repeat_the_list_when_a_pass_replaced_something` (new), `should_replace_the_whole_value_when_the_passes_run_out` (new), `should_change_nothing_when_a_filtered_document_is_walked_again` (new), `should_filter_a_bounded_part_when_a_tool_input_is_megabytes_long` (new), `should_leave_no_half_secret_when_the_bound_cuts_a_value` (new), `should_redact_value_when_json_member_name_is_secret_like` (new), `should_keep_command_substitution_visible_when_it_is_assigned_to_a_secret_like_name` (new) |
 | M0-28 | `DisableGeneralOptionsHandler` on the server (section 4.2); M2-04 sets it for the socket too |
 | M0-29 | A fourth header, on `/api` only: `should_send_no_store_when_an_api_route_responds` (new). `Origin` is compared with its scheme. `should_refuse_options_star_when_host_is_not_allowed` (new) |
 | M1-02 | The numbers of section 12.1. A missing member has to be told from an empty one (section 11.2). |
@@ -1216,7 +1243,7 @@ an escalation without a task. Section 8 sets the outer limit.
 | M1-10, M1-17 | The names of actor and channel, `anonymous` until M2-05 (section 5.2) |
 | M1-11 | A log value has a bound (section 9.2) |
 | M1-24 | `should_store_check_without_link_when_its_link_breaks_the_rule` (new) |
-| M1-28 | `should_redact_patch_text_when_it_holds_a_secret` (new), `should_withhold_patch_when_it_holds_a_private_key_block` (new), `should_withhold_patch_when_it_holds_only_the_end_of_a_key_block` (new), `should_withhold_patch_when_the_passes_run_out` (new). The cut comes before the filter (section 9.6). |
+| M1-28 | `should_redact_patch_text_when_it_holds_a_secret` (new), `should_withhold_patch_when_it_holds_a_private_key_block` (new), `should_withhold_patch_when_it_holds_only_the_end_of_a_key_block` (new), `should_withhold_patch_when_the_passes_run_out` (new). The cut comes before the filter (section 9.6). The words of `FilePatch.available` in the contract: the text proposed in section 16. |
 | M2-01 | Section 8, and the split between the CLI and the hook on the socket (section 5.2) |
 | M2-03 | `should_refuse_one_time_token_when_it_has_expired` (new), `should_end_the_oldest_session_when_a_sixth_is_opened` (new) |
 | M2-04 | `should_refuse_socket_host_name_when_request_arrives_over_tcp` (new) |
