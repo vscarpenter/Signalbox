@@ -57,7 +57,7 @@ Easier: a wire type is written once. A Go member added without regeneration fail
 compile against types the daemon does not send. The fixtures are real encoder output. Neither `make gen`
 nor `make gen-check` needs Node.
 
-Harder: the project owns a generator, about 290 lines with its tests by the estimate of the M0-22 card. The
+Harder: the project owns a generator and its tests (task M0-22). The
 contract is limited to the kinds the generator knows, which is why `EscalationRequest.input` is JSON text
 and not a JSON value. A contract change is three edits in one commit: the Go type, the fixtures and
 `api.ts`. After the freeze it also needs a changelog entry (M1-05).
@@ -72,7 +72,7 @@ failure there is fixed in the generator, never by editing `api.ts`. Out of scope
   then written three times (Go, TypeScript, guard), and what keeps them equal is a reviewer.
 - **`tygo`, a third-party generator.** Its README says: "Tygo is a tool for generating Typescript typings
   from Golang source files" (review V2-09). Rejected: a dependency that needs approval, a pin and an audit,
-  for a file the in-repository program writes in about 140 lines.
+  for a file the in-repository program writes.
 - **An OpenAPI or JSON Schema toolchain.** Rejected: more dependencies and a second schema language. The
   review found `openapi-typescript` 7.13.0 with the peer dependency `typescript` "^5.x"; the plan uses 7.1.2.
 - **Shared fixtures only, as line 99 has it.** Rejected for the reasons under Context.

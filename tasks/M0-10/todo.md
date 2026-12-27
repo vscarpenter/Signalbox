@@ -151,7 +151,7 @@ Not checked: TypeScript 7.1.2. No Node package was installed for this task. The 
 
 ## Red run
 
-The check script is `/tmp/claude-1000/s/785748654726/scratchpad/impl/M0-10/check_spec.py` (Python standard library only, run with `python3 -I`). It was written before any deliverable. The red run was recorded after part 1 of `spec.md` had been written, so it was taken twice: on an export of `main`, which is the state before this task, and on the worktree as it stood.
+The check script is `check_spec.py` in the session's scratch directory, outside the repository (Python standard library only, run with `python3 -I`). It was written before any deliverable. The red run was recorded after part 1 of `spec.md` had been written, so it was taken twice: on an export of `main`, which is the state before this task, and on the worktree as it stood.
 
 | Run | Command | Result |
 |---|---|---|
@@ -306,10 +306,10 @@ No finding is deferred as a whole. Parts of the corrections belong to later task
 
 1. Form of the decision records. The task text names the record fields in general terms; the records follow `docs/adr/README.md` of M0-02 instead, as that file requires: first line `# ADR-NNNN: <title of the index>`, then `- Date:`, `- Status: Proposed`, `- Deciders: Repository owner, at gate M0-18`, then Context, Decision, Consequences, Alternatives. Both are `Proposed`, because a record written with an area spec stays so until the gate.
 2. ADR-0016 is 93 lines. 80 of them are outside its table of measurements, which README rule 3 does not count. ADR-0004 is 80 lines.
-3. The check script and its helpers are in the scratch directory, not in the repository. The branch has no test runner to hold them, and the brief asks for documents only. M1-01 turns check 1 into a Go test (`should_fail_when_a_spec_section_3_field_is_neither_present_nor_listed_as_dropped`).
+3. The check script and its helpers are in the scratch directory, not in the repository. The branch has no test runner to hold them, and the brief asks for documents only. M1-01 turns check 1 into a Go test (`should_fail_when_a_spec_section_3_field_is_neither_present_nor_listed_as_dropped`). Sections 5.3 and 15 and the counts line of `spec.md` were written by a script (`finalize.py`, from the type tables and `examples.py`). The scripts are not in the repository; the orchestrating session keeps a copy outside it. A later task that edits those parts without the scripts edits them by hand and checks them with the commands of spec section 2.7. Those commands parse the examples. No command there covers the ownership table or the counts line, so these two are compared with the type tables by hand.
 4. The spec sets 28 defaults the plan and the review leave open, among them the single id generator, the counter, the `sim-` marker, the guard rule and the text limits. The first version had 22; the corrections after its review removed one (`working`) and added seven. Each is marked in the text and listed in section 13.2 with its source and what changes otherwise. They are proposals for gate M0-18, not decisions.
 5. One finding is resolved only in part. V2-01 lists an ingest path for tool-failure summaries; no plan task builds one, so the contract has no request type for it (section 13.2).
-6. The spec is 2,760 lines. About 580 of them are the examples of section 15.
+6. The spec is 2,760 lines. About 580 of them are the examples of section 15. The branch adds 3,286 lines (`git diff --stat develop...HEAD` at `06a4ffb`), all Markdown and no code: the deliverable is the document, and the plan counts only production code toward its limit of 400 lines per change and asks for the Markdown lines to be reported.
 7. Two review findings are corrected here although the plan's notes for implementers give the corrections to M0-11, "in a commit of their own": the gate warnings (R-3) and the hook wait, the grace period and `answered_in_terminal` (R-9). The review rated the first as blocking and called the others binding if M0-11 missed them, and the fixer's job is to correct a valid finding in this document. M0-11 now verifies these four points (Follow-ups).
 8. One review finding is declined as a change of shape (R-5). The document now states the behaviour and lists it as a default for the owner, which neither of the two changes the finding proposes does.
 9. The corrections go beyond the text of some findings where a fix opened a question next to it: the rule for a runner that starts its counters again and the null cost of a sum with an unknown part (R-4), the badge of a hook session before M2-51 and of a simulated session (R-2), the order of two policy saves (R-7), and a table with the answer of every request, not only of the six the finding names (R-13).
@@ -321,7 +321,19 @@ None. `tasks/lessons.md` is not changed.
 
 ## Last verified state
 
-2026-12-26, after the review. `docs/spec-wire-entities` holds `b3cff5f` (the first version), `d050d18` and `d1a8606` (the corrections to `tasks/wire-contract-v1/spec.md`), and `286ea6b` with the commit after `d1a8606` (these notes). `spec.md` has 2,760 lines: 67 types, 423 fields, 47 enums, 25 proposed amendments, 28 defaults, 9 unverified statements and 16 examples. `docs/adr/0004-contract-source-of-truth.md` and `docs/adr/0016-wire-conventions.md` are as in `b3cff5f`. The green run under "Review" was taken on exactly these files: 29 of 29 checks pass, and each check fails on a defect aimed at it (39 of 39). Of the 14 review findings, 13 are corrected and 1 is declined with its evidence. Nothing is pushed, and no pull request is open.
+2026-12-26, 20:37 PST, after the final verification. `docs/spec-wire-entities` holds `b3cff5f` (the first version), `d050d18` and `d1a8606` (the corrections to `tasks/wire-contract-v1/spec.md`), `286ea6b` and `332f44a` (these notes), and `06a4ffb`, which merges `develop` at `08d08f7`. An independent verifier passed the task and left five points. The commit that adds this paragraph closes them: the size estimates in ADR-0004, the nullable members in amendment A-16, the four places in `spec.md` that named the plan outline, the size of the branch in deviation 6, and the scratch path and the note on the scripts in this file. `spec.md` still has 2,760 lines: 67 types, 423 fields, 47 enums, 25 proposed amendments, 28 defaults, 9 unverified statements and 16 examples. `docs/adr/0016-wire-conventions.md` is as in `b3cff5f`. Of the 14 review findings, 13 are corrected and 1 is declined with its evidence. Nothing is pushed, and no pull request is open.
+
+Checks on these files:
+
+| Check | Result |
+|---|---|
+| `check_spec.py`, unchanged, on a scratch copy that holds the documents of this task and the product spec | `29 of 29 checks pass; 67 types, 423 fields, 47 enums, 108 spec fields`. On the worktree itself it stops with `0 of 29 checks pass`: it accepts no record in `docs/adr/` beside the two of this task, and the merge brought five others. |
+| `finalize.py` on the same copy | It rewrote the same text, so the generated parts are current. |
+| The commands of spec section 2.7, on the worktree | `8 of 8 commands exit 0` |
+| The four checks of `docs/adr/README.md`, on the worktree | They print nothing. |
+| Relative links of the three changed documents | All resolve. |
+
+Run G (one defect per case) was not repeated; its result under "Review" is for the files of `d1a8606`. Section 8.6 of `tasks/foundation-ci/spec.md` is aligned with this contract in the next commit; `tasks/M0-09/todo.md` records that.
 
 Not verified: the facts of the review about Claude Code and GitHub, as before; what git prints on a release other than 2.56.1; and whether the later tasks named under "Follow-ups" take up their parts.
 
@@ -350,4 +362,4 @@ For the plan:
 
 ## Next action
 
-A second look by the reviewer at `d050d18` and `d1a8606`, and at the declined finding R-5. After that M0-11 (`routes.md`, `stream.md`) and M0-12 (`lifecycle.md`) build on this document, and the owner approves or changes the area spec at gate M0-18, with the open decisions above.
+The merge into `develop` by the orchestrating session. After that M0-11 (`routes.md`, `stream.md`) and M0-12 (`lifecycle.md`) build on this document, and the owner approves or changes the area spec at gate M0-18, with the open decisions above.
