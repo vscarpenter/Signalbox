@@ -55,12 +55,13 @@ func New(pool proc.Pool, options Options) *Runner {
 	return &Runner{run: pool.Run, find: find, options: options}
 }
 
-// call runs one command of gh about repo and hands what it printed to read,
-// which says in words of this package what is wrong with it.
+// call runs one command of gh about repo and hands what it printed and its exit
+// code to read, which says in words of this package what is wrong with it.
 //
 // The answer decides and not the exit code: gh can end with a failure and have
-// printed a whole answer.
-func (r *Runner) call(ctx context.Context, method string, repo Identity, args []string, read func([]byte) error) error {
+// printed a whole answer. But where the answer says that there is nothing, a gh
+// that failed may not have been able to look.
+func (r *Runner) call(ctx context.Context, method string, repo Identity, args []string, read func([]byte, int) error) error {
 	fail := func(kind Kind, cause error) error { return &Error{Method: method, Kind: kind, cause: cause} }
 	path, _ := r.path.Load().(string)
 	switch {
@@ -78,7 +79,7 @@ func (r *Runner) call(ctx context.Context, method string, repo Identity, args []
 		return fail(KindFailed, err)
 	}
 
-	problem := read(result.Stdout)
+	problem := read(result.Stdout, result.ExitCode)
 	switch {
 	case problem == nil:
 		return nil

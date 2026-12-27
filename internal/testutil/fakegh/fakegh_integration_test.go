@@ -209,6 +209,10 @@ func TestRules(t *testing.T) {
 	add("placeholder_of_the_name", query, "--hostname=h --include --field=name={repo}", "{repo}")
 	add("placeholder_of_the_branch", query, "--hostname=h --include --field=branch=x{branch}", "{branch}")
 	add("query_that_writes", query, "--hostname=h --include --raw-field=query=mutation{x}", "mutation")
+	add("query_from_a_file", query, "--hostname=h --include --field=query=@write.graphql", "=@")
+	add("query_from_standard_input", query, "--hostname=h --include --field=query=@-", "=@")
+	add("variable_from_a_file", query, "--hostname=h --include --field=owner=@gh/hosts.yml", "=@")
+	add("part_of_a_variable_from_a_file", query, "--hostname=h --include --field=names[]=@gh/hosts.yml", "=@")
 	add("other_method", rate, "--hostname=h --method=DELETE", "--method")
 	add("other_method_in_the_short_form", rate, "--hostname=h -XDELETE", "-XDELETE")
 	add("unknown_flag", list, "--repo=h/o/n --state=open --json=number --web", "--web")
@@ -234,6 +238,7 @@ func TestRules(t *testing.T) {
 	add("fine_with_the_glued_form", view, "12 -Rh/o/n --json=number", "")
 	add("fine_with_the_glued_form_and_a_sign", view, "12 -R=h/o/n --json=number", "")
 	add("fine_without_a_repository_for_api", rate, "--hostname=h", "")
+	add("fine_with_the_sign_inside_a_value", list, "--repo=h/o/n --state=open --search=author:@me --json=number", "")
 	for _, name := range tokenNames {
 		tests["token_in_"+name] = ruleTest{[]string{name + "=not-a-" + "token"}, []string{"pr", "view", "12", "--repo=h/o/n", "--json=number"},
 			"the environment has " + name}

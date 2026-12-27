@@ -101,8 +101,9 @@ var commands = map[string]command{
 }
 
 // refusedTexts may be in no argument. gh takes the first three from the current
-// directory, and a mutation writes.
-var refusedTexts = []string{"{owner}", "{repo}", "{branch}", "mutation"}
+// directory. A mutation writes. After "=@" comes the name of a file: gh api reads
+// the value of --field= from it, which could be a mutation or a file with a token.
+var refusedTexts = []string{"{owner}", "{repo}", "{branch}", "mutation", "=@"}
 
 var numberForm = regexp.MustCompile(`^[1-9][0-9]*$`)
 

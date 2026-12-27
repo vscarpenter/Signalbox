@@ -48,14 +48,17 @@ the real `gh` in a test.
 - A call that breaks a rule fails the test, even when the code under test drops the error. The fake refuses every
   command, flag and JSON field that section 6.3 does not have. It refuses a `gh pr` call without exactly one repository
   with host, owner and name, a `gh api` or `gh auth` call without exactly one `--hostname=`, a probe without
-  `--no-refresh`, a placeholder such as `{owner}`, a query with a mutation, and any call with a token variable.
+  `--no-refresh`, a placeholder such as `{owner}`, a query with a mutation, a value that begins with `@` and that `gh api`
+  would read from a file, and any call with a token variable.
 - The fake does not judge the values of the other flags, such as `--limit=0`. Compare the arguments in `Calls` for them.
 - The `PATH` holds no git either. Build the git fixture before the call of `fakegh.New`, and give the code under
   test a path of git that was found before it.
 - The canned answers are written by hand. Do not put a recording of a real answer there: it can hold a private
   name or a token.
 - Only `internal/collectors/ghrun` may start `gh`. A [scan of the source](../internal/collectors/ghrun/scan_test.go)
-  fails, with file and line, when other code that is not a test does.
+  fails, with file and line, when other code that is not a test does. It also reports a parameter, field or variable of
+  the type `proc.Tool` and another name for `proc.Spec`, because a third package could name `gh` there. The comment of
+  [`CallSites`](../internal/testutil/toolscan/toolscan.go) lists what it does not see.
 
 ## Time
 
