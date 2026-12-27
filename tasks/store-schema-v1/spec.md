@@ -1,0 +1,1408 @@
+# Store and data directory v1
+
+| Field | Value |
+|---|---|
+| Status | Proposed. The owner approves it at gate M0-18; the record of that gate is the approval, not this file. |
+| Recovery plan | **Not confirmed.** A person confirms section 8 at gate M0-18. |
+| Written | 2026-12-26, by task M0-13 |
+| Decisions assumed | D-03 (a), D-05 (a), D-06 (a), D-09 (a), D-11 (a), D-14 (a), D-15 (a): the defaults of the V1 plan |
+| Decision records | [ADR-0002](../../docs/adr/0002-sqlite-driver-and-cgo-off-builds.md), [ADR-0008](../../docs/adr/0008-migration-policy.md), [ADR-0009](../../docs/adr/0009-data-directory-and-process-model.md) |
+
+## 1. Scope
+
+This document fixes everything Signalbox keeps on disk: the data directory, the database file and its tables, how the
+daemon opens, migrates and backs it up, how other packages read and write it, and how a person gets lost data back.
+
+The [wire contract](../wire-contract-v1/spec.md) says what a client sees. This document says what is stored so that the
+daemon can show it again after a restart. Task cards named here are in `tasks/v1-plan/`.
+
+### 1.1 Out of scope
+
+| Subject | Covered by |
+|---|---|
+| Fields on the wire, id grammar, limits of text | [`tasks/wire-contract-v1/spec.md`](../wire-contract-v1/spec.md) (M0-10) |
+| Which card a worktree or a session belongs to, stage transitions | `tasks/wire-contract-v1/lifecycle.md` (M0-12) |
+| Which text is redacted before it is stored; the file with the hash of the operator session secret | `tasks/security-baseline/spec.md` (M0-14) |
+| What the collectors read, and their caps | `tasks/collectors/spec.md` (M0-15) |
+| Rules of holds, commands, escalations and idempotent actions | `tasks/control-plane/spec.md` (M2-01) |
+| Flags, exit codes and output of `serve`, `repo` and `status` | [`tasks/foundation-ci/spec.md`](../foundation-ci/spec.md) (M0-09) |
+| Code and SQL files; measurements of size and start-up time | The tasks of section 1.2; M0-26 |
+
+### 1.2 Tasks this spec covers
+
+| Task | Takes from here |
+|---|---|
+| M0-23 | Directory, modes, lock, runtime file, address resolution: sections 2.1 to 2.5 |
+| M0-24 | The two handles, pragmas, start-up checks: section 3 |
+| M0-25 | Migration rules, backup, version refusal: sections 4.1 and 4.2 |
+| M0-31 | Migration 0001 (section 5.3), the scoped store API and the patch per source (section 7) |
+| M0-32 | The write path: section 7.3 |
+| M0-35 | Start-up order, failure messages, simulate mode: sections 2.6, 3.3 and 3.4 |
+| M1-06 | Migration 0002: section 5.4 |
+| M1-07 | Migration 0003: section 5.5 |
+| M1-08 | Scoped queries, what the read model derives: sections 6 and 7 |
+| M1-09 | Which column each ingest method writes: sections 6.1 and 7.4 |
+| M1-10 | The audit log and its guards: section 5.4 |
+| M1-48 | The column groups of a task: section 7.4 |
+| M2-62 | Retention, backup and purge: sections 4.2 to 4.4 |
+
+Two more tasks take one thing each: M1-11 the name of the log file (section 2.2), M2-63 the messages of section 3.4.
+
+### 1.3 Acceptance criteria
+
+1. A database made by migrations 0001 to 0003 has exactly the tables of section 5.1, and each has the columns, keys,
+   indexes and triggers of sections 5.3 to 5.5.
+2. Every stored member of the wire contract has a column (section 6.1). M0-31 and M1-06 test that against this document.
+3. No table stores a value that the read model computes (section 6.2).
+4. No query runs without a repository scope or an explicit `AllRepos()` (section 7.2).
+5. Each start-up failure of section 3.4 ends with its message and exit status 1, and leaves the database as it was.
+6. A database with rows is backed up before a migration changes it, and the backup restores every row (sections 4.2,
+   8.3).
+7. No update, delete or replace of an audit row succeeds on any connection of the daemon (section 5.4).
+8. A person has confirmed the recovery plan before store code reaches `main` (section 8.5).
+
+### 1.4 Verification steps
+
+For this document, each run on SQLite 3.54.1 with the SQL taken out of this file. The results are in
+[`tasks/M0-13/todo.md`](../M0-13/todo.md).
+
+1. The three SQL blocks load in order, each in one transaction that also sets `user_version`.
+2. Statements that the keys, checks and triggers must refuse fail, and the matching correct ones succeed.
+3. Every member of the wire contract's stored types is in section 6.1 or 6.2, and every column named there exists.
+4. The restore block of section 8.3 brings back every row of a disposable database that a killed process left with a
+   write-ahead log.
+5. The purge block of section 4.4 removes one repository's rows and no other row.
+
+For the code, the tests named in the cards of the covered tasks. `make test-integration` runs them.
+
+### 1.5 Where the facts come from
+
+A statement about SQLite or the driver has one of three sources, and the text says which when it is not the second.
+
+| Source | Meaning |
+|---|---|
+| Plan review | Verified by the review of the plan, findings V2-16 to V2-19 and the runs on the driver of 2026-12-26 |
+| Run for this document | A scratch program on `modernc.org/sqlite` v1.64.0 with cgo off, linux/amd64, Go 1.27.5, umask 022; or `sqlite3` 3.54.1 |
+| SQLite documentation | Cited by page |
+
+What none of them settles is in section 11.
+
+## 2. Data directory
+
+### 2.1 Which directory
+
+| Order | Source | Note |
+|---|---|---|
+| 1 | `--data-dir <dir>` | An empty value is a usage error ([foundation spec](../foundation-ci/spec.md), section 8). |
+| 2 | `SIGNALBOX_HOME` | The directory itself, not its parent. An empty value counts as not set. |
+| 3 | `~/.signalbox` | From `os.UserHomeDir()`. |
+
+A relative path is made absolute against the working directory. Resolving creates nothing. Only `serve` creates the
+directory; `repo`, `status` and the hook never do.
+
+### 2.2 Files
+
+| Name | What it is | Made by |
+|---|---|---|
+| `signalbox.db` | The database. `signalbox.db-wal` and `signalbox.db-shm` belong to it while it is open and after a crash. | M0-24 |
+| `signalbox.lock` | The instance lock. Empty. Never deleted. | M0-23 |
+| `runtime.json` | How to reach the running daemon (section 2.4). | M0-23 |
+| `backups/` | Copies made before a migration (section 4.2). | M0-25 |
+| `wal-check.db` | Exists for a moment at start-up (section 3.3). | M0-24 |
+| `signalbox.log`, `signalbox.log.1` | The log and the one older file. One JSON object on each line, from `slog.JSONHandler`. | M1-11 |
+| `signalbox.sock` | The local socket. | M2-04 |
+
+M2-03 adds the file with the hash of the operator session secret; M0-14 names it. No file holds a GitHub token: `gh`
+keeps its own credentials, and Signalbox stores none (V2-19).
+
+### 2.3 Permissions
+
+| Object | Mode | Rule |
+|---|---|---|
+| The directory, `backups/` | 0700 | Created with this mode and an explicit chmod, so that the umask cannot loosen it. |
+| Every file | 0600 | The mode is there before the first byte: `O_CREATE\|O_EXCL` with 0600, then write. |
+
+- An existing directory is refused if it is a symbolic link, is not a directory, belongs to another user, or has any
+  group or other bit. The daemon says what to change and changes nothing itself.
+- `signalbox.db` is created empty with 0600 before the driver opens it. SQLite's own default is 0644 (V2-19). Run for
+  this document under umask 022: the driver then gives `-wal` and `-shm` 0600 as well. M0-24 repeats this as a test,
+  and its start-up check refuses a database file with a wider mode.
+
+### 2.4 Lock and runtime file
+
+The daemon takes an exclusive, non-blocking `flock` on `signalbox.lock` and holds it until it exits. The kernel frees
+the lock when the process dies, so a crash leaves nothing to clean up. Whether a daemon runs is decided by the lock
+alone, never by the pid in `runtime.json`.
+
+`runtime.json` holds one JSON object:
+
+```json
+{"pid": 41234, "address": "127.0.0.1:4310", "startedAt": "2026-12-26T16:29:03.250Z", "version": "1.0.0"}
+```
+
+| Member | Type | Meaning |
+|---|---|---|
+| `pid` | integer | For a person who looks at the file. No code decides by it. |
+| `address` | string | Host and port of the listener, without a scheme. The port is the bound one, also with `--port 0`. |
+| `startedAt` | string | Start time in the timestamp form of the wire contract, Go layout `2006-01-02T15:04:05.000Z` on the UTC time. |
+| `version` | string | `buildinfo.Version`, the text `signalbox version` prints. |
+
+- It is written after the listener accepts connections: to a temporary file in the same directory, mode 0600, then
+  renamed. It is removed on a clean exit.
+- A daemon that has the lock removes any `runtime.json` it finds before it goes on: it is left from a crash.
+- A reader ignores members it does not know. A missing, unreadable or malformed file means "no runtime file".
+
+### 2.5 Address resolution
+
+One function in `internal/datadir` returns the address and the source that supplied it. The first source that has a
+value wins.
+
+| Order | Source | Used by |
+|---|---|---|
+| 1 | A value the caller passes (a flag) | No V1 command has an address flag. |
+| 2 | `SIGNALBOX_ADDR`, as `host:port` | An empty value counts as not set. A value that is not `host:port` is an error, not a reason to go on. |
+| 3 | `address` of `runtime.json` | `repo` and `status` accept only this source. |
+| 4 | `127.0.0.1:4310` | - |
+
+From M2-04 on the CLI and the hook use the socket in the data directory, and the fourth row goes: a command must not
+talk to whatever program happens to listen on a well-known port.
+
+### 2.6 Simulate mode
+
+Section 8.4 of the [foundation spec](../foundation-ci/spec.md) lists the cases a person sees. The rules behind them
+(D-05, option a):
+
+| Rule | Value |
+|---|---|
+| Directory | `--data-dir` if given, else a new one from `os.MkdirTemp` with the prefix `signalbox-simulate-`. |
+| Never used | `SIGNALBOX_HOME` and `~/.signalbox`. They are not opened, created or read. |
+| Refused, exit 1 | A `--data-dir` that is `~/.signalbox` once symbolic links are followed, and one that already contains `signalbox.db`. Nothing in it changes. |
+| Removed | Only a directory the command made itself, and only on a clean shutdown. |
+| Everything else | As in live mode: the same modes, lock, runtime file, migrations and tables. |
+
+### 2.7 Process rules
+
+- One daemon for each data directory. The second one exits 1 (section 3.4).
+- V1 runs in the foreground. There is no `--daemon`, no pid file and no service file.
+- A port that is in use is an error that names the port. The daemon never takes another one.
+- The hook never starts a daemon.
+
+## 3. Opening the store
+
+### 3.1 Two handles
+
+`internal/store` opens one database file with two `*sql.DB` values.
+
+| Handle | Connections | Transactions | Used for |
+|---|---|---|---|
+| Writer | Exactly 1 (`SetMaxOpenConns(1)`) | `_txlock=immediate`: `BeginTx` takes the write lock at once | Migrations, and every write through the function of section 7.3 |
+| Reader | At most 4, all kept idle (`SetMaxIdleConns(4)`) | Deferred. One transaction gives one consistent view. | Every query |
+
+- In WAL mode readers do not block the writer and the writer does not block readers
+  ([sqlite.org/wal.html](https://www.sqlite.org/wal.html)). The one-connection writer puts writes in a queue inside the
+  daemon, so no write of the daemon meets a busy database.
+- No subprocess and no network call runs inside a transaction (V2-16).
+- A snapshot or a composed card that needs several queries runs them in one reader transaction.
+- While a handle is open, no code of the daemon opens `signalbox.db`, `-wal` or `-shm` itself, not even to read them.
+  On Unix the kernel drops all POSIX locks a process has on a file when the process closes any descriptor of it, so an
+  innocent `os.Open` and `Close` takes away SQLite's own locks (documentation of the driver,
+  `go doc modernc.org/sqlite.OFDLocking`). Modes are read with `os.Lstat`, copies are made with `VACUUM INTO`.
+- The driver ran clean under the race detector with 20 writers and 20 readers (plan review, v1.64.0, 2026-12-26). M0-24
+  repeats that as a test.
+
+**The path.** The data source name is built with `net/url`, never by joining strings:
+`url.URL{Scheme: "file", Path: abs, RawQuery: q.Encode()}`. The path comes from a flag, the environment or `HOME`; the
+parameters are constants. Joined as text, a directory name with `?` or `#` opened a database at another place without an
+error (plan review). Run for this document: a directory named `a ?#%41'b` works in the form above.
+
+**Strict pragmas.** `sqlite.StrictPragmas(true)` is called before the first connection. It holds for the whole process
+and makes the driver refuse a pragma value with a second statement in it. No parameter of the data source name does
+this, and an unknown parameter is ignored without an error (plan review).
+
+### 3.2 Pragmas
+
+Each is a `_pragma` parameter, because every one except `journal_mode` belongs to a connection and not to the file.
+
+| Pragma | Writer | Reader | Why |
+|---|---|---|---|
+| `journal_mode` | `WAL` | - | Stored in the file. The reader finds it set. |
+| `synchronous` | `FULL` | - | See below. |
+| `foreign_keys` | 1 | 1 | Off by default, for each connection (V2-16). |
+| `recursive_triggers` | 1 | 1 | Off by default. Without it `INSERT OR REPLACE` removed an audit row and no delete trigger ran (V2-18). |
+| `busy_timeout` | 5000 | 5000 | Milliseconds. For another program on the file, such as `sqlite3`. |
+| `secure_delete` | 1 | - | See below. |
+| `query_only` | - | 1 | A write on the reader handle fails: "attempt to write a readonly database". |
+
+At start-up the daemon reads `journal_mode`, `foreign_keys` and `recursive_triggers` back on both handles and refuses to
+start if one is not as in the table. The parameters are in the name, so every connection the pool opens later gets them.
+
+**`synchronous`.** With `FULL` a commit waits for one sync of the log. With `NORMAL` it does not, and a power loss can
+lose the last commits, though it cannot damage the file
+([sqlite.org/pragma.html](https://www.sqlite.org/pragma.html)). A lost commit here can be a freeze, an approval or an
+audit row, so the choice is `FULL`. The price is one sync for each commit, heartbeats included. It was not measured.
+If it turns out to matter on Linux, `sqlite.Fdatasync(true)` makes a sync cheaper without a change in durability
+(documentation of the driver); V1 does not set it. On macOS a sync does not empty the cache of the drive unless
+`fullfsync` is on; it stays off, so a power loss there can still lose the last commits. A crash of the daemon alone
+loses none.
+
+**`secure_delete`.** A deleted row otherwise stays readable in the file. Run for this document: of 50 deleted rows
+with a marker text, 50 copies were still in the file after a checkpoint with 0, and none with 1. A purge is what a
+person runs after a secret got into the database, so deleted text has to go.
+
+### 3.3 Start-up order
+
+Steps 1 to 6 change nothing in an existing database.
+
+| Step | What `serve` does | Refusal (section 3.4) |
+|---|---|---|
+| 1 | Resolve the directory. Create it if it is missing, else check it. | 1 |
+| 2 | Take the lock. Then remove what a crash left: `runtime.json`, `wal-check.db` and its two side files. | 2 |
+| 3 | Test WAL on a file of its own. Create `wal-check.db`, 0600; open it as the writer does; `journal_mode` must answer `wal`; create a scratch table and insert one row; run `PRAGMA wal_checkpoint`, which must answer busy 0 and as many pages copied as logged. Close it and remove it. | 3 |
+| 4 | If `signalbox.db` exists: check owner and mode of it, `-wal` and `-shm`. | 1 |
+| 5 | Open `signalbox.db` read-only (`mode=ro`) and compare `user_version` with the highest migration in the binary. | 4 |
+| 6 | On the same connection run `PRAGMA quick_check`, then close it. | 5 |
+| 7 | Create `signalbox.db` if it is missing, open the writer and the reader, read the pragmas back. | - |
+| 8 | Back up and migrate if a migration is pending (section 4). Then run `quick_check` again. | 5 |
+| 9 | Services, listener, `runtime.json`, the listening line ([foundation spec](../foundation-ci/spec.md), section 8.2). | - |
+
+- Step 3 uses its own file, so that the database of the user is not opened at all on a file system that cannot hold it,
+  gets no scratch table, and still counts as empty before its first migration.
+- Steps 5 and 6 are read-only because opening for writing is not neutral after a crash: the last connection that
+  closes copies the write-ahead log into the main file. Run for this document on a copy with a left `-wal`: read-only,
+  the log's rows were visible and both files stayed byte-identical; read-write, the main file changed.
+- `quick_check` reads the whole file. A database of 39 MB took 0.18 s from memory; a disk adds its read time.
+- A database file of 0 bytes passes both checks. It has version 0 and no table, and is migrated like a new one.
+
+### 3.4 Start-up failures
+
+Each prints one message on standard error after `signalbox serve: ` and ends with exit status 1. For the database, its
+side files and `backups/`, nothing is modified: no row, no schema object, no byte. Before a refusal the daemon may
+have created the directory and the lock file, and it removes its own `wal-check.db`. The read-only connection of steps
+5 and 6 may leave a `-shm` file and an empty `-wal`, which hold no data; SQLite removes them when the next writer
+closes.
+
+| # | Failure | Found by | Message |
+|---|---|---|---|
+| 1 | Loose permissions | Mode, type and owner of the directory and of the database files | `<path> has mode 0750, but it must be 0700; run: chmod 700 <path>`. For a file: `0600`. Also: `<path> is a symbolic link`, `<path> is not a directory`, `<path> belongs to another user`, each followed by `; signalbox does not use it` |
+| 2 | Another daemon holds the lock | `flock` | `another signalbox daemon is using <dir>` |
+| 3 | The file system does not support WAL | Step 3 | `the file system of <dir> does not support SQLite WAL mode; choose a directory on a local disk with --data-dir or SIGNALBOX_HOME` |
+| 4 | A newer schema | `user_version` is above the highest migration in the binary | `<dir>/signalbox.db has schema version 5, but this signalbox knows versions up to 3; start the newer signalbox` |
+| 5 | A failed `quick_check` | Step 6, or step 8 after a migration | `<dir>/signalbox.db is damaged (<first line of quick_check>); signalbox has not changed it. Newest backup: <path>`. Without one: `There is no backup in <dir>/backups` |
+
+The words may be polished by the tasks that write them. The paths, both versions, the modes and the path of the backup
+must stay: M2-63 compares them.
+
+**The newest backup** is the last name in the sort order of `backups/` that has the form of section 4.2. M0-24 reads
+the directory for its message and opens no backup. After step 8 the message names the backup that this start wrote;
+there the migration has changed the database, so it reads `was migrated to version <n> and fails quick_check` instead.
+
+**Why the daemon refuses a damaged file.** Finding V2-17 left open what a damaged file does; the plan's alternative is
+to move the file aside and start with an empty database and a banner. This document refuses:
+
+- The file is the only place of the holds. An empty database has none, so a frozen fleet would run again because a page
+  was damaged.
+- A person can often read most of a damaged file with `sqlite3`. That needs the original, in its place, with its `-wal`.
+- An empty board looks like a quiet fleet. An error does not.
+
+If the owner chooses the alternative at M0-18, these change: M0-24 (moves the file), M0-35 (goes on after the failure),
+M2-63 (its test and messages), and the wire contract, which has no member for the banner (M1-01).
+
+## 4. Migrations, backup, retention, purge
+
+### 4.1 Migrations
+
+| Rule | Value |
+|---|---|
+| Files | `internal/store/migrations/NNNN_<name>.sql`, four digits, from 0001 without a gap. Embedded as a directory. |
+| `README.md` in that directory | Tracked, so that the embed directive has a file before M0-31 adds 0001. States these rules. The runner ignores every name that does not end in `.sql`; a `.sql` name of another form is an error before anything runs. |
+| Version | `PRAGMA user_version` is the number of the last applied file. 0 is a new database. |
+| Transaction | Each file and its `user_version` commit together, on the writer. `user_version` rolls back with the transaction (V2-17). A file has no `BEGIN`, `COMMIT` or `PRAGMA` of its own. |
+| Direction | Forward only. No down files. Going back means restoring a backup (section 8.3). |
+| Newer database | Refused (section 3.4). |
+| Allowed statements | `CREATE TABLE`, `CREATE INDEX`, `CREATE TRIGGER`, `ALTER TABLE ... ADD COLUMN`. 0001 to 0003 only create. |
+| Everything else | A rebuild, a rename, a removal or a rewrite of rows needs its own spec with a recovery plan that the owner approved. |
+| After a merge | A file is never edited again, not even its comments. A mistake is corrected by the next number. |
+| Numbers | One task owns a number at a time. 0004 is the first free one after M1-07. |
+
+`ALTER TABLE` in SQLite can rename a table, and rename, add or drop a column. It cannot change a `CHECK`. That is why
+no `CHECK` in this schema lists the values of an enum: the wire contract lets every enum grow, and each new value
+would need a rebuild of the table. The Go types own the values.
+
+### 4.2 Backup
+
+| Rule | Value |
+|---|---|
+| When | Before the first pending migration, if the database has at least one table. Once for each start, not for each file. |
+| Name | `backups/<utc>-v<N>.db`. `<utc>` is `20060102T150405.000Z` from the injected clock, `<N>` the version before migrating. Example: `20261226T204100.250Z-v2.db`. Names sort by time. |
+| How | Create the target with `O_CREATE\|O_EXCL` and 0600, then `VACUUM INTO ?` with the path as a bound parameter. |
+| Failure | Remove the target, change nothing in the database, exit 1. An existing name is a failure: a backup is never overwritten. |
+| After | `quick_check` on the migrated database. |
+| Removal | Never by the daemon. A person may delete old files by hand. |
+
+- `VACUUM INTO` writes one consistent file, with the rows of the write-ahead log and with `user_version`. Copying
+  `signalbox.db` alone is not a backup: a database in WAL mode is up to three files (V2-17).
+- SQLite creates a missing target as 0644, and accepts an existing empty file (plan review). Run for this document: the
+  target kept 0600, and a second copy to the same name failed with "output file already exists".
+- The copy is in the journal mode `delete`. It becomes a WAL database when the daemon opens it.
+- `signalbox backup <path>` (M2-62) uses the same code with a path that a person chose.
+
+### 4.3 Retention
+
+| Rows | Kept | Removed by |
+|---|---|---|
+| `timeline_events` | 90 days: a row goes when `created_at < now - 7776000000`. A row that is exactly 90 days old stays. | The retention job (M2-62) |
+| `control_commands` | Until `expires_at < now` | The retention job (M2-62) |
+| `idempotency_keys` | 24 hours: until `expires_at < now` | The scheduler tick (M2-18, M2-10) |
+| `audit_log` | For ever. No code removes a row. | - |
+| All other tables | For ever, except by a purge | - |
+
+- **Cadence.** The retention job runs at the first scheduler tick after a start and then every 24 hours of the injected
+  clock. It removes at most 1000 rows in one transaction and repeats until none is left, so that a heartbeat never waits
+  for a long delete. The periods are constants.
+- Removing the last `lock_conflict` event of a conflict that lasts longer than 90 days makes the next collector pass
+  record it once more. That is accepted.
+- `spend_events` grows fastest. Run for this document: 310 bytes for a row with its indexes. A session that reports a
+  change every 30 seconds for eight hours adds about 0.3 MB, ten such sessions 3 MB a day. V1 removes none of it.
+
+### 4.4 Purge
+
+`signalbox purge --repo <id>` (M2-62) removes what the daemon collected about one repository. It runs in one
+transaction, in this order, because a row goes before the row it refers to:
+
+```sql
+-- :repo is the id of the repository
+DELETE FROM timeline_events    WHERE repo_id = :repo;
+DELETE FROM hold_acks          WHERE repo_id = :repo;
+DELETE FROM control_commands   WHERE repo_id = :repo;
+DELETE FROM holds              WHERE repo_id = :repo;
+DELETE FROM ingest_credentials WHERE repo_id = :repo;
+DELETE FROM idempotency_keys   WHERE repo_id = :repo;
+DELETE FROM spend_events       WHERE repo_id = :repo;
+DELETE FROM checks             WHERE repo_id = :repo;
+DELETE FROM changed_paths      WHERE repo_id = :repo;
+DELETE FROM escalations        WHERE repo_id = :repo;
+DELETE FROM merges             WHERE repo_id = :repo;
+DELETE FROM sessions           WHERE repo_id = :repo;
+DELETE FROM repo_health        WHERE repo_id = :repo;
+DELETE FROM tasks              WHERE repo_id = :repo;
+UPDATE repos SET merges_covered_from = NULL, merges_covered_to = NULL, ungated_bot_logins = '[]' WHERE id = :repo;
+```
+
+| Question | Answer |
+|---|---|
+| Active hold of the repository or of one of its tasks | The purge is refused. Release it first. |
+| Active fleet hold | Not a reason to refuse. It stays, and it covers the new cards. |
+| Open escalation of the repository | The purge is refused. |
+| The `repos` row | Stays, with its policy and thresholds. |
+| `audit_log` | Every row stays. The purge adds one: actor `cli`, channel `local_socket`, action `repo_purged`. |
+| Rows of other repositories | Untouched, also when one of their sessions was in this repository before (section 5.2). |
+| After the commit | `PRAGMA wal_checkpoint(TRUNCATE)`, so that the write-ahead log no longer holds the deleted text. |
+
+Two things a purge does not do, which the command says before it asks for confirmation: every file in `backups/`, and
+every copy a person made, still holds the rows; and a registered repository gets new cards at the next collector pass.
+
+## 5. Tables
+
+### 5.1 Tables and their scope
+
+| Table | Migration | Repository scope | Holds |
+|---|---|---|---|
+| `repos` | 0001 | `id` | Registered repositories with policy, audit values and thresholds |
+| `tasks` | 0001 | `repo_id` | One card for each repository, worktree and branch |
+| `sessions` | 0002 | `repo_id` | Agent sessions and the card each is attached to |
+| `checks` | 0002 | `repo_id` | Check proofs |
+| `escalations` | 0002 | `repo_id` | Requests for the operator, with their resolution |
+| `timeline_events` | 0002 | `repo_id`, null for a fleet event | What happened |
+| `changed_paths` | 0002 | `repo_id` | The changed-path set of each task |
+| `audit_log` | 0002 | `repo_id`, null for a fleet action | What was decided and by whom |
+| `holds` | 0003 | `repo_id`, null for a fleet hold | Pauses and kills, in force and released |
+| `hold_acks` | 0003 | `repo_id` | Which task confirmed which hold |
+| `control_state` | 0003 | Global: one counter orders the holds of every scope, so it cannot belong to one repository. | The control counter |
+| `control_commands` | 0003 | `repo_id` | What a runner has to be told, one row for each covered task |
+| `idempotency_keys` | 0003 | `repo_id`, null for a fleet request | Answers that a retry gets again |
+| `spend_events` | 0003 | `repo_id` | Reported counters over time |
+| `merges` | 0003 | `repo_id` | Merged pull requests |
+| `settings` | 0003 | Global: a setting applies to the daemon. A value for one repository is a column of `repos`. | Operator logins, default thresholds |
+| `repo_health` | 0003 | `repo_id` | State of the git and of the GitHub collector |
+| `ingest_credentials` | 0003 | `repo_id` | Hash of the credential of a runner for a task |
+
+### 5.2 Rules for all tables
+
+| Rule | Value |
+|---|---|
+| Strict tables | Every table is `STRICT`: a text in an integer column is an error. |
+| Ids | The text form of the wire contract, section 3.2. The store never makes or parses one. |
+| Times | `INTEGER`, Unix milliseconds, set by the server. Columns end in `_at`; the two of a period in `_from` and `_to`. |
+| Money | `INTEGER`, micro-USD. Columns end in `_micro_usd`. |
+| Booleans | `INTEGER` with a check for 0 and 1. |
+| Enums | `TEXT` with the wire value. No `CHECK` lists the values (section 4.1). A check names a value only where the rule is about that value, such as `stage <> 'needs_you'`. |
+| Lists and small objects | JSON text with a check on its type (section 5.6). A value that a query filters or joins on is a column or a table. |
+| Defaults | A default that a policy may change later is written by the insert, from a Go constant. SQL has only the defaults that cannot change: `'[]'`, 0, `'unmanaged'`, `'unknown'`, `'default'` and `''`. |
+| Upserts | `INSERT ... ON CONFLICT (...) DO UPDATE`. `REPLACE` is banned in every form: it deletes the old row. M0-31 scans the source for it. |
+| Text | Redacted before it reaches the store, by the rules of M0-14. |
+
+**Foreign keys stay inside one repository.** A row of a task refers to it by the pair `(task_id, repo_id)`, so its scope
+can never differ from the scope of its task. No foreign key is declared where a row can refer to a row of another
+repository, or outlive it:
+
+| Column | Why it has none |
+|---|---|
+| `spend_events.session_id`, `escalations.session_id`, `sessions.parent_session_id` | A session moves with its working directory, also to a card of another repository. A purge of the repository it moved to must neither fail on these rows nor remove them. |
+| The task, session, escalation, hold and command ids of `audit_log` | The audit row stays when the row it names is purged. |
+
+No foreign key has an `ON DELETE` action. Rows leave only by the two jobs of section 4, which name every table.
+
+### 5.3 Migration 0001
+
+```sql
+-- 0001_init.sql (M0-31)
+CREATE TABLE repos (
+  id                         TEXT    NOT NULL PRIMARY KEY,
+  source                     TEXT    NOT NULL,           -- Source: git, hook, api, simulator
+  git_common_dir             TEXT    NOT NULL UNIQUE,    -- canonical path, the identity. Not on the wire.
+  display_name               TEXT    NOT NULL,
+  local_path                 TEXT    NOT NULL,
+  default_branch             TEXT    NOT NULL,
+  github_host                TEXT,                       -- the three are null together
+  github_owner               TEXT,
+  github_name                TEXT,
+  registered_at              INTEGER NOT NULL,
+  updated_at                 INTEGER NOT NULL,
+  -- policy: value, source, time of the last change
+  task_budget_micro_usd      INTEGER CHECK (task_budget_micro_usd >= 0),
+  task_budget_source         TEXT    NOT NULL DEFAULT 'default',
+  task_budget_changed_at     INTEGER,
+  daily_budget_micro_usd     INTEGER CHECK (daily_budget_micro_usd >= 0),
+  daily_budget_source        TEXT    NOT NULL DEFAULT 'default',
+  daily_budget_changed_at    INTEGER,
+  protected_globs            TEXT    NOT NULL DEFAULT '[]' CHECK (json_type(protected_globs) = 'array'),
+  protected_globs_source     TEXT    NOT NULL DEFAULT 'default',
+  protected_globs_changed_at INTEGER,
+  require_ci                 INTEGER NOT NULL CHECK (require_ci IN (0, 1)),
+  require_ci_source          TEXT    NOT NULL DEFAULT 'default',
+  require_ci_changed_at      INTEGER,
+  required_checks            TEXT    NOT NULL DEFAULT '[]' CHECK (json_type(required_checks) = 'array'),
+  required_checks_source     TEXT    NOT NULL DEFAULT 'default',
+  required_checks_changed_at INTEGER,
+  loop_threshold             INTEGER NOT NULL CHECK (loop_threshold > 0),
+  loop_threshold_source      TEXT    NOT NULL DEFAULT 'default',
+  loop_threshold_changed_at  INTEGER,
+  overlap_ignore_globs       TEXT    NOT NULL CHECK (json_type(overlap_ignore_globs) = 'array'),
+  overlap_ignore_globs_source     TEXT NOT NULL DEFAULT 'default',
+  overlap_ignore_globs_changed_at INTEGER,
+  -- guardrail audit: one JSON object {value, source, checkedAtMs, reason} for each value
+  audit_branch_protection    TEXT    NOT NULL CHECK (json_type(audit_branch_protection) = 'object'),
+  audit_merge_queue          TEXT    NOT NULL CHECK (json_type(audit_merge_queue) = 'object'),
+  audit_ci_configured        TEXT    NOT NULL CHECK (json_type(audit_ci_configured) = 'object'),
+  audit_ungated_bots         TEXT    NOT NULL CHECK (json_type(audit_ungated_bots) = 'object'),
+  audit_personal_merges      TEXT    NOT NULL CHECK (json_type(audit_personal_merges) = 'object'),
+  ungated_bot_logins         TEXT    NOT NULL DEFAULT '[]' CHECK (json_type(ungated_bot_logins) = 'array'),
+  -- thresholds of this repository; null means the global setting. Not on the wire.
+  stale_after_ms             INTEGER CHECK (stale_after_ms > 0),
+  offline_after_ms           INTEGER CHECK (offline_after_ms > 0),
+  -- the period in which `merges` is complete; both null before the first complete listing. Not on the wire.
+  merges_covered_from        INTEGER,
+  merges_covered_to          INTEGER,
+  CHECK ((github_host IS NULL) = (github_owner IS NULL) AND (github_host IS NULL) = (github_name IS NULL)),
+  CHECK ((merges_covered_from IS NULL) = (merges_covered_to IS NULL))
+) STRICT;
+
+CREATE TABLE tasks (
+  id                       TEXT    NOT NULL PRIMARY KEY,
+  repo_id                  TEXT    NOT NULL REFERENCES repos (id),
+  source                   TEXT    NOT NULL,
+  branch                   TEXT    CHECK (branch <> ''),   -- null for a detached HEAD
+  worktree_path            TEXT    NOT NULL,
+  head_sha                 TEXT,
+  harness                  TEXT    NOT NULL DEFAULT 'unmanaged',
+  agent_id                 TEXT,                            -- declared by a runner
+  agent_role               TEXT,
+  git_author_name          TEXT,
+  git_author_email         TEXT,
+  github_actor             TEXT,
+  is_personal_account      INTEGER CHECK (is_personal_account IN (0, 1)),
+  title                    TEXT    NOT NULL,
+  stage                    TEXT    NOT NULL CHECK (stage <> 'needs_you'),
+  control_observed         TEXT,                            -- observed, ack_at and ack_via are null together
+  control_requested_at     INTEGER,
+  control_ack_at           INTEGER,
+  control_ack_via          TEXT,
+  control_sequence         INTEGER NOT NULL DEFAULT 0 CHECK (control_sequence >= 0),
+  health_flags             TEXT    NOT NULL DEFAULT '[]' CHECK (json_type(health_flags) = 'array'),
+  changed_outside_gate     INTEGER NOT NULL DEFAULT 0 CHECK (changed_outside_gate IN (0, 1)),
+  current_step             TEXT,
+  last_action              TEXT,
+  last_action_at           INTEGER,
+  last_heartbeat_at        INTEGER,
+  started_at               INTEGER NOT NULL,
+  completed_at             INTEGER,
+  updated_at               INTEGER NOT NULL,
+  diff_basis               TEXT    NOT NULL DEFAULT 'unknown',
+  diff_base_ref            TEXT,
+  diff_base_sha            TEXT,
+  diff_files_changed       INTEGER CHECK (diff_files_changed >= 0),
+  diff_insertions          INTEGER CHECK (diff_insertions >= 0),
+  diff_deletions           INTEGER CHECK (diff_deletions >= 0),
+  diff_files               TEXT    NOT NULL DEFAULT '[]' CHECK (json_type(diff_files) = 'array'),
+  diff_truncated           INTEGER NOT NULL DEFAULT 0 CHECK (diff_truncated IN (0, 1)),
+  pr_number                INTEGER,                         -- the four are null together
+  pr_url                   TEXT,
+  pr_head_sha              TEXT,
+  pr_draft                 INTEGER CHECK (pr_draft IN (0, 1)),
+  budget_cap_micro_usd     INTEGER CHECK (budget_cap_micro_usd >= 0),
+  skeleton_cost_micro_usd  INTEGER CHECK (skeleton_cost_micro_usd >= 0),  -- M0 only, see section 5.3
+  UNIQUE (id, repo_id),
+  CHECK ((control_observed IS NULL) = (control_ack_at IS NULL)
+     AND (control_observed IS NULL) = (control_ack_via IS NULL)),
+  CHECK ((pr_number IS NULL) = (pr_url IS NULL) AND (pr_number IS NULL) = (pr_head_sha IS NULL)
+     AND (pr_number IS NULL) = (pr_draft IS NULL))
+) STRICT;
+
+CREATE UNIQUE INDEX tasks_card_key ON tasks (repo_id, worktree_path, ifnull(branch, ''));
+```
+
+- **Card key.** One card for each repository, worktree and branch (D-06). A detached HEAD has no branch, and `UNIQUE`
+  treats two nulls as different, so the index uses `ifnull(branch, '')`. An upsert names the same expression in its
+  `ON CONFLICT`. The key covers cards in every stage: a branch that is used again in the same worktree gets its old
+  card back. If `lifecycle.md` (M0-12) rules otherwise, this index changes before M0-31 builds it.
+- **Values an insert has to give.** Each `audit_*` column starts as unknown: value null, source `not_checked`, no
+  time, and a reason. `require_ci`, `loop_threshold` and `overlap_ignore_globs` come from Go constants with the
+  defaults of the contract. A simulated repository has made-up absolute paths in `git_common_dir` and `local_path`;
+  nothing opens them.
+- **Full column sets.** 0002 and 0003 only add tables, so the columns that M2 fills are here from the start.
+- **`skeleton_cost_micro_usd`.** The M0 skeleton shows spend on a card (M0-31, M0-39), but sessions and spend events
+  arrive with 0002 and 0003. Until M1-09 a heartbeat writes its cost here. From M1-09 on it appends a spend event
+  instead, the read model adds those up, and nothing reads or writes this column again. The only databases of that
+  time are simulator ones.
+- **`merges_covered_from`, `merges_covered_to`.** The period in which every merge of the repository is in `merges`.
+  The first complete listing sets both; a later listing that reaches back to `merges_covered_to` moves only the end;
+  one that hit its cap before that sets a new start. M1-26 names the period in its reason, and M1-29 shows "unknown"
+  while both are null.
+- **Thresholds.** `stale_after_ms` and `offline_after_ms` override the settings of section 5.7 for one repository. No
+  V1 route sets them (M2-18).
+
+### 5.4 Migration 0002
+
+```sql
+-- 0002_core.sql (M1-06)
+CREATE TABLE sessions (
+  id                  TEXT    NOT NULL PRIMARY KEY,
+  task_id             TEXT    NOT NULL,                    -- the card it is attached to now
+  repo_id             TEXT    NOT NULL,
+  source              TEXT    NOT NULL,                    -- hook, api, simulator
+  harness             TEXT    NOT NULL,
+  harness_session_id  TEXT    NOT NULL,
+  parent_session_id   TEXT,                                -- no foreign key, see section 5.2
+  agent_id            TEXT,                                -- the harness's subagent id
+  agent_type          TEXT,
+  transcript_path     TEXT,                                -- not on the wire
+  cwd                 TEXT,
+  permission_mode     TEXT,
+  model               TEXT,
+  hook_version        TEXT,
+  cli_version         TEXT,
+  turn_state          TEXT    NOT NULL CHECK (turn_state <> 'none'),
+  started_at          INTEGER NOT NULL,
+  last_event_at       INTEGER NOT NULL,
+  ended_at            INTEGER,
+  FOREIGN KEY (task_id, repo_id) REFERENCES tasks (id, repo_id)
+) STRICT;
+
+CREATE UNIQUE INDEX sessions_harness_key ON sessions (harness, harness_session_id, ifnull(agent_id, ''))
+  WHERE source <> 'api';
+CREATE UNIQUE INDEX sessions_runner_key ON sessions (task_id, harness, harness_session_id, ifnull(agent_id, ''))
+  WHERE source = 'api';
+CREATE INDEX sessions_by_task ON sessions (task_id, started_at);
+CREATE INDEX sessions_by_repo ON sessions (repo_id);
+
+CREATE TABLE checks (
+  id          TEXT    NOT NULL PRIMARY KEY,
+  task_id     TEXT    NOT NULL,
+  repo_id     TEXT    NOT NULL,
+  source      TEXT    NOT NULL,                            -- CheckSource
+  name        TEXT    NOT NULL,
+  category    TEXT    NOT NULL,
+  status      TEXT    NOT NULL,
+  required    INTEGER NOT NULL CHECK (required IN (0, 1)),
+  commit_sha  TEXT,                                        -- null only for source signalbox
+  url         TEXT,
+  summary     TEXT    NOT NULL DEFAULT '',
+  updated_at  INTEGER NOT NULL,
+  UNIQUE (task_id, source, name),
+  FOREIGN KEY (task_id, repo_id) REFERENCES tasks (id, repo_id)
+) STRICT;
+
+CREATE INDEX checks_by_repo ON checks (repo_id);
+
+CREATE TABLE escalations (
+  id                       TEXT    NOT NULL PRIMARY KEY,
+  scope                    TEXT    NOT NULL,               -- task or repo
+  repo_id                  TEXT    NOT NULL REFERENCES repos (id),
+  task_id                  TEXT,
+  origin                   TEXT    NOT NULL,
+  kind                     TEXT    NOT NULL,
+  reason                   TEXT    NOT NULL,
+  urgency                  TEXT    NOT NULL,
+  title                    TEXT    NOT NULL,
+  prompt_for_human         TEXT    NOT NULL,
+  options                  TEXT    NOT NULL DEFAULT '[]' CHECK (json_type(options) = 'array'),
+  suggested_reply          TEXT,
+  links                    TEXT    NOT NULL DEFAULT '[]' CHECK (json_type(links) = 'array'),
+  request_tool_name        TEXT,                           -- null when the ask is not a tool call
+  request_input            TEXT,
+  request_input_truncated  INTEGER CHECK (request_input_truncated IN (0, 1)),
+  request_cwd              TEXT,
+  risk_level               TEXT    NOT NULL,
+  risk_basis               TEXT    NOT NULL,
+  risk_summary             TEXT    NOT NULL,
+  sensitive_paths          TEXT    NOT NULL DEFAULT '[]' CHECK (json_type(sensitive_paths) = 'array'),
+  external_side_effects    TEXT    NOT NULL DEFAULT '[]' CHECK (json_type(external_side_effects) = 'array'),
+  session_id               TEXT,                           -- the session that asks; no foreign key, see section 5.2
+  tool_call_id             TEXT,
+  input_hash               TEXT,                           -- set only for the pin of a hook permission
+  permission_mode          TEXT,                           -- of the session when it asked. Not on the wire yet.
+  client_key               TEXT,                           -- key of a runner's open. Not on the wire.
+  expected_head_sha        TEXT,
+  gate_deadline_at         INTEGER,
+  status                   TEXT    NOT NULL,
+  expiry_outcome           TEXT,
+  created_at               INTEGER NOT NULL,
+  resolved_at              INTEGER,
+  expired_at               INTEGER,
+  resolution_action        TEXT,
+  resolution_option_id     TEXT,
+  resolution_note          TEXT,
+  resolution_actor         TEXT,
+  resolution_reviewed_sha  TEXT,
+  resolution_delivered_at  INTEGER,
+  FOREIGN KEY (task_id, repo_id) REFERENCES tasks (id, repo_id),
+  CHECK ((scope = 'task') = (task_id IS NOT NULL)),
+  CHECK (tool_call_id IS NULL OR session_id IS NOT NULL),
+  CHECK (input_hash IS NULL OR tool_call_id IS NOT NULL),
+  CHECK ((request_tool_name IS NULL) = (request_input IS NULL)
+     AND (request_tool_name IS NULL) = (request_input_truncated IS NULL)),
+  CHECK ((status = 'resolved') = (resolved_at IS NOT NULL)
+     AND (status = 'resolved') = (resolution_action IS NOT NULL)
+     AND (status = 'resolved') = (resolution_actor IS NOT NULL)),
+  CHECK ((status = 'expired') = (expired_at IS NOT NULL)
+     AND (status = 'expired') = (expiry_outcome IS NOT NULL))
+) STRICT;
+
+CREATE UNIQUE INDEX escalations_tool_call ON escalations (session_id, tool_call_id) WHERE tool_call_id IS NOT NULL;
+CREATE UNIQUE INDEX escalations_client_key ON escalations (repo_id, ifnull(task_id, ''), client_key)
+  WHERE client_key IS NOT NULL;
+CREATE INDEX escalations_by_repo ON escalations (repo_id, created_at, id);
+CREATE INDEX escalations_open_by_task ON escalations (task_id, created_at, id) WHERE status = 'open';
+CREATE INDEX escalations_deadline ON escalations (gate_deadline_at)
+  WHERE status = 'open' AND gate_deadline_at IS NOT NULL;
+
+CREATE TABLE timeline_events (
+  id                 TEXT    NOT NULL PRIMARY KEY,
+  scope              TEXT    NOT NULL,                     -- task, repo or fleet
+  repo_id            TEXT    REFERENCES repos (id),        -- null for scope fleet
+  task_id            TEXT,
+  type               TEXT    NOT NULL,
+  summary            TEXT    NOT NULL,
+  escalation_id      TEXT    REFERENCES escalations (id),
+  conflict_task_ids  TEXT    CHECK (json_type(conflict_task_ids) = 'array'),  -- lock_conflict only, not on the wire
+  created_at         INTEGER NOT NULL,
+  FOREIGN KEY (task_id, repo_id) REFERENCES tasks (id, repo_id),
+  CHECK ((scope = 'fleet') = (repo_id IS NULL)),
+  CHECK ((scope = 'task') = (task_id IS NOT NULL)),
+  CHECK ((type = 'lock_conflict') = (conflict_task_ids IS NOT NULL))
+) STRICT;
+
+CREATE INDEX timeline_events_by_time ON timeline_events (created_at, id);
+CREATE INDEX timeline_events_by_repo ON timeline_events (repo_id, created_at, id);
+CREATE INDEX timeline_events_by_task ON timeline_events (task_id, created_at, id);
+CREATE INDEX timeline_events_by_escalation ON timeline_events (escalation_id) WHERE escalation_id IS NOT NULL;
+
+CREATE TABLE changed_paths (
+  task_id  TEXT NOT NULL,
+  path     TEXT NOT NULL,                                  -- the exact bytes git printed
+  repo_id  TEXT NOT NULL,
+  PRIMARY KEY (task_id, path),
+  FOREIGN KEY (task_id, repo_id) REFERENCES tasks (id, repo_id)
+) STRICT, WITHOUT ROWID;
+
+CREATE INDEX changed_paths_by_repo ON changed_paths (repo_id, path);
+
+CREATE TABLE audit_log (
+  id               TEXT    NOT NULL PRIMARY KEY,           -- prefix aud
+  occurred_at      INTEGER NOT NULL,                       -- set by the server
+  scope            TEXT    NOT NULL,                       -- task, repo or fleet
+  repo_id          TEXT    REFERENCES repos (id),          -- null for scope fleet
+  actor            TEXT    NOT NULL,                       -- set by the server
+  channel          TEXT    NOT NULL,                       -- set by the server
+  action           TEXT    NOT NULL,
+  outcome          TEXT    NOT NULL,                       -- done, refused or system
+  result_code      TEXT,                                   -- the error code of a refusal
+  -- the next five have no foreign key: a purge removes the rows they name, and the audit row stays
+  task_id          TEXT,
+  session_id       TEXT,
+  escalation_id    TEXT,
+  hold_id          TEXT,
+  command_id       TEXT,
+  option_id        TEXT,
+  idempotency_key  TEXT,
+  request          TEXT,                                   -- what was asked, after redaction
+  note             TEXT,
+  reason           TEXT,
+  field_name       TEXT,                                   -- a policy or budget change: one row for each field
+  old_value        TEXT,
+  new_value        TEXT,
+  pinned_sha       TEXT,
+  reviewed_sha     TEXT,
+  actual_sha       TEXT,
+  check_set        TEXT    CHECK (json_type(check_set) = 'array'),  -- the checks as they stood then
+  CHECK ((scope = 'fleet') = (repo_id IS NULL)),
+  CHECK (scope <> 'task' OR task_id IS NOT NULL)
+) STRICT, WITHOUT ROWID;
+
+CREATE INDEX audit_log_by_repo ON audit_log (repo_id, occurred_at, id);
+CREATE INDEX audit_log_by_time ON audit_log (occurred_at, id);
+
+CREATE TRIGGER audit_log_no_update BEFORE UPDATE ON audit_log
+BEGIN
+  SELECT RAISE(ABORT, 'audit_log is append-only: update refused');
+END;
+
+CREATE TRIGGER audit_log_no_delete BEFORE DELETE ON audit_log
+BEGIN
+  SELECT RAISE(ABORT, 'audit_log is append-only: delete refused');
+END;
+
+CREATE TRIGGER audit_log_no_replace BEFORE INSERT ON audit_log
+WHEN EXISTS (SELECT 1 FROM audit_log WHERE id = NEW.id)
+BEGIN
+  SELECT RAISE(ABORT, 'audit_log is append-only: replace refused');
+END;
+```
+
+- **Session key.** A hook session is known by its harness and its harness id, wherever it works, because it moves
+  between cards. A runner chooses its session id itself, and two runners may choose the same one, so for `api` the
+  card is part of the key; a runner session never moves.
+- **Escalation keys.** One row exists for each `(session_id, tool_call_id)`, and one for each `client_key` of a card
+  (or of the repository when there is no card). A retry finds the row in any status, so a retry that arrives late gets
+  the resolution and does not ask the person again (M2-07). The wire member `toolCallPin` is set only if `input_hash`
+  is: a runner's open can store the pair as its key without being pinned.
+- **`permission_mode`** of an escalation is the mode of the session when it asked. The contract has the mode on
+  `Session` only, where it changes with every event. M1-01 is to add the member (section 12).
+- **Conflict set.** `conflict_task_ids` is what a `lock_conflict` event recorded, as history. M1-21 compares the next
+  pass with the newest one of the task, so a restart records nothing twice. It is not the list on the card, which is
+  computed.
+- **`changed_paths.path`** holds the bytes that git printed. Run for this document: the driver stores and returns a
+  path that is not valid UTF-8 without a change. How such a path appears on the wire is for M0-15 to say.
+
+**The audit log.** The server sets `actor`, `channel` and `occurred_at`; a caller cannot (M1-10). Three triggers
+refuse an update, a delete and an insert with an id that exists. The third one holds even on a connection without
+`recursive_triggers`: run for this document, `INSERT OR REPLACE` failed with the pragma on and with it off. The pragma
+stays required, because it is what makes the delete trigger see a replace.
+
+Append-only is not tamper-evident. The triggers stop a mistake in the program. Any process that runs as the same user
+can open the file, drop the triggers and change a row, and nothing in the database would show it.
+
+### 5.5 Migration 0003
+
+```sql
+-- 0003_control.sql (M1-07)
+CREATE TABLE holds (
+  id                 TEXT    NOT NULL PRIMARY KEY,
+  scope              TEXT    NOT NULL,                     -- task, repo or fleet
+  repo_id            TEXT    REFERENCES repos (id),        -- null for scope fleet
+  task_id            TEXT,
+  reason             TEXT    NOT NULL,
+  stop_meaning       TEXT    NOT NULL,
+  actor              TEXT    NOT NULL,
+  note               TEXT,
+  created_at         INTEGER NOT NULL,
+  sequence           INTEGER NOT NULL CHECK (sequence > 0),  -- control counter when it was applied
+  released_at        INTEGER,                              -- null while the hold is in force
+  released_by        TEXT,
+  released_sequence  INTEGER,
+  FOREIGN KEY (task_id, repo_id) REFERENCES tasks (id, repo_id),
+  CHECK ((scope = 'fleet') = (repo_id IS NULL)),
+  CHECK ((scope = 'task') = (task_id IS NOT NULL)),
+  CHECK ((released_at IS NULL) = (released_by IS NULL) AND (released_at IS NULL) = (released_sequence IS NULL)),
+  CHECK (released_sequence > sequence)
+) STRICT;
+
+CREATE INDEX holds_in_force ON holds (scope, repo_id, task_id) WHERE released_at IS NULL;
+CREATE INDEX holds_by_repo ON holds (repo_id, created_at);
+
+CREATE TABLE hold_acks (
+  hold_id  TEXT    NOT NULL REFERENCES holds (id),
+  task_id  TEXT    NOT NULL,
+  repo_id  TEXT    NOT NULL,
+  ack_at   INTEGER NOT NULL,
+  ack_via  TEXT    NOT NULL,
+  PRIMARY KEY (hold_id, task_id),
+  FOREIGN KEY (task_id, repo_id) REFERENCES tasks (id, repo_id)
+) STRICT, WITHOUT ROWID;
+
+CREATE INDEX hold_acks_by_repo ON hold_acks (repo_id, task_id);
+
+CREATE TABLE control_state (                               -- one row, or none before the first hold
+  id                 INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+  counter            INTEGER NOT NULL CHECK (counter >= 0),
+  freeze_sequence    INTEGER NOT NULL CHECK (freeze_sequence BETWEEN 0 AND counter),
+  freeze_updated_at  INTEGER                               -- null until a repo or fleet hold changed
+) STRICT;
+
+CREATE TRIGGER control_state_never_falls BEFORE UPDATE ON control_state
+WHEN NEW.counter < OLD.counter OR NEW.freeze_sequence < OLD.freeze_sequence
+BEGIN
+  SELECT RAISE(ABORT, 'control_state: the control counter never falls');
+END;
+
+CREATE TRIGGER control_state_no_delete BEFORE DELETE ON control_state
+BEGIN
+  SELECT RAISE(ABORT, 'control_state: the control counter is never removed');
+END;
+
+CREATE TABLE control_commands (
+  id            TEXT    NOT NULL PRIMARY KEY,
+  task_id       TEXT    NOT NULL,
+  repo_id       TEXT    NOT NULL,
+  sequence      INTEGER NOT NULL CHECK (sequence > 0),
+  intent        TEXT    NOT NULL,
+  stop_meaning  TEXT,
+  hold_id       TEXT    REFERENCES holds (id),
+  created_at    INTEGER NOT NULL,
+  expires_at    INTEGER NOT NULL,
+  ack_at        INTEGER,
+  ack_via       TEXT,
+  UNIQUE (task_id, sequence),
+  FOREIGN KEY (task_id, repo_id) REFERENCES tasks (id, repo_id),
+  CHECK ((ack_at IS NULL) = (ack_via IS NULL))
+) STRICT;
+
+CREATE INDEX control_commands_by_repo ON control_commands (repo_id);
+CREATE INDEX control_commands_by_expiry ON control_commands (expires_at);
+CREATE INDEX control_commands_by_hold ON control_commands (hold_id) WHERE hold_id IS NOT NULL;
+
+CREATE TRIGGER control_commands_sequence_rises BEFORE INSERT ON control_commands
+WHEN NEW.sequence <= (SELECT max(sequence) FROM control_commands WHERE task_id = NEW.task_id)
+BEGIN
+  SELECT RAISE(ABORT, 'control_commands: the sequence of a task must rise');
+END;
+
+CREATE TABLE idempotency_keys (
+  key           TEXT    NOT NULL PRIMARY KEY,
+  repo_id       TEXT    REFERENCES repos (id),             -- null for a fleet request
+  request_hash  TEXT    NOT NULL,
+  status_code   INTEGER NOT NULL,
+  body          TEXT    NOT NULL,                          -- the answer as it was sent, after redaction
+  created_at    INTEGER NOT NULL,
+  expires_at    INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX idempotency_keys_by_expiry ON idempotency_keys (expires_at);
+CREATE INDEX idempotency_keys_by_repo ON idempotency_keys (repo_id) WHERE repo_id IS NOT NULL;
+
+CREATE TABLE spend_events (
+  seq                 INTEGER NOT NULL PRIMARY KEY,        -- order of insertion; no wire id
+  session_id          TEXT    NOT NULL,                    -- no foreign key, see section 5.2
+  task_id             TEXT    NOT NULL,                    -- the card of the session when the event arrived
+  repo_id             TEXT    NOT NULL,
+  recorded_at         INTEGER NOT NULL,
+  source              TEXT    NOT NULL CHECK (source <> 'none'),
+  cost_micro_usd      INTEGER CHECK (cost_micro_usd >= 0),
+  tokens_input        INTEGER CHECK (tokens_input >= 0),   -- the four are null together
+  tokens_output       INTEGER CHECK (tokens_output >= 0),
+  tokens_cache_read   INTEGER CHECK (tokens_cache_read >= 0),
+  tokens_cache_write  INTEGER CHECK (tokens_cache_write >= 0),
+  reason              TEXT,                                -- why cost_micro_usd is null
+  FOREIGN KEY (task_id, repo_id) REFERENCES tasks (id, repo_id),
+  CHECK ((tokens_input IS NULL) = (tokens_output IS NULL) AND (tokens_input IS NULL) = (tokens_cache_read IS NULL)
+     AND (tokens_input IS NULL) = (tokens_cache_write IS NULL)),
+  CHECK (cost_micro_usd IS NOT NULL OR tokens_input IS NOT NULL)
+) STRICT;
+
+CREATE INDEX spend_events_by_session ON spend_events (session_id, seq);
+CREATE INDEX spend_events_by_repo ON spend_events (repo_id, recorded_at);
+
+CREATE TRIGGER spend_events_never_fall BEFORE INSERT ON spend_events
+BEGIN
+  SELECT RAISE(ABORT, 'spend_events: a cumulative value fell inside one session')
+  WHERE NEW.cost_micro_usd < (
+      SELECT cost_micro_usd FROM spend_events
+      WHERE session_id = NEW.session_id AND cost_micro_usd IS NOT NULL ORDER BY seq DESC LIMIT 1)
+    OR EXISTS (
+      SELECT 1 FROM (
+        SELECT tokens_input AS i, tokens_output AS o, tokens_cache_read AS r, tokens_cache_write AS w
+        FROM spend_events
+        WHERE session_id = NEW.session_id AND tokens_input IS NOT NULL ORDER BY seq DESC LIMIT 1)
+      WHERE NEW.tokens_input < i OR NEW.tokens_output < o OR NEW.tokens_cache_read < r OR NEW.tokens_cache_write < w);
+END;
+
+CREATE TABLE merges (
+  repo_id          TEXT    NOT NULL REFERENCES repos (id),
+  pr_number        INTEGER NOT NULL,
+  task_id          TEXT,                                   -- null: no known worktree had the branch
+  pr_created_at    INTEGER NOT NULL,
+  merged_at        INTEGER NOT NULL,
+  merged_by_login  TEXT,                                   -- null when GitHub names nobody
+  recorded_at      INTEGER NOT NULL,
+  PRIMARY KEY (repo_id, pr_number),
+  FOREIGN KEY (task_id, repo_id) REFERENCES tasks (id, repo_id)
+) STRICT;
+
+CREATE INDEX merges_by_time ON merges (merged_at);
+CREATE INDEX merges_by_task ON merges (task_id) WHERE task_id IS NOT NULL;
+
+CREATE TABLE settings (
+  key         TEXT    NOT NULL PRIMARY KEY,
+  value       TEXT    NOT NULL CHECK (json_valid(value)),
+  source      TEXT    NOT NULL,                            -- detected or operator
+  updated_at  INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE repo_health (
+  repo_id          TEXT    NOT NULL REFERENCES repos (id),
+  source           TEXT    NOT NULL,                       -- git or github
+  state            TEXT    NOT NULL,                       -- CollectorState
+  reason           TEXT,
+  last_success_at  INTEGER,
+  last_attempt_at  INTEGER,
+  updated_at       INTEGER NOT NULL,
+  PRIMARY KEY (repo_id, source),
+  CHECK (state <> 'ok' OR reason IS NULL)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE ingest_credentials (
+  task_id             TEXT    NOT NULL,
+  client_key          TEXT    NOT NULL,
+  repo_id             TEXT    NOT NULL,
+  credential_hash     TEXT    NOT NULL UNIQUE,             -- never the credential
+  current_session_id  TEXT    REFERENCES sessions (id),    -- the session the latest upsert of this key named
+  created_at          INTEGER NOT NULL,
+  PRIMARY KEY (task_id, client_key),
+  FOREIGN KEY (task_id, repo_id) REFERENCES tasks (id, repo_id)
+) STRICT, WITHOUT ROWID;
+
+CREATE INDEX ingest_credentials_by_repo ON ingest_credentials (repo_id);
+CREATE INDEX ingest_credentials_by_client_key ON ingest_credentials (client_key);
+```
+
+- **Spend.** The key under which a cumulative value may not fall is the **session**, not the task: a second session on
+  the same card counts from zero, and the contract adds the sessions up (section 7.3 of the wire contract). The
+  trigger compares a new row with the newest row of its session that has a value, separately for the cost and for the
+  tokens. Equal values pass. A null cost is not compared.
+- **Spend rows are complete.** When a report leaves out the cost or the tokens, the writer copies the last known value
+  of the session into the new row. The newest row of a session then carries its totals. A cost becomes null only with
+  a `reason`, when a model has no price.
+- **Spend and a moved session.** `task_id` and `repo_id` name the card at the time of the event. The cost of a card is
+  summed over the sessions attached to it now. For a figure of a day and a repository, the difference between two
+  consecutive rows of a session belongs to the repository of the later row.
+- **Control counter.** One counter for the daemon, which rises with every hold applied or released (section 7.4 of the
+  wire contract). It has its own row because no other row keeps it: commands expire, and a purge removes holds. The
+  two triggers refuse a fall and a removal. The row is written with the first hold; without a row the counter and the
+  freeze sequence are 0 and `FreezeState.updatedAt` is the start time of the daemon.
+- **Released holds** keep their row. "In force" means `released_at IS NULL`.
+- **Acknowledgement of a standing hold.** A hold can still cover a task when its command has expired. `hold_acks`
+  records the acknowledgement by hold and task. The same transaction sets the `control_*` columns of the task, which
+  the card shows. An acknowledgement of a command writes both as well, so a later question "who confirmed this freeze"
+  has one answer.
+- **Commands** carry the value of the counter as their sequence. A fleet hold gives every covered task a row with the
+  same sequence, so the sequence is unique for a task and not for the table.
+- **Merges** have a null task when no known worktree had the branch.
+- **Health.** The git and the GitHub collector each write their own row, so a good git pass cannot clear a GitHub
+  reason. A missing row reads as `unavailable` with the reason "No collector pass has finished yet".
+- **Credentials.** One for each task and client key, issued on the first upsert of the pair, also when the card
+  existed. Only the hash is stored. `current_session_id` is the session that a heartbeat without a session id means.
+
+### 5.6 JSON columns
+
+Members have the names of the wire type. A time inside JSON is an integer whose name ends in `Ms`.
+
+| Column | Content |
+|---|---|
+| `repos.audit_*` | One audit value: `value` (true, false or null), `source`, `checkedAtMs` (or null), `reason` (or null) |
+| `repos.protected_globs`, `required_checks`, `overlap_ignore_globs`, `ungated_bot_logins` | List of strings, in the order saved |
+| `tasks.health_flags` | List of `HealthState` values, without `healthy`, in enum order |
+| `tasks.diff_files` | List of `DiffFile` |
+| `escalations.options`, `links` | Lists of `EscalationOption` and `EscalationLink` |
+| `escalations.sensitive_paths`, `external_side_effects` | Lists of strings |
+| `timeline_events.conflict_task_ids` | List of task ids, sorted |
+| `audit_log.check_set` | List of `{name, source, status, commitSha}`, sorted by name and source |
+| `settings.value` | See section 5.7 |
+
+```json
+{
+  "audit_ci_configured": {
+    "value": null, "source": "not_checked", "checkedAtMs": null, "reason": "No check runs have been read yet"
+  },
+  "check_set": [
+    {
+      "name": "unit-tests", "source": "github", "status": "pass",
+      "commitSha": "46673dd0000000000000000000000000000000aa"
+    }
+  ]
+}
+```
+
+### 5.7 Settings
+
+| Key | Value | Without a row | Written by | Read by |
+|---|---|---|---|---|
+| `operator_github_logins` | List of logins | Unknown: `isPersonalAccount` is null | M1-26, once, source `detected` | M1-26 |
+| `stale_after_ms` | Integer | 300000 (5 minutes) | No V1 task | M2-18 |
+| `offline_after_ms` | Integer | 900000 (15 minutes) | No V1 task | M2-18 |
+| `enforcement_window_ms` | Integer | The default of the hook spec (M2-39) | No V1 task | M2-51 |
+
+No V1 route or command changes a setting. A person who wants another value stops the daemon and writes the row with
+`sqlite3`, source `operator`. An unknown key is ignored.
+
+### 5.8 Tables that come later
+
+`transcript_chunks` (M3-08) and the read offsets of the inbox files (M3-07) arrive with their epics, as additive
+migrations. V1 does not create them, and M1-07 tests that they are absent.
+
+## 6. Contract members
+
+### 6.1 Contract members and their columns
+
+"By name" means the member in snake case: `lastActionAt` is `last_action_at`, `budgetCapMicroUsd` is
+`budget_cap_micro_usd`. "Nested" members are the types of other rows of this table.
+
+| Type | Table | By name | Under another name | Not a column of its own |
+|---|---|---|---|---|
+| `Repo` | `repos` | `id`, `displayName`, `localPath`, `defaultBranch`, `registeredAt` | - | `github` (nested), `policy` (nested), `audit` (nested) |
+| `RepoGitHub` | `repos` | - | `host`: `github_host`, `owner`: `github_owner`, `name`: `github_name` | - |
+| `RepoPolicy` | `repos` | - | - | `taskBudget` (nested), `dailyBudget` (nested), `protectedGlobs` (nested), `requireCiForMerge` (nested), `requiredChecks` (nested), `loopThreshold` (nested), `overlapIgnoreGlobs` (nested) |
+| `PolicyMoney` | `repos` | - | `valueMicroUsd`: `task_budget_micro_usd`, `source`: `task_budget_source`, `changedAt`: `task_budget_changed_at`; the same with `daily_budget_` | - |
+| `PolicyFlag` | `repos` | - | `value`: `require_ci`, `source`: `require_ci_source`, `changedAt`: `require_ci_changed_at` | - |
+| `PolicyCount` | `repos` | - | `value`: `loop_threshold`, `source`: `loop_threshold_source`, `changedAt`: `loop_threshold_changed_at` | - |
+| `PolicyList` | `repos` | - | `value`: `protected_globs`, `source`: `protected_globs_source`, `changedAt`: `protected_globs_changed_at`; the same with `required_checks` and `overlap_ignore_globs` | - |
+| `RepoAudit` | `repos` | - | `hasBranchProtection`: `audit_branch_protection`, `hasMergeQueue`: `audit_merge_queue`, `ciConfigured`: `audit_ci_configured`, `ungatedBotsDetected`: `audit_ungated_bots`, `ungatedBots`: `ungated_bot_logins`, `personalLoginMergesDetected`: `audit_personal_merges` | - |
+| `AuditValue` | `repos` | - | - | `value` (JSON), `source` (JSON), `checkedAt` (JSON), `reason` (JSON) |
+| `RepoHealth` | `repo_health` | `repoId`, `updatedAt` | - | `git` (nested), `github` (nested) |
+| `CollectorHealth` | `repo_health` | `state`, `reason`, `lastSuccessAt`, `lastAttemptAt` | - | - |
+| `TaskCard` | `tasks` | `id`, `repoId`, `source`, `branch`, `worktreePath`, `headSha`, `harness`, `title`, `stage`, `healthFlags`, `currentStep`, `lastAction`, `lastActionAt`, `lastHeartbeatAt`, `startedAt`, `completedAt`, `budgetCapMicroUsd` | - | `agent` (nested), `sessions` (nested), `control` (nested), `enforcement` (nested), `checks` (nested), `diffStat` (nested), `pullRequest` (nested), `cost` (nested) |
+| `AgentIdentity` | `tasks` | `agentId`, `agentRole`, `gitAuthorName`, `gitAuthorEmail`, `githubActor`, `isPersonalAccount` | - | - |
+| `Session` | `sessions` | `id`, `taskId`, `repoId`, `harness`, `harnessSessionId`, `source`, `parentSessionId`, `agentId`, `agentType`, `cwd`, `permissionMode`, `model`, `turnState`, `startedAt`, `lastEventAt`, `endedAt` | - | `evidence` (nested) |
+| `EnforcementEvidence` | `sessions` | `hookVersion`, `cliVersion` | - | - |
+| `Enforcement` | `tasks` | `changedOutsideGate` | - | - |
+| `PullRequest` | `tasks` | - | `number`: `pr_number`, `url`: `pr_url`, `headSha`: `pr_head_sha`, `draft`: `pr_draft` | - |
+| `Cost` | `spend_events` | `source`, `costMicroUsd`, `reason` | `updatedAt`: `recorded_at` | `tokens` (nested) |
+| `TokenCounts` | `spend_events` | - | `input`: `tokens_input`, `output`: `tokens_output`, `cacheRead`: `tokens_cache_read`, `cacheWrite`: `tokens_cache_write` | - |
+| `Control` | `tasks` | - | `observed`: `control_observed`, `requestedAt`: `control_requested_at`, `ackAt`: `control_ack_at`, `ackVia`: `control_ack_via`, `sequence`: `control_sequence` | - |
+| `Hold` | `holds` | `id`, `scope`, `repoId`, `taskId`, `reason`, `stopMeaning`, `actor`, `note`, `createdAt` | - | - |
+| `FreezeState` | `control_state` | - | `sequence`: `freeze_sequence`, `updatedAt`: `freeze_updated_at` | - |
+| `ControlCommand` | `control_commands` | `id`, `taskId`, `sequence`, `intent`, `stopMeaning`, `holdId`, `createdAt`, `expiresAt`, `ackAt`, `ackVia` | - | - |
+| `CheckProof` | `checks` | `id`, `taskId`, `name`, `category`, `status`, `source`, `required`, `commitSha`, `url`, `summary`, `updatedAt` | - | - |
+| `DiffStat` | `tasks` | - | `basis`: `diff_basis`, `baseRef`: `diff_base_ref`, `baseSha`: `diff_base_sha`, `filesChanged`: `diff_files_changed`, `insertions`: `diff_insertions`, `deletions`: `diff_deletions`, `files`: `diff_files`, `truncated`: `diff_truncated` | - |
+| `DiffFile` | `tasks` | - | - | `path` (JSON), `oldPath` (JSON), `status` (JSON), `insertions` (JSON), `deletions` (JSON), `binary` (JSON) |
+| `Escalation` | `escalations` | `id`, `scope`, `taskId`, `repoId`, `origin`, `kind`, `reason`, `urgency`, `title`, `promptForHuman`, `options`, `suggestedReply`, `links`, `expectedHeadSha`, `gateDeadlineAt`, `status`, `expiryOutcome`, `createdAt`, `resolvedAt`, `expiredAt` | - | `request` (nested), `blastRadius` (nested), `toolCallPin` (nested), `resolution` (nested) |
+| `EscalationOption` | `escalations` | - | - | `id` (JSON), `label` (JSON), `action` (JSON), `payload` (JSON), `style` (JSON), `effect` (JSON), `budgetCapMicroUsd` (JSON) |
+| `EscalationLink` | `escalations` | - | - | `label` (JSON), `url` (JSON) |
+| `EscalationRequest` | `escalations` | - | `toolName`: `request_tool_name`, `input`: `request_input`, `inputTruncated`: `request_input_truncated`, `cwd`: `request_cwd` | - |
+| `BlastRadius` | `escalations` | `riskLevel`, `externalSideEffects` | `basis`: `risk_basis`, `summary`: `risk_summary`, `sensitivePathsTouched`: `sensitive_paths` | - |
+| `ToolCallPin` | `escalations` | `sessionId`, `toolCallId`, `inputHash` | - | - |
+| `EscalationResolution` | `escalations` | - | `action`: `resolution_action`, `optionId`: `resolution_option_id`, `note`: `resolution_note`, `actor`: `resolution_actor`, `reviewedHeadSha`: `resolution_reviewed_sha`, `deliveredAt`: `resolution_delivered_at` | - |
+| `TimelineEvent` | `timeline_events` | `id`, `scope`, `repoId`, `taskId`, `type`, `summary`, `escalationId`, `createdAt` | - | - |
+
+`RepoHealth.updatedAt` is the later one of the two rows. The members of `Cost` are computed over the newest rows of the
+sessions (section 5.5). A blast radius is stored for an escalation only: it is what the person saw when deciding.
+
+### 6.2 Not stored
+
+These members of the read model have no column. The classes are those of section 4.4 of the wire contract.
+
+| Class | Members | Why |
+|---|---|---|
+| Derived, by the read model (M1-08) and the policy packages | `TaskCard.turnState`, `TaskCard.healthState`, `TaskCard.capabilities`, `TaskCard.blastRadius`, `TaskCard.openEscalationIds`, `TaskCard.effectiveCapMicroUsd`, `TaskCard.conflictingTaskIds`, `Control.desired`, `Control.holds`, `Control.advisoryText`, `Control.heldLabel`, `FreezeState.fleetFrozen`, `FreezeState.holds`, `Enforcement.mode`, `Enforcement.badge`, `Enforcement.lastCheckedAt`, `CheckProof.matchesHead`, `RepoHealth.localOnly`, `Escalation.gate`, `Escalation.resolvable`, `Escalation.allowedActions`, `Escalation.unresolvableReason`, `Escalation.resolutionChannel` | A stored copy could differ from the rows it comes from. The stage `needs_you` is in this class too: the check on `tasks.stage` refuses it. |
+| Runtime state | `Escalation.waiterAttached`, `EnforcementEvidence.lastHookEventAt`, `EnforcementEvidence.lastGateEventAt`, `EnforcementEvidence.gateRoundTripSeen`, `EnforcementEvidence.failMode` | True only for the running daemon. |
+| Constant in V1 | `RepoPolicy.dailyBudgetEnforced` (false), `RepoPolicy.identityPolicy` (`warn`), `AgentIdentity.tokenScopeSummary` (null), `TaskCard.claimedPaths` (empty) | A column arrives with the feature that sets it. |
+
+**`failMode` gets no column.** Every hook exchange carries it again, and until the first exchange after a start the
+badge says `gate_offline` whatever the fail mode was. A stored value could only be an old one. The table of the
+contract stands as it is.
+
+Types that are not stored at all: `ServerMeta`, the metric types, `Capability`, `TaskDiff`, `FilePatch`, `MergeGate`,
+`GateBlocker`, and every request and response type of the contract's section 8. They are built for one answer.
+
+In memory only, and not on the wire either:
+
+| Value | After a restart |
+|---|---|
+| Transcript offsets and the ids of the messages already counted (M2-53) | The transcript is read again from its start. The first totals can be below the stored ones; such a row is not written (M2-54). |
+| Counters of the loop detector (M2-19) | They start at 0. A loop that goes on is found again after as many failures as the threshold says. |
+| The waiter registry (M2-08) and stream clients | A hook or a runner attaches again; a browser gets a new snapshot. |
+
+### 6.3 Stored and not on the wire
+
+| Column | Needed by |
+|---|---|
+| `repos.git_common_dir`, `repos.source` | Identity of a repository (M1-17) |
+| `repos.stale_after_ms`, `offline_after_ms`, `merges_covered_from`, `merges_covered_to` | M2-18; M1-26 and M1-29 |
+| `sessions.transcript_path` | M2-53 |
+| `escalations.permission_mode`, `client_key`; `session_id` and `tool_call_id` without an `input_hash` | M2-48; M2-07 |
+| `timeline_events.conflict_task_ids` | M1-21 |
+| `holds.sequence`, `released_at`, `released_by`, `released_sequence` | M2-14 |
+| `updated_at` of `repos` and `tasks` | A person who looks into the file |
+| `changed_paths`, `hold_acks`, `idempotency_keys`, `spend_events`, `merges`, `settings`, `ingest_credentials`, `audit_log` | As sections 5.4 and 5.5 say |
+
+## 7. Store API
+
+### 7.1 Packages
+
+| Package | Holds | May be imported by |
+|---|---|---|
+| `internal/datadir` | Directory, lock, runtime file, address resolver | `internal/cli`, `internal/client`, `serve` |
+| `internal/store` | `Open`, `Close`, the migration runner, scoped queries, `Audit()` | Any package that reads |
+| `internal/store/storewrite` | Upserts and other writes. Every function takes a write transaction. | `internal/ingest` only |
+| `internal/store/readmodel` | Composes cards and other read-model types (M1-08) | Any package that reads |
+| `internal/store/migrations` | The SQL files, `README.md`, the embed directive | `internal/store` |
+
+`internal/store` converts between `domain` types and columns. No other package sees a column name or an integer time.
+A key or constraint that fails becomes a typed error of the package, never a driver error.
+
+### 7.2 Scope of a query
+
+- Every query method hangs off a scope: `store.Tasks(repoID)`, `store.Sessions(repoID)` and so on. An empty id is an
+  error.
+- A read over all repositories starts at `store.AllRepos()`, for example `store.AllRepos().Tasks()`. There is no third
+  way.
+- `Settings()` and the control counter have no scope, because their tables are global. `Audit()` pages by repository,
+  and by `AllRepos()` with the fleet rows.
+- A lookup by id returns "not found" for a row of another repository.
+- Lists are ordered by time and then by id. Paging is keyset paging on that pair, with an opaque cursor.
+
+### 7.3 Writes
+
+`internal/ingest` exports one function (working name `Commit`, M0-32). It is the only way to write and the only way to
+publish on the stream:
+
+1. Take the ordering mutex.
+2. Open an immediate transaction on the writer.
+3. Run the function of the caller with a write handle. It returns the events to publish.
+4. Commit. On an error or a panic roll back, publish nothing and return the error.
+5. Publish the events, then release the mutex. So the stream has the order of the commits.
+
+These write through it: the ingest methods (M0-32, M1-09, M1-48), the audit store (M1-10), registration (M1-17),
+operator logins (M1-26), `internal/escalation` (M2-08), `actions.Execute` (M2-10), `internal/holds` (M2-14, M2-16),
+the scheduler (M2-18), policy and budget (M2-21), spend from transcripts (M2-54), and retention and purge (M2-62). An
+import test of M0-32 fails when a package outside `internal/ingest` imports `storewrite`. Migrations are the one
+exception: they run before the service exists.
+
+An action and its audit row are in one transaction. If the audit row cannot be written, the action has not happened.
+
+### 7.4 Patches of a task
+
+An upsert takes a patch: a set of columns with values. An insert writes every column, from the patch or its default. A
+conflict updates only the columns the patch names, plus `updated_at`. What a source could not read is not in its
+patch, so it stays as it was.
+
+| Patch | Columns of `tasks` | Written by |
+|---|---|---|
+| Insert only | `id`, `repo_id`, `source`, `started_at` | M0-32 |
+| Git facts | `branch`, `worktree_path`, `head_sha`, `git_author_name`, `git_author_email` | M1-18, M1-26 |
+| Change facts | All `diff_*` columns, and the rows of `changed_paths` | M1-19 |
+| Pull request facts | All `pr_*` columns, `github_actor`, `is_personal_account` | M1-23, M1-26 |
+| Agent report | `harness`, `title`, `agent_id`, `agent_role`, `current_step`, `last_action`. The server sets `last_action_at` and `last_heartbeat_at` with it. | M2-06, M2-45, M2-46 |
+| Lifecycle | `stage`, `completed_at`, and `sessions.turn_state` | `ApplyLifecycle` (M1-48) and nothing else |
+| Health | `health_flags` | M1-48, for M2-18 to M2-20 |
+| Gate cross-check | `changed_outside_gate` | M2-52 |
+| Control | All `control_*` columns | M2-14, M2-16, M2-49 |
+| Operator | `budget_cap_micro_usd` | M2-21 |
+
+The simulator stands in for the agent and for the collectors, so its patches have the columns of both.
+
+## 8. Recovery plan
+
+**Not confirmed.** A person reads this section at gate M0-18 and confirms it, or says what is missing. The owner's
+standing approval to go on with the plan does not count as that confirmation.
+
+### 8.1 Affected records
+
+| What goes wrong | Records at risk | Records that are safe |
+|---|---|---|
+| A migration fails with an error | None. The transaction rolls back; `user_version` stays. | All |
+| The process or the machine stops during a migration | None: SQLite rolls the open transaction back at the next open. | All |
+| A migration succeeds and is wrong | The new tables and columns it made. The policy of section 4.1 allows no change of old rows, so a file that keeps to it cannot damage them. | The state before it is in the backup. |
+| The database file is damaged (disk, another program) | Every table | What the newest backup holds |
+| Somebody deletes or moves `signalbox.db` | Every table. The daemon takes a missing file for a first start and makes an empty database without a message. | What the newest backup holds |
+| A power loss on macOS, or on a disk that ignores a sync | The last commits | Everything before them |
+| A bug in the retention job | `timeline_events`, `control_commands` | The backups that hold them |
+| `signalbox purge --repo` on the wrong repository | Everything collected about it: cards, sessions, proofs, escalations, spend, merges | Its registration and policy, its audit rows, and every other repository |
+| **A restore** | Everything written after the backup | What the backup holds |
+
+A backup is written only when an update brings a new migration. Between two updates there is none unless a person runs
+`signalbox backup` (M2-62). A daemon that is started again builds cards, checks, pull requests and new merges from git
+and GitHub. It cannot build these again: holds, escalations and their resolutions, audit rows, policy values, budget
+caps, spend history, timeline events.
+
+### 8.2 Detection
+
+| Check | Finds | Does not find |
+|---|---|---|
+| `PRAGMA quick_check` at every start and after a migration | Damaged pages, broken rows, a value that breaks a `CHECK` or `NOT NULL` | A wrong value that is well formed. It does not compare indexes with their tables ([sqlite.org/pragma.html](https://www.sqlite.org/pragma.html)). |
+| `user_version` at every start | A database of a newer binary | - |
+| The error of the migration runner, with the name of the file | A failed migration | - |
+| An error of a query while the daemon runs | Damage since the start, in a page that is read | Damage in a page that is not read |
+
+Each of the first three ends the start with one message and exit status 1; section 3.4 has the words for the first two.
+No automatic repair follows.
+
+### 8.3 Restore
+
+Two files are needed: the backup, and a `signalbox` binary that knows its version. After a failed update that is the
+**old** binary, or a corrected new one; the same new binary would run the same migration again.
+
+1. **Stop the daemon**: Ctrl-C in its terminal, or a TERM signal. Wait until `serve` has ended. From M1-44 on,
+   `signalbox status` with the same `--data-dir` then answers "daemon not running".
+2. **Choose the backup.** The message of the daemon names the newest one. `N` in `-v<N>.db` is the version it has.
+3. **Run these commands.** Set the two paths first. They copy the backup beside the database, check the copy, move the
+   present files away and put the copy in their place. If the backup is missing or damaged they stop before anything is
+   moved.
+
+```sh
+D="$HOME/.signalbox"
+B="$D/backups/20261226T204100.250Z-v2.db"
+(
+  set -eu
+  umask 077
+  K="$D/damaged-$(date -u +%Y%m%dT%H%M%SZ)"
+  cp "$B" "$D/restored.db"
+  test "$(sqlite3 "$D/restored.db" 'PRAGMA quick_check;')" = ok
+  mkdir "$K"
+  for f in signalbox.db signalbox.db-wal signalbox.db-shm; do
+    if [ -e "$D/$f" ]; then mv "$D/$f" "$K/"; fi
+  done
+  mv "$D/restored.db" "$D/signalbox.db"
+  sqlite3 "$D/signalbox.db" 'PRAGMA user_version; PRAGMA quick_check; PRAGMA foreign_key_check;'
+)
+```
+
+4. **Read the output.** It must be two lines: the number `N` of the backup, then `ok`. A further line names a broken
+   foreign key. With any other output, or none, do not start the daemon: beside a missing `signalbox.db` it would make
+   an empty one. Keep all files and try the next older backup.
+5. **Start the daemon** with the binary from above. If a migration is pending it writes a new backup first.
+6. **Look at what the backup did not know.** If a freeze or a pause was in force, apply it again: holds of after the
+   backup are gone, and holds that were released since are back. Escalations that were resolved since are open again.
+   An action may be repeated, because its idempotency key is gone.
+7. **Keep the `damaged-` directory** until nothing is missing. No command removes it.
+
+- All three files move together. If the old `-wal` stayed beside the restored file, SQLite would find a log that
+  belongs to another database.
+- `sqlite3` has to be 3.38 or newer: the tables are `STRICT` and use JSON functions. Without it, leave out the two
+  lines that call it. The daemon runs `quick_check` itself at the start, and `od -An -tu1 -j60 -N4 "$B"` prints the
+  version of a backup as four bytes, for example `0 0 0 2`.
+- M0-25 tests the same steps in Go on a disposable database:
+  `should_restore_identical_rows_when_backup_file_is_opened`. It also runs the commands above once by hand and records
+  the output. M1-06, M1-07 and M2-63 repeat that on the real schema.
+
+### 8.4 Irreversible steps
+
+| Step | What is lost | Way back |
+|---|---|---|
+| `signalbox purge --repo` | The rows of section 4.4 | Only a backup from before it, which takes the whole database back to that time |
+| Retention | `timeline_events` older than 90 days, expired commands and keys | Only an older backup |
+| Redaction before a write | The original text | None, by design |
+| A restore | What was written after the backup | The `damaged-` directory, as far as `sqlite3` can read it |
+| Deleting a file in `backups/` by hand | That copy | None |
+| A migration, once new rows are written | The old schema version | A restore, which loses the new rows |
+
+A purge is not the way to destroy a leaked secret alone. The backups still hold it, so the secret has to be revoked
+where it was issued.
+
+### 8.5 Confirmation
+
+| Question for the person at M0-18 | Answer |
+|---|---|
+| Are the records of section 8.1 the ones whose loss would hurt, and is any missing? | Open |
+| Is it right that the daemon refuses a damaged database and changes nothing (section 3.4)? | Open |
+| Could you follow section 8.3 alone, at a bad moment? | Open |
+| Are the irreversible steps of section 8.4 acceptable, above all that nothing backs up a database between two updates? | Open |
+
+Until these have an answer, store work may go on locally, the confirmation is an open "Needs decision" note, and nobody
+suggests a merge of store code into `main`.
+
+## 9. Defaults and owner decisions
+
+### 9.1 Decisions this document assumes
+
+| Decision | Assumed | Shows in | Under another option |
+|---|---|---|---|
+| D-03 | (a) Go 1.27, `modernc.org/sqlite` v1.64.0, `modernc.org/libc` v1.80.1 | Section 3; ADR-0002 | Another driver changes the data source name, the pragma parameters and the strict mode. The tables stay. |
+| D-05 | (a) The simulator uses its own throwaway database | Section 2.6 | With the database of the user, simulated rows need a filter in every query and a clean-up, and a reset deletes user data. |
+| D-06 | (a) One card for each repository, worktree and branch | `tasks_card_key`; `sessions.task_id` | One card for each session: `sessions` merges into `tasks`, and the index goes. |
+
+### 9.2 Defaults set by this document
+
+Each row is a choice that the plan, its review and the product spec leave open. The owner approves it with this
+document, or changes it at M0-18.
+
+| Default | Where | Source | What changes otherwise |
+|---|---|---|---|
+| The daemon refuses a damaged database; it does not move it aside and start empty | 3.4 | The cards of M0-13, M0-24 and M2-63. V2-17 leaves corruption handling open. | M0-24, M0-35, M2-63, and a banner member in the wire contract |
+| `synchronous=FULL` on the writer | 3.2 | This document. V2-16 asks to record the choice. | `NORMAL` saves a sync for each commit; a power loss can then undo the last freeze or approval. |
+| `secure_delete=1` on the writer | 3.2 | This document | Without it a purge leaves the text in free pages of the file until SQLite reuses them. |
+| Busy timeout 5000 ms; four reader connections | 3.1, 3.2 | This document | Numbers |
+| WAL is tested on `wal-check.db`, before the database is opened | 3.3 | This document. The cards put a scratch table into the check and leave its place open. | A table in the database of the user, and a statement that removes it at every start |
+| Version and `quick_check` are read on a read-only connection | 3.3 | This document | After a crash a refused start would still copy the log into the main file. |
+| The names `signalbox.db`, `signalbox.lock`, `runtime.json`, `signalbox.log`, `signalbox.sock`, `wal-check.db`, `SIGNALBOX_ADDR` and the members of `runtime.json` | 2.2, 2.4, 2.5 | This document. The plan asks it for names. | Names |
+| Backup names carry milliseconds and are never removed by the daemon | 4.2 | This document | A limit on their number deletes user data by itself. |
+| A missing database is a first start, also when `backups/` has files | 8.1 | This document. The plan names five start-up failures, and this is none of them. | M0-24 refuses instead, and a person who wants to start over has to move `backups/` away. |
+| The retention job runs once a day, 1000 rows in a transaction | 4.3 | This document. The periods are from V2-17. | Numbers |
+| Sessions, escalations, spend events and merges are kept for ever | 4.3 | This document. The plan names no period. | A period needs a rule for metrics and for the sum on the card. |
+| A fleet hold does not block a purge | 4.4 | This document. The card of M2-62 names holds of the repository. | A purge is impossible during a freeze. |
+| Foreign keys stay inside one repository; three references to a session have none | 5.2 | This document | With them, a purge fails or removes rows of another repository when a session has moved. |
+| No `CHECK` lists enum values | 4.1, 5.2 | This document, from the contract's rule that enums grow | Every new enum value needs a table rebuild. |
+| The card key covers finished cards | 5.3 | This document, from D-06 | `lifecycle.md` (M0-12) can ask for a new card when a branch is used again; the index then covers open cards only. |
+| A column for the spend of the M0 skeleton | 5.3 | This document. M0-31 and M0-39 show spend before spend events exist. | Without it M0 cards show no spend, and M0-31, M0-32 and M0-39 change. |
+| The key of a cumulative counter is the session; a late `NULL` cost is not compared | 5.5 | V2-12 asks for spend records; the contract refuses a fall inside a session | With the task as key, a second session on a card is refused. |
+| One escalation row for each tool call and client key, in any status | 5.4 | The card of M2-07 | With open rows only, a late retry asks the person again. |
+| `hold_acks` and `control_state` as tables of their own | 5.5 | This document. The plan asks for a place and names none. | Two more kinds of keys in `settings`, without a guard |
+| `failMode` is not stored | 6.2 | The contract and the card of M2-51 | A column in `sessions`, and a move in section 4.4 of the contract |
+| Thresholds are settings that no command changes | 5.7 | The card of M2-18 | A route and a form |
+
+### 9.3 Needs decision
+
+1. **Confirm the recovery plan** (section 8.5). Only a person can.
+2. **A damaged database**: refuse, as written, or move aside and start empty (section 3.4). The default is to refuse.
+
+## 10. Findings and decisions
+
+| Id | Addressed in section |
+|---|---|
+| V2-12 | 5 (all tables with columns), 5.8, 6.2 (nothing derived is stored), 7.2 (scope in the API) |
+| V2-16 | 3.1 to 3.3 (writer, readers, pragmas for each connection, the write and checkpoint test) |
+| V2-17 | 3.4, 4.1 to 4.3 (versions, backup, damage, retention), 2.6 (simulator database), 8 |
+| V2-18 | 5.4 (server-set actor and time, append-only by trigger, not tamper-evident) |
+| V2-19 | 2.2 and 2.3 (modes, no GitHub token), 3.1 (constant parameters), 4.4 (purge) |
+| V2-22 | 2 (directory, lock, runtime file, address, port, foreground) |
+| D-03 | 9.1, ADR-0002 |
+| D-05 | 2.6, 9.1 |
+
+The plan assigns no product requirement to this task. Lines 293 to 296 of the product spec (storage requirements) are
+met by sections 3.2 and 5; the list of tables there grows by the ones V2-12 found missing.
+
+## 11. Unverified statements
+
+| Statement | Where | Settled by |
+|---|---|---|
+| The modes of `-wal` and `-shm` on macOS. On Linux they were 0600. | 2.3 | M0-24; the macOS job of M2-65 |
+| Two opens of the lock file in one process conflict under `flock` | 2.4 | M0-23, M2-65 |
+| What `journal_mode` answers on a file system without WAL support. No such file system was available. WAL on a Windows drive in WSL2 is part of this. | 3.3 | M2-66, in the platform table |
+| Cost of `synchronous=FULL` for each heartbeat on a real disk | 3.2 | M0-26 may add it to its measurements; no test depends on it |
+| Size of the binary and start-up time with the driver linked | ADR-0002 | M0-26 |
+| `quick_check` of a database of 1 GB on a disk | 3.3 | Nobody yet. From the run above, about 5 seconds plus reading. |
+
+## 12. Follow-ups for other tasks
+
+| For | What |
+|---|---|
+| M1-01 | Add `Escalation.permissionMode`; the column exists. In section 4 of the contract the row "Stored rows" names M0-23 where M0-31 is meant. Section 4.4 there classes as stored whatever its tables do not name; types that are built for one answer (section 6.2) are neither. |
+| M0-24 | Read the modes with `os.Lstat`, never through an opened file (section 3.1). The card runs the scratch-table check last. Section 3.3 runs it first and on its own file, runs `quick_check` on a read-only connection, and adds `secure_delete` and `query_only`. |
+| M0-25 | The card lets `Migrate` refuse a newer database after `Open`. Section 3.3 compares the version before a writer opens. Its test holds in both cases. |
+| M0-31, M0-32, M1-09 | The heartbeat writes `skeleton_cost_micro_usd` until M1-09 appends spend events and stops. |
+| M1-07 | The table list has `hold_acks` and `control_state` in addition to the card. `control_commands` has intent, stop meaning and hold in place of "type, payload and delivery columns", because the contract has no payload. Its sequence comes from the control counter, not from the insert. |
+| M1-08, M1-48 | The turn state is a column of `sessions`. The turn state of a card is derived. |
+| M1-29, M0-15 | Spend of a day and a repository from `spend_events`: section 5.5. |
+| M2-01 | Whether one client key may hold credentials for two tasks. The contract says that a key always names the same task; the primary key allows more. |
+| M2-20 | The cost of a task is the sum over its sessions, not its newest row. |
+| M2-54 | Do not write a row whose totals are below the stored ones after a restart. |
+| M2-62 | Checkpoint after a purge; purge `idempotency_keys` too, whose stored answers can hold cards. |
