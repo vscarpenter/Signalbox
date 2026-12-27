@@ -187,6 +187,14 @@ func (w *walker) filter(name, value string) string {
 	return cut(filtered, len(filtered)-maxTail) + Marker
 }
 
+// merge adds what other counts to r.
+func (r *Report) merge(other Report) {
+	for kind, n := range other.Counts {
+		r.add(kind, n)
+	}
+	r.RanOut = r.RanOut || other.RanOut
+}
+
 // unquote decodes a JSON string that the decoder has read. The one error that
 // is left says that a part of it became U+FFFD.
 func unquote(raw []byte) string {

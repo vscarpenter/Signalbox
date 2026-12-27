@@ -6,6 +6,7 @@ import (
 	"maps"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"unicode"
 )
@@ -163,6 +164,23 @@ func TestJSONTwice(t *testing.T) {
 				t.Errorf("text %d: a second walk changed it (%v), reported %+v or failed: %v", i, string(twice) != string(once), report, err)
 			}
 		}
+	})
+}
+
+func TestConcurrentWalks(t *testing.T) {
+	t.Run("should_give_identical_results_when_one_redactor_walks_for_many_goroutines", func(t *testing.T) {
+		var group sync.WaitGroup
+		for range 8 {
+			group.Go(func() {
+				for _, c := range secretCases() {
+					document, report, err := redactor.JSON(quoted(c.text()))
+					if string(document) != string(quoted(c.want())) || report.Counts[c.kind] != 1 || err != nil {
+						t.Errorf("%s: another result than from one goroutine", c.name)
+					}
+				}
+			})
+		}
+		group.Wait()
 	})
 }
 

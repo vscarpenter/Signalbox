@@ -66,13 +66,6 @@ func (r *Report) add(kind Kind, n int) {
 	r.Counts[kind] += n
 }
 
-func (r *Report) merge(other Report) {
-	for kind, n := range other.Counts {
-		r.add(kind, n)
-	}
-	r.RanOut = r.RanOut || other.RanOut
-}
-
 // A Redactor holds the compiled pattern list. It never changes, so any number
 // of goroutines may use one Redactor. Only New makes a usable one: every method
 // of another one panics.

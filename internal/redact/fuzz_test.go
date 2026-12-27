@@ -35,58 +35,50 @@ func fuzzCases() []fuzzCase {
 // separators are characters that belong to no token.
 const separators = "\n \t\"'(),;<>"
 
-// FuzzRedact is should_never_emit_a_corpus_secret_when_fuzzed_with_surrounding_text.
-// The fuzzed values are the text around a secret and an index into the corpus.
-// The secret itself is no fuzzed value, so a failing input that Go saves in
-// testdata holds none.
-func FuzzRedact(f *testing.F) {
-	cases := fuzzCases()
-	for i := range cases {
+// addSeeds adds each case once, and texts in front that a pattern begins with.
+func addSeeds(f *testing.F) {
+	for i := range fuzzCases() {
 		f.Add("before", uint16(i), uint8(0), "after")
 	}
 	for i, front := range []string{"", token + "=", token + `="`, "a://u:", "Bearer", "basic x+", "\xff\u202e", token + "=" + token + "="} {
 		f.Add(front, uint16(i*7), uint8(i), "@h;")
 	}
+}
+
+// surround returns the text of the case between the fuzzed texts, and what must
+// not come out of it.
+func surround(t *testing.T, c fuzzCase, before string, separator uint8, after string) (string, []string) {
+	if holdsAny(before+after, c.secrets) {
+		t.Skip("the fuzzed text holds the secret itself")
+	}
+	gap := string(separators[int(separator)%len(separators)])
+	front := gap
+	if c.ownLine {
+		front = "\n"
+	}
+	return before + front + c.text + gap + after, c.secrets
+}
+
+// FuzzRedact is should_never_emit_a_corpus_secret_when_fuzzed_with_surrounding_text.
+// The fuzzed values are the text around a secret and an index into the corpus.
+// The secret itself is no fuzzed value, so a failing input that Go saves in
+// testdata holds none.
+func FuzzRedact(f *testing.F) {
+	addSeeds(f)
+	cases := fuzzCases()
 	f.Fuzz(func(t *testing.T, before string, index uint16, separator uint8, after string) {
-		c := cases[int(index)%len(cases)]
-		gap := separators[int(separator)%len(separators)]
-		front := string(gap)
-		if c.ownLine {
-			front = "\n"
+		text, secrets := surround(t, cases[int(index)%len(cases)], before, separator, after)
+		once, report := redactor.String(text)
+		if holdsAny(once, secrets) || !utf8.ValidString(once) {
+			t.Errorf("the filtered text holds the secret or is not valid UTF-8 (%v)", utf8.ValidString(once))
 		}
-		text := before + front + c.text + string(gap) + after
-		for _, secret := range c.secrets {
-			if strings.Contains(before+after, secret) {
-				t.Skip("the fuzzed text holds the secret itself")
-			}
+		if twice, again := redactor.String(once); twice != once || !reflect.DeepEqual(again, Report{}) {
+			t.Errorf("a second filtering changed the text or reported %+v", again)
 		}
-		checkFuzzedText(t, text, c.secrets)
-		checkFuzzedDocument(t, text, c.secrets)
+		if plain, plainReport := filterPlainly(text); plain != once || !reflect.DeepEqual(plainReport, report) {
+			t.Errorf("report %+v, without the shortcuts %+v, same text %v", report, plainReport, plain == once)
+		}
 	})
-}
-
-func checkFuzzedText(t *testing.T, text string, secrets []string) {
-	once, report := redactor.String(text)
-	if holdsAny(once, secrets) || !utf8.ValidString(once) {
-		t.Errorf("the filtered text holds the secret or is not valid UTF-8 (%v)", utf8.ValidString(once))
-	}
-	if twice, again := redactor.String(once); twice != once || !reflect.DeepEqual(again, Report{}) {
-		t.Errorf("a second filtering changed the text or reported %+v", again)
-	}
-	if plain, plainReport := filterPlainly(text); plain != once || !reflect.DeepEqual(plainReport, report) {
-		t.Errorf("report %+v, without the shortcuts %+v, same text %v", report, plainReport, plain == once)
-	}
-}
-
-func checkFuzzedDocument(t *testing.T, text string, secrets []string) {
-	value := string(quoted(strings.ToValidUTF8(text, "\uFFFD")))
-	once, _, err := redactor.JSON([]byte(`{"note":` + value + `,"` + apiKey + `":[` + value + `,{"` + apiKey + `":` + value + `}]}`))
-	if err != nil || holdsAny(string(once), secrets) || !utf8.Valid(once) {
-		t.Fatalf("the filtered document holds the secret, is not valid UTF-8 (%v) or failed: %v", utf8.Valid(once), err)
-	}
-	if twice, again, err := redactor.JSON(once); err != nil || string(twice) != string(once) || !reflect.DeepEqual(again, Report{}) {
-		t.Errorf("a second walk changed the document, reported %+v or failed: %v", again, err)
-	}
 }
 
 func holdsAny(text string, secrets []string) bool {

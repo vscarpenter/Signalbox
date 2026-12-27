@@ -215,9 +215,7 @@ func TestConcurrentUse(t *testing.T) {
 			group.Go(func() {
 				for _, c := range secretCases() {
 					text, report := redactor.String(c.text())
-					document, inDocument, err := redactor.JSON(quoted(c.text()))
-					if text != c.want() || report.Counts[c.kind] != 1 || inDocument.Counts[c.kind] != 1 ||
-						string(document) != string(quoted(c.want())) || err != nil {
+					if text != c.want() || report.Counts[c.kind] != 1 {
 						t.Errorf("%s: another result than from one goroutine", c.name)
 					}
 				}
