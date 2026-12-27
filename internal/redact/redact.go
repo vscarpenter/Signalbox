@@ -105,6 +105,9 @@ func (r *Redactor) String(text string) (string, Report) {
 	for range maxPasses {
 		replaced := false
 		for _, rule := range rules {
+			if rule.isLast && replaced {
+				break
+			}
 			next, n := rule.replace(text)
 			report.add(rule.kind, n)
 			text, replaced = next, replaced || n > 0

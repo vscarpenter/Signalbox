@@ -33,8 +33,9 @@ func (e *SyntaxError) Error() string {
 //
 // A string value of 6 characters or more under a name such as "api_key" is
 // replaced as a whole, unless it is a reference to a variable or holds a
-// command substitution. The control and direction characters of section 12.2 of
-// the security baseline are written as \u escapes, wherever they stand.
+// command substitution. The strings of an array stand under the name of the
+// member that holds the array. The control and direction characters of section
+// 12.2 of the security baseline are written as \u escapes, wherever they stand.
 //
 // The error is a *SyntaxError, and then there is no document.
 func (r *Redactor) JSON(document []byte, typed ...string) ([]byte, Report, error) {
@@ -88,7 +89,7 @@ type walker struct {
 
 // A level is an object or an array that is open, or the document itself.
 type level struct {
-	name  string // the member whose value comes next; empty in an array
+	name  string // the member whose value comes next, or that holds the array
 	typed bool   // the strings here are left alone
 }
 
@@ -150,7 +151,7 @@ func (w *walker) write(kind jsontext.Kind, raw []byte, isName bool) {
 	case jsontext.KindBeginObject:
 		w.levels = append(w.levels, level{})
 	case jsontext.KindBeginArray:
-		w.levels = append(w.levels, level{typed: top.typed})
+		w.levels = append(w.levels, *top)
 	case jsontext.KindEndObject, jsontext.KindEndArray:
 		w.levels = w.levels[:len(w.levels)-1]
 	case jsontext.KindString:

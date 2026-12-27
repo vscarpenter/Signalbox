@@ -16,6 +16,9 @@ func filterPlainly(text string) (string, Report) {
 	for range 5 {
 		found := 0
 		for _, r := range redactor.rules {
+			if r.isLast && found > 0 {
+				break
+			}
 			next, n := replacePlainly(r, text)
 			text, found = next, found+n
 			report.add(r.kind, n)
@@ -35,9 +38,11 @@ func replacePlainly(r rule, text string) (string, int) {
 		if match == nil {
 			return done + text, found
 		}
-		value, rest := text[match[2]:match[3]], text[match[3]:]
+		// The backslashes in front of an opening quote stand in the match.
+		end := r.end(text, match[2], match[3])
+		value, rest := text[match[2]:end], text[end:]
 		done += text[:match[2]]
-		if value == Marker || !r.isSecret(value, rest) {
+		if value == Marker || value == "" || !r.isSecret(value, rest) {
 			text = value + rest
 			continue
 		}
@@ -52,6 +57,7 @@ func fragments() []string {
 		"=", ":", " ", "\n", `"`, "'", "$", "`", ";", "&", "@", "/", "?", ",", "~", "+", ":=", "=>", "--", "://", "a://:", "\xff",
 		"abcdef", "abcdefg1", "x", "1", "ok ", Marker, "bearer ", "basic ", password, token, apiKey, strings.ToUpper(token),
 		"pa\u017f\u017fword", "to\u212aen", token + "=", token + "=/", strings.ToUpper(password) + "=",
+		`\`, `\"`, `\'`, `\\\"`, `'\''`, `\n`, token + `=\"`, password + `\": \"`, apiKey + `='\''`, "abcdefg1/",
 	}
 	parts = append(append(parts, familyA()...), familyB()...)
 	for _, c := range secretCases() {

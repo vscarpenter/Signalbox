@@ -2,6 +2,7 @@ package redact
 
 import (
 	"encoding/base64"
+	"math/bits"
 	"regexp"
 	"slices"
 	"strings"
@@ -17,11 +18,19 @@ type rule struct {
 	words []string
 	// pattern has the secret as its group 1. The rest of a match stays.
 	pattern *regexp.Regexp
+	// end returns where the secret ends whose group 1 is text[from:to]. The
+	// backslashes in front of a quote belong to the quote, and in a string
+	// inside a string no pattern can tell which quote is the closing one.
+	end func(text string, from, to int) int
 	// isSecret decides on a match by its value and the text behind the value.
 	isSecret func(value, rest string) bool
 	// skip says how many bytes of a value that is no secret the search may
 	// pass over, because no secret can be found from there.
 	skip func(value string) int
+	// isLast keeps the rule back until a pass in which the rules before it
+	// replaced nothing. A match can take the name of the assignment behind it,
+	// and such a rule must not take one that the others find.
+	isLast bool
 }
 
 const (
@@ -31,16 +40,25 @@ const (
 	// secretVariable is such a name as shells have it.
 	secretVariable = `[A-Z0-9_]*(?:PASSWORD|PASSWD|PASSPHRASE|SECRET|TOKEN|CREDENTIALS?|` +
 		`(?:API|ACCESS|SECRET|PRIVATE|SIGNING|ENCRYPTION)_?KEY|SECRET_KEY_BASE)`
-	// assigned stands between a name and its value.
-	assigned = `\b` + secretName + `["']?[ \t]*(?::=|=>|=|:)[ \t]*`
+	operator = `[ \t]*(?::=|=>|=|:)[ \t]*`
+	// assigned is everything in front of a value.
+	assigned = `\b` + secretName + `["']?` + operator
+	// quote is a quote in a text that was put into another string: it has
+	// backslashes in front, or is a single quote as a shell writes it inside
+	// single quotes.
+	quote            = `(?:'\\+''|\\*["'])`
+	assignedInString = `\b` + secretName + quote + `?` + operator
 
 	keyBlockLabel = `(?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----`
 )
 
 // newRules returns the pattern table, in its order.
 func newRules() []rule {
-	rules := append(shapeRules(), assignmentRules()...)
+	rules := append(append(shapeRules(), assignmentRules()...), lastRules()...)
 	for i := range rules {
+		if rules[i].end == nil {
+			rules[i].end = func(_ string, _, to int) int { return to }
+		}
 		if rules[i].isSecret == nil {
 			rules[i].isSecret = func(_, _ string) bool { return true }
 		}
@@ -77,19 +95,102 @@ func shapeRules() []rule {
 	}
 }
 
+// nameWords returns the words of which every secret-like name holds one.
+func nameWords() []string {
+	return []string{"password", "passwd", "passphrase", "secret", "token", "credential", "key"}
+}
+
 // assignmentRules find a value by the name that it is assigned to.
 func assignmentRules() []rule {
-	names := []string{"password", "passwd", "passphrase", "secret", "token", "credential", "key"}
+	names := nameWords()
 	return []rule{
-		{kind: KindAssignment, words: names,
+		{kind: KindAssignment, words: names, end: beforeQuote,
 			pattern: regexp.MustCompile(`(?:\b` + secretVariable + `|--` + secretName + ")=([^\\s\"'`;&|()<>$]{6,})")},
-		{kind: KindAssignment, words: names,
+		{kind: KindAssignment, words: names, end: beforeEscape,
 			pattern: regexp.MustCompile(assigned + "\"([^\"`$\\r\\n]{6,})\"")},
-		{kind: KindAssignment, words: names,
+		{kind: KindAssignment, words: names, end: beforeEscape,
 			pattern: regexp.MustCompile(assigned + `'([^'\r\n]{6,})'`)},
 		{kind: KindAssignment, words: names, isSecret: isUnquotedSecret, skip: lastName,
 			pattern: regexp.MustCompile(assigned + `([A-Za-z0-9_+/=.~-]{8,})`)},
 	}
+}
+
+// lastRules find a value by its name in a text that was put into another
+// string, such as a JSON body in a shell command.
+func lastRules() []rule {
+	names := nameWords()
+	return []rule{
+		{kind: KindAssignment, words: names, end: closingQuote, isSecret: isQuotedSecret, isLast: true,
+			pattern: regexp.MustCompile(assignedInString + quote + `()`)},
+		{kind: KindAssignment, words: names, isSecret: isSecretInString, skip: lastName, isLast: true,
+			pattern: regexp.MustCompile(assignedInString + `([A-Za-z0-9_+/=.~-]{8,})`)},
+	}
+}
+
+// backslashes returns how many backslashes stand at the end of text.
+func backslashes(text string) int {
+	return len(text) - len(strings.TrimRight(text, `\`))
+}
+
+// beforeQuote takes the backslashes off a value without quotes that a quote
+// follows. How many of them belong to the quote is unknown, so all stay.
+func beforeQuote(text string, from, to int) int {
+	if to < len(text) && (text[to] == '"' || text[to] == '\'') {
+		return to - backslashes(text[from:to])
+	}
+	return to
+}
+
+// beforeEscape takes the backslash off a value between quotes that escapes the
+// quote behind it. Two backslashes are one that the value holds itself.
+func beforeEscape(text string, from, to int) int {
+	return to - backslashes(text[from:to])%2
+}
+
+// closingQuote returns where the value ends that begins at from, behind a
+// quote. It returns from if no quote ends the value.
+//
+// Putting a text into a string doubles its backslashes, and a quote gets one
+// more if the string needs that. So the number in front of the opening quote,
+// opening, tells how a quote inside the value looks: it has opening+unit in
+// front, and each backslash that the value holds itself adds 2*unit. With any
+// other number a quote ends the value, or the string around it.
+func closingQuote(text string, from, _ int) int {
+	opening := backslashes(text[:from-1])
+	unit := 1 << bits.Len(uint(opening))
+	// A shell runs a command that stands between double or escaped quotes. It
+	// stays readable for the person who approves it.
+	stops := "\r\n$`"
+	if text[from-1] == '\'' && opening == 0 {
+		stops = "\r\n"
+	}
+	end, run := from, 0
+	for i := from; i < len(text) && strings.IndexByte(stops, text[i]) < 0; i++ {
+		if text[i] == '\\' {
+			run++
+			continue
+		}
+		if text[i] == text[from-1] {
+			switch (run - opening) % (2 * unit) {
+			case 0:
+				return i - opening
+			case unit:
+				end = i - opening - unit
+			default:
+				return i - run
+			}
+		}
+		run = 0
+	}
+	return end
+}
+
+// between matches the text between two strings. The first one can end with a
+// name and a colon. Its closing quote then looks like the opening one of a value.
+var between = regexp.MustCompile(`^(?:[\s,:;()\[\]{}]|\\+[nrt])*$`)
+
+func isQuotedSecret(value, _ string) bool {
+	return utf8.RuneCountInString(value) >= 6 && !between.MatchString(value)
 }
 
 // isBasicCredential accepts what decodes to a user name, a colon and a
@@ -102,9 +203,17 @@ func isBasicCredential(value, _ string) bool {
 // isUnquotedSecret keeps ordinary words: a value without quotes counts only if
 // it holds a digit and ends where a value ends.
 func isUnquotedSecret(value, rest string) bool {
-	return strings.ContainsAny(value, "0123456789") &&
-		(rest == "" || strings.IndexByte(" \t\r\n,;\"'}])&", rest[0]) >= 0)
+	return hasDigit(value) && (rest == "" || strings.IndexByte(" \t\r\n,;\"'}])&", rest[0]) >= 0)
 }
+
+// isSecretInString also takes a value that ends at a backslash, or at the
+// marker: a token stood there, glued to the value.
+func isSecretInString(value, rest string) bool {
+	return isUnquotedSecret(value, rest) ||
+		hasDigit(value) && (strings.HasPrefix(rest, `\`) || strings.HasPrefix(rest, Marker))
+}
+
+func hasDigit(value string) bool { return strings.ContainsAny(value, "0123456789") }
 
 // lastName returns where the last name in an unquoted value begins that is no
 // secret. A value that begins before it, behind another name, ends where this
@@ -147,9 +256,10 @@ func (r rule) replace(text string) (string, int) {
 		if match == nil {
 			break
 		}
-		from, to := at+match[2], at+match[3]
+		from := at + match[2]
+		to := r.end(text, from, at+match[3])
 		value := text[from:to]
-		if value == Marker {
+		if value == Marker || value == "" {
 			at = from
 			continue
 		}
