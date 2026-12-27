@@ -21,6 +21,10 @@ func escapedCases() []secretCase {
 		{"quote inside a value", KindAssignment, `{"` + password + `": "`, `abc\"defghij`, `", "a": 1}`},
 		{"apostrophe inside a value", KindAssignment, "{'" + password + "': '", `abc\'defghij`, "', 'a': 1}"},
 		{"value that begins with a quote", KindAssignment, token + `="`, `\"abcdef\"`, `" x`},
+		{"shell apostrophe at the start", KindAssignment, `X_` + upperToken + `='`, shellQuoted("'abcdefgh"), `' make`},
+		{"shell apostrophe behind two letters", KindAssignment, `X_` + upperToken + `='`, shellQuoted("it's abcdefghij"), `' make`},
+		{"two shell apostrophes", KindAssignment, `x --` + token + `='`, shellQuoted("ab'cd'efgh"), `' --now`},
+		{"shell apostrophe behind a backslash", KindAssignment, password + `: '`, shellQuoted(`ab\'cdefgh`), `' x`},
 	}
 	for i, escape := range escapes() {
 		double, single := escape+`"`, escape+`'`
@@ -39,6 +43,11 @@ func escapedCases() []secretCase {
 	}
 	return cases
 }
+
+// shellQuoted returns text as a shell has it between single quotes. A string in
+// single quotes cannot hold one, so it ends in front of an apostrophe and begins
+// again behind it.
+func shellQuoted(text string) string { return strings.ReplaceAll(text, "'", `'\''`) }
 
 func TestEscapedQuotes(t *testing.T) {
 	one := map[Kind]int{KindAssignment: 1}
@@ -74,6 +83,41 @@ func TestEscapedQuotes(t *testing.T) {
 		// single quotes. The quote inside has seven and six.
 		checkText(t, token+`=\\\"abc\\\\\\\"def\\\" x`, token+`=\\\"`+Marker+`\\\" x`, one)
 		checkText(t, token+`=\\"abc\\\\\\"def\\" x`, token+`=\\"`+Marker+`\\" x`, one)
+	})
+}
+
+func TestShellStrings(t *testing.T) {
+	front := "X_" + strings.ToUpper(token) + "='"
+	t.Run("should_redact_the_whole_value_when_a_shell_writes_an_apostrophe_in_it", func(t *testing.T) {
+		for _, c := range []struct {
+			value string
+			count int // an older row takes a first part of six characters by itself
+		}{
+			{"'abcdefgh", 1}, {"''abcd", 1}, {"it's abcdefghij", 1}, {"ab'cd'ef", 1}, {"abcde'", 1}, {`ab\'cdefgh`, 1}, {`\''\'`, 1},
+			{"it's $5, `x` and $(y)", 1}, {Marker + "'horse battery", 1},
+			{"correct'horse battery", 2}, {"abcdef'", 2}, {"abcdef'g", 2}, {"abcdef'ghijkl'm", 2}, {`abcdef\'g`, 2}, {"abcdef'$g", 2},
+		} {
+			want := front + Marker + "' make"
+			checkText(t, front+shellQuoted(c.value)+"' make", want, map[Kind]int{KindAssignment: c.count})
+			checkText(t, want, want, nil)
+		}
+		// Without a closing quote the value ends in front of the last apostrophe.
+		checkText(t, front+`it'\''s abcdef'\''gh`, front+Marker+`'\''gh`, map[Kind]int{KindAssignment: 1})
+		// These four characters are an opening quote here, and then a closing one.
+		front := `bash -c 'export X_` + strings.ToUpper(token) + `='\''`
+		checkText(t, front+`abcdef'\''; make 'x'`, front+Marker+`'\''; make 'x'`, map[Kind]int{KindAssignment: 1})
+	})
+	t.Run("should_keep_a_command_visible_when_it_stands_behind_a_value_that_ends_with_a_backslash", func(t *testing.T) {
+		one := map[Kind]int{KindAssignment: 1}
+		for _, command := range []string{"$(echo ran >&2)", "`echo ran`", "$HOME"} {
+			behind := `\'; X=` + command + `; echo 'done'`
+			checkText(t, front+`C:\dir`+behind, front+Marker+behind, one)
+			checkText(t, front+`a`+behind, front+`a`+behind, nil)
+			// A quote inside the value, and a variable in front of it that no shell reads.
+			checkText(t, front+`$a\'bcdef`+behind, front+Marker+behind, one)
+			// An apostrophe behind the first of these quotes changes nothing.
+			checkText(t, front+`a\' bc'\''d `+command+`'`, front+Marker+`'\''d `+command+`'`, one)
+		}
 	})
 }
 

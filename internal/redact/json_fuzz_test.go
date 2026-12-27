@@ -14,6 +14,9 @@ func FuzzJSON(f *testing.F) {
 	cases := fuzzCases()
 	f.Fuzz(func(t *testing.T, before string, index uint16, separator uint8, after string) {
 		text, secrets := surround(t, cases[int(index)%len(cases)], before, separator, after)
+		for _, secret := range secrets {
+			secrets = append(secrets, encoded(secret, 1)) // as the document has it
+		}
 		value := string(quoted(strings.ToValidUTF8(text, "\uFFFD")))
 		once, _, err := redactor.JSON([]byte(`{"note":` + value + `,"` + apiKey + `":[` + value + `,{"` + apiKey + `":` + value + `}]}`))
 		if err != nil || holdsAny(string(once), secrets) || !utf8.Valid(once) {

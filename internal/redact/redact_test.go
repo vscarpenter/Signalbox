@@ -208,6 +208,42 @@ func TestPasses(t *testing.T) {
 	})
 }
 
+// joined joins lines with one kind of line end.
+func joined(lineEnd string, lines ...string) string { return strings.Join(lines, lineEnd) }
+
+func TestLines(t *testing.T) {
+	t.Run("should_settle_each_line_when_unrelated_lines_need_many_passes", func(t *testing.T) {
+		outer, inner := apiKey+`: "--`+password+`='$DB_PASS'"`, token+`: "x `+password+`='a$b\'cdef' y"`
+		shell, variable := `printf "`+token+`: abcdefg1\n" > f`, token+`: "x `+password+`='it\'s $5 now' y"`
+		for _, end := range []string{"\n", "\r\n"} {
+			// Alone these lines need two passes, two and one. The last row would
+			// wait for all others.
+			checkText(t, joined(end, "# notes", outer, "make test", inner, "", shell, "make test"),
+				joined(end, "# notes", apiKey+`: "`+Marker+`"`, "make test", token+`: "`+Marker+`"`, "", `printf "`+token+`: `+Marker+`\n" > f`, "make test"),
+				map[Kind]int{KindAssignment: 5})
+			// The text of the review.
+			checkText(t, joined(end, outer, "make test", variable, "make test", shell, ""),
+				joined(end, apiKey+`: "`+Marker+`"`, "make test", variable, "make test", `printf "`+token+`: `+Marker+`\n" > f`, ""),
+				map[Kind]int{KindAssignment: 3})
+		}
+	})
+	t.Run("should_replace_only_the_line_when_its_passes_run_out", func(t *testing.T) {
+		bad, good := "git status && "+familyC(4), "DB_"+strings.ToUpper(password)+"="
+		for _, end := range []string{"\n", "\r\n"} {
+			for _, last := range []string{"", "make test", bad} {
+				text := joined(end, "make build", "", bad, good+word, keyBlock("", end), "ok", "", last)
+				// A carriage return in front of the line feed belongs to the line.
+				want := joined(end, "make build", "", "") + Marker + "\n" + joined(end, good+Marker, Marker, "ok", "", strings.Replace(last, bad, Marker, 1))
+				got, report := redactor.String(text)
+				if got != want || !report.RanOut || report.Counts[KindPrivateKey] != 1 {
+					t.Errorf("last line of %d bytes: report %+v, the expected text %v", len(last), report, got == want)
+				}
+				checkText(t, want, want, nil)
+			}
+		}
+	})
+}
+
 func TestConcurrentUse(t *testing.T) {
 	t.Run("should_give_identical_results_when_one_redactor_is_used_from_many_goroutines", func(t *testing.T) {
 		var group sync.WaitGroup

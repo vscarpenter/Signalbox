@@ -74,6 +74,10 @@ func TestJSONValues(t *testing.T) {
 		if err != nil || !report.RanOut || string(got) != object("command", Marker, "next", "ok") {
 			t.Errorf("ran out %v, error %v, want only the first value to be the marker", report.RanOut, err)
 		}
+		got, report, err = redactor.JSON([]byte(object("content", "make\n"+familyC(4)+"\nmake test\n", "next", "ok")))
+		if err != nil || !report.RanOut || string(got) != object("content", "make\n"+Marker+"\nmake test\n", "next", "ok") {
+			t.Errorf("ran out %v, error %v, want only the second line to be the marker", report.RanOut, err)
+		}
 	})
 }
 

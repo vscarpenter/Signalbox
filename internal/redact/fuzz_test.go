@@ -78,6 +78,9 @@ func FuzzRedact(f *testing.F) {
 		if plain, plainReport := filterPlainly(text); plain != once || !reflect.DeepEqual(plainReport, report) {
 			t.Errorf("report %+v, without the shortcuts %+v, same text %v", report, plainReport, plain == once)
 		}
+		if whole, wholeReport := filterWhole(text); !report.RanOut && (whole != once || !reflect.DeepEqual(wholeReport, report)) {
+			t.Errorf("report %+v, as a whole %+v, same text %v", report, wholeReport, whole == once)
+		}
 	})
 }
 
