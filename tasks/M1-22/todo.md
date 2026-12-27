@@ -8,6 +8,11 @@ The contract is [`spec.md`](spec.md).
 Branch: `feat/gh-runner`, created from `develop` at `3292098`, checked out in a linked worktree. Recorded before the
 first edit: `git status --short --branch` printed `## feat/gh-runner` and nothing else.
 
+The card also has the lists of pull requests and the required checks. They are M1-52 on `feat/gh-pull-lists` and M1-53
+on `feat/gh-required-checks`, each stacked on the one before. The orchestrating session split them off on 2026-12-27,
+after the review, under the plan's rule for a task that goes over 400 lines of production code. The implementation, the
+review and its fixes were done on the whole.
+
 Gate: the record of gate M0-18 in `tasks/v1-plan/todo.md`, as it is on `develop`, approves the area specs under the
 owner's standing approval and not in the owner's own words. It approves them as they are on `develop` at `0800fa5`; the
 last commit that changed one of them is `1282665`. `tasks/collectors/spec.md` has not changed since.
@@ -19,15 +24,12 @@ available. Every test replaces `gh` with a fake that holds no credential.
 
 ## Scope
 
-- `internal/collectors/ghrun`: the identity of a repository, the probe, the rate budget, the two lists of pull requests,
-  one pull request by number, and the required checks.
-- `internal/testutil/fakegh`: the fake program and its canned answers.
-- `internal/testutil/toolscan`: the source scan for call sites of `gh`, in a form that M1-16 can use for git.
-- A short section in `docs/testing.md`.
+- `internal/collectors/ghrun`: the identity of a repository, the runner core, the probe and the rate budget
+- `internal/testutil/fakegh`: the fake program and its canned answers, those for M1-52 and M1-53 included
+- `internal/testutil/toolscan`: the source scan for call sites of `gh`, in a form that M1-16 can use for git
+- A short section in `docs/testing.md`
 
-## Out of scope
-
-Section 5 of the spec names the owner of each item.
+Out of scope: section 5 of the spec names the owner of each item.
 
 ## Plan
 
@@ -35,11 +37,14 @@ Section 5 of the spec names the owner of each item.
 - [x] Record the branch and `git status`; write this file
 - [x] Spec, before any code
 - [x] The fake: stub, tests, red run, code, green run
-- [x] Part 1, core and probe: stub, tests, red run, code, green run
-- [x] Part 2, lists and queries: stub, tests, red run, code, green run
+- [x] Core and probe: stub, tests, red run, code, green run
+- [x] Lists and queries: now with M1-52 and M1-53
 - [x] `docs/testing.md`
 - [x] Break each rule in a copy; the marker run; project checks
-- [ ] Independent review, fixes, verification, merge into `develop`: not part of the implementation
+- [x] Independent review and its fixes
+- [ ] Move the lists to M1-52 and the required checks to M1-53; run everything on what is left
+- [ ] Verification of the three parts, by an agent that wrote none of them
+- [ ] Merge into `develop`, directly followed by M1-52 and M1-53
 
 ## Acceptance criteria
 
@@ -50,9 +55,10 @@ Those of section 7 of the spec.
 - A name of a repository or an owner that begins with a dash is refused, as the orchestrating session asked. Whether
   GitHub allows one for a repository was not looked up.
 - `hosts` null is an answer that cannot be read. The area spec speaks of an empty `hosts` only.
-- An answer to H6 for a pull request that GitHub does not find leaves that one out and is no error of the call.
 - GitHub's refusal because of a rate limit has the words "rate limit" on standard error of `gh`. This was not seen on a
   real answer. Without the words the call is still a failed one, and only the kind differs.
+- An Enterprise host whose limits are off says "Rate limiting is not enabled". The review found the sentence in two
+  public reports. With another sentence the kind would be "rate limited" again if it holds the words "rate limit".
 
 ## Red run
 
@@ -64,7 +70,7 @@ Go 1.27.5 on linux/amd64. The stubs compile and return zero values. No run ended
      want the fake: it is not started`
    - `should_fail_the_test_when_a_call_breaks_a_rule/pr_without_a_repository`: `complaint = "", exit code 0; want one
      about "--repo" and a failure`
-2. Part 1, commit `dfe6d58`: `go test -count=1 -tags=integration ./internal/collectors/ghrun/
+2. The core, commit `dfe6d58`: `go test -count=1 -tags=integration ./internal/collectors/ghrun/
    ./internal/testutil/toolscan/`, exit 1. Among others:
    - `should_report_absent_when_gh_is_not_on_path`: `probe = {State: Login:}, <nil>; want {State:absent Login:}`
    - `should_report_unauthenticated_when_auth_status_fails/error`: `probe = {State: Login:}, <nil>; want
@@ -80,17 +86,18 @@ Go 1.27.5 on linux/amd64. The stubs compile and return zero values. No run ended
    These passed on the stubs, because they expect that nothing is found:
    `should_have_a_row_when_the_runner_has_a_method`, `should_find_no_gh_call_site_when_the_repository_is_scanned` and the
    seven rows `should_report_nothing_...` of `TestCallSites`. Changes to a copy made each of them fail (below).
-3. Part 2, commit `2ddbd88`: `go test -count=1 -tags=integration ./internal/collectors/ghrun/`, exit 1. A first run
-   ended in a panic of a test that read a check from an empty list; the test looks at the length now. In the second run
-   every test and row for the four new methods fails, but for the two named below:
-   - `should_reject_pull_request_number_when_it_is_not_an_integer`: `OpenPullRequests: number "text" is taken as []`
-   - `should_return_empty_list_when_pull_request_has_no_checks`: `list = [], <nil>; want three pull requests`
-   - `should_return_empty_list_when_pull_request_has_no_required_checks`: `answer = {RetryAfter:0s Pulls:map[]}, <nil>;
-     want [{Name:unit-tests Required:false}]`
 
-   `should_return_an_empty_list_when_there_is_no_pull_request` expects an empty list, so it passed on the stubs. So did
-   `should_accept_null_when_a_pull_request_has_no_such_thing`, which expects no error. Changes to a copy made both
-   of them fail.
+For the review, against the code before each fix, exit 1:
+
+1. R-2, commit `86eee07`: `should_report_a_failed_call_when_the_host_has_no_rate_limit`: `error = ... Kind:"rate limited"
+   ..., want an Error of the kind "failed" with a method`
+2. R-4, commit `815bc0a`: eight rows of `TestCallSites`, among them
+   `should_report_the_line_when_another_file_of_the_package_has_the_import`: `call sites = [], want
+   ["internal/a/use.go:3"]`, and `should_report_the_conversion_when_the_name_comes_from_another_package`: `call sites =
+   [], want ["internal/a/a.go:5"]`
+3. R-6, commit `7aa8506`: 41 rows of `should_fail_the_test_when_a_call_breaks_a_rule` (its message says 39; two were
+   added before the commit). Among them `repository_without_a_host`: `complaint = "", reason "", exit code 0; want a
+   reason about "--repo" and a failure`
 
 ## Green run
 
@@ -101,68 +108,38 @@ The same commands with `-race`, exit 0:
    added with the code showed a mistake first: the host was lowered before its check, and the Kelvin sign became a `k`.
    The check comes first now. A test of a large answer wrote 8 MiB and took two seconds for each method; it now sets a
    small cap.
-3. `ok .../internal/collectors/ghrun 3.812s`
+3. After each fix of the review: `ok` for all three packages, both tiers.
 
-## Each rule broken in a copy
+## Review
 
-A script changed one rule at a time in a copy of the module and ran both tiers of the three packages, 226 runs in five
-batches, each run with a temporary directory of its own. The PATH of these runs held Go and the marker program below, and
-no real `gh`. Of 190 changes:
+An independent agent reviewed the whole at `68991a0` on 2026-12-27: 5 important findings and 3 nits, none blocking. The
+orchestrating session took all of them up. R-1 and a part of R-5 are in `tasks/M1-53/todo.md`, R-7 and the other part of
+R-5 in `tasks/M1-52/todo.md`.
 
-| Package | Changes that a test noticed |
-|---|---|
-| `ghrun` | 148, among them a method without a row in the tables |
-| `fakegh` | 27 |
-| `toolscan` | 11, and a second package that names `gh` |
-
-- 12 changes got past the tests at first. Commit `be6387f` adds what was missing for them: the message of a decoder in an
-  error, the message about a header in an error, the path of `gh` after a probe that found none, the cause of a rate limit
-  error, the zero time in the merged list, a null `closedAt`, and the variables that the fake clears. The same changes
-  then failed a test.
-- Two of the 190 removed a check that no input can reach on its own. The checks are gone from the code.
-- One changes no behaviour: it returns other values beside an error, and the caller drops them.
+| Finding | Severity | Action | Evidence |
+|---|---|---|---|
+| R-2: a host without rate limits is reported as "rate limited" | important | fixed in `ee582f2`: the sentence "rate limiting is not enabled" does not count | Red run above. A complaint that names both still gives "rate limited" (test). |
+| R-3: 874 lines need a split, and the core fits only after moves | important | split as described above; `flag` is in `pulls.go`, and each option of a list or query comes with its part | Size, below |
+| R-4: the scan misses a call site when the name and the import are in different files | important | fixed in `053ce85`: it decides per directory and reports a conversion of anything but a literal. A directory below the runner is looked at too, which the finding did not ask for. | Red run above. `spec.md` and the comment name four forms that still get past. |
+| R-6: the fake accepts calls that name no repository or host | nit | fixed in `be6c770`: a table of the commands, flags and fields of section 6.3; everything else is refused | Red run above. `docs/testing.md` says what is not checked. |
+| R-8: the spec leaves the configuration of `gh` out | nit | fixed in `spec.md` section 1, and the package comment. Sections 2.2 and 6 of the area spec claim no more than they should and were left alone. | `gh config --help`, read with an empty configuration, lists `api_host` and `http_unix_socket` |
 
 ## The real `gh` never starts
 
-- The implementer did not run the real program, neither in a test nor by hand.
+- The implementer did not run the real program, neither in a test nor by hand. The reviewer and the fixer read its help
+  pages, with an empty configuration directory and no token variable.
 - A program named `gh` that writes a marker file and ends with 97 was put first on the `PATH`. Called by hand it wrote the
   marker. Then `go test -race -count=1 -tags=integration ./...` ran for the whole module with that `PATH`: exit 0 and no
   marker.
 - The proof can fail: with the change "the fake does not replace the PATH" in the copy, the marker was written 67 times.
 
-## Other checks
-
-On linux/amd64, at the commit before the one that completes this file:
-
-- `gofmt -l cmd internal tools` prints nothing. `go vet ./...` and `go build ./...` exit 0.
-- `CGO_ENABLED=0 go build -o /dev/null ./cmd/signalbox` exits 0.
-- `make test`, `make test-nocgo` and `make ci` exit 0. `make test` holds `go test -race ./...`.
-- `GOOS=darwin GOARCH=arm64 go vet -tags=integration` for the new packages exits 0. Nothing ran on macOS.
-- Statements covered: `ghrun` 100 %, `toolscan` 90 %, `fakegh` 32 %. The fake runs as a process of its own, which the
-  count does not see.
-
-## Size
-
-Counted with `wc -l`, with comments and blank lines:
-
-| Part | Lines |
-|---|---|
-| Part 1: `decode.go`, `error.go`, `host.go`, `identity.go`, `runner.go` | 400, and 388 in the commit of part 1 |
-| Part 2: `pulls.go`, `required.go` | 474 |
-| Only tests import it: `fakegh.go`, `program.go`, `toolscan.go` | 474 |
-| Tests | 1,577 |
-| Canned answers | 163 |
-| `docs/testing.md` | 18 |
-
 ## Deviations
 
-- Production code is 874 lines, over the limit of 400. It is committed in the two parts of the card's split point, and
-  part 2 alone is over the limit too. The answers of six commands are decoded into types of their own. 202 of the
-  lines are comments or blank.
+- Size, and the split above. The whole has 893 lines of production code by `wc -l` after the fixes, 874 before them.
 - The first commit holds this file beside the spec, not the spec alone.
-- The spec was completed after the code of part 2 (`cecc6ae`): which members can be null, a check of an unknown type, and
-  a state that does not match the time of the merge. The tests for these were written before the code.
-- The tests in `be6387f` came after the code they check. A broken copy showed each of them failing.
+- The tests in `be6387f` came after the code they check. A broken copy showed each of them failing. The same holds for
+  the five rows that the fixer added last.
+- No dependency was added.
 
 ## Where the card and the area spec differ
 
@@ -174,36 +151,35 @@ The area spec was followed.
 ## For later tasks
 
 - M1-16: `toolscan.CallSites(toolscan.Repository(t), toolscan.Tool{Constant: "Git", Program: "git", Runner: ...})`, as in
-  `scan_test.go` of `ghrun`. It exempts only the directory of the runner and tests. Helpers under `internal/testutil` count.
+  `scan_test.go` of `ghrun`. It exempts only the directory of the runner, not those below it, and tests. Helpers under
+  `internal/testutil` count. In a package that imports `internal/proc` every literal `"git"` is reported, also one that
+  is no program, and so is each conversion of a variable to `proc.Tool`.
 - M1-17: make the identity with `ghrun.NewIdentity`, store what `Host()`, `Owner()` and `Name()` return, and store no
   identity when it gives an error. The error names the part and never its value, so it can be logged.
-- M1-23: build the identity from the stored row with `NewIdentity` too. Compare the length of a list with its limit: the
-  runner does not say that a list is full. Links and branch names are as GitHub sent them.
-- M1-24: a pull request that is missing from `RequiredAnswer.Pulls` is unknown and keeps its last set. An empty list of
-  checks there is an answer. Check names are as GitHub sent them.
-- M1-25: `RetryAfter` can be set beside an error and has no upper limit here. A canceled call is a failed one with the
-  `*proc.Error` of the kind "canceled", which is no failure of the repository. Call `Probe` first: until it has found
-  `gh`, every other method refuses.
+- M1-23: depends on M1-52 in place of this task. Build the identity from the stored row with `NewIdentity` too.
+- M1-24: depends on M1-53.
+- M1-25: a canceled call is a failed one with the `*proc.Error` of the kind "canceled", which is no failure of the
+  repository. Call `Probe` first: until it has found `gh`, every other method refuses. When `Budget` fails with the kind
+  "failed", the host may have no rate limit at all, as an Enterprise host whose limits are off: polling goes on without a
+  budget. Only the kind "rate limited" makes the host wait.
 - M1-26: `Status.Login` is empty when the login is unknown or over 100 characters.
-- M1-47: compare the canned answers with a real `gh`: the names of the members in `hosts` and `statusCheckRollup`, the
-  form of `gh api --include`, and the words of a rate limit.
+- M1-47: compare with a real `gh` the names of the members in `hosts`, the words of a rate limit, and, on an Enterprise
+  host whose limits are off, the answer to `gh api rate_limit`.
+- A test that needs another command, flag or field adds it to the table `commands` in `program.go` of `fakegh`.
 - A test that needs both git and the fake builds its git fixture before `fakegh.New`.
-
-## Last verified state
-
-The implementer ran everything above on the commits up to `be6387f`. The later commit changes this file only. An
-independent review and a verification follow; the fixer or the orchestrating session records their results here.
 
 ## Open decisions
 
-- Owed: a second verification by Fable before a merge into `main` is proposed. The owner let Opus do the final verification until Fable is available again on 2027-01-01.
+- Owed: a second verification by Fable before a merge into `main` is proposed. The owner let Opus do the final
+  verification until Fable is available again on 2027-01-01.
 - A `gh` that is too old for `--no-refresh`, `--active` or `--json=hosts` gives a failed call with its exit code. The area
   spec has no health reason for it and names no oldest version of `gh`. M1-25 needs one of the two, or shows a failure
   that does not say what to do.
-- One pull request or check that cannot be read makes the whole list unreadable, so a new type of check at GitHub would
-  stop the polling of a repository, with a health entry, until Signalbox knows it. The other choice is to show such a
-  check as unknown, which M1-24 could decide.
+
+## Last verified state
+
+`b65f17f`, the whole with the fixes of the review: both tiers of the three packages pass. The parts are not cut yet.
 
 ## Next action
 
-An independent review of `develop...feat/gh-runner` against `spec.md`.
+Take the required checks out, then the lists, and run every check on what is left.
