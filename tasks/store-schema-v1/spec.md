@@ -1794,10 +1794,10 @@ document, or changes it at M0-18.
 | `secure_delete=1` on the writer | 3.2 | This document | Without it a purge leaves the text in free pages of the file until SQLite reuses them. |
 | Busy timeout 5000 ms; four reader connections | 3.1, 3.2 | This document | Numbers |
 | WAL is tested on `wal-check.db`, before the database is opened | 3.3 | This document. The cards put a scratch table into the check and leave its place open. | A table in the database of the user, and a statement that removes it at every start |
-| Version and `quick_check` are read on a read-only connection | 3.3 | This document | After a crash a refused start would still copy the log into the main file. |
 | A `-wal` with content beside a missing or empty database is refused as failure 5 | 3.3, 3.4, 8.1 | M0-24 | SQLite deletes the log and the commits in it. |
 | SQLite undoes a write that was cut off before the read-only check | 3.3 | M0-24, from its review | A kill during the first start after a restore locks out every later start. |
 | `temp_store=MEMORY` on both handles | 3.2 | M0-24, from its review | Text of rows reaches the temporary directory of the system. |
+| Version and `quick_check` are read on a read-only connection | 3.3 | This document | After a crash a refused start would still copy the log into the main file. |
 | The names `signalbox.db`, `signalbox.lock`, `runtime.json`, `signalbox.log`, `signalbox.sock`, `wal-check.db`, `SIGNALBOX_ADDR` and the members of `runtime.json` | 2.2, 2.4, 2.5 | This document. The plan asks it for names. | Names. No command of V1 reads `SIGNALBOX_ADDR` (section 2.5). If the owner strikes it, M0-23 builds the reader of `runtime.json` and no address resolver. |
 | Backup names carry milliseconds and are never removed by the daemon | 4.2 | This document | A limit on their number deletes user data by itself. |
 | A copy gets the name of a backup only after a check and a sync; the daemon removes unfinished copies | 4.2 | This document, from its review | An interrupted copy looks like the newest backup. |
