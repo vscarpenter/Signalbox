@@ -105,21 +105,21 @@ The same commands with `-race`, exit 0:
 
 ## Each rule broken in a copy
 
-A script changed one rule at a time in a copy of the module and ran both tiers of the three packages, 225 runs in four
+A script changed one rule at a time in a copy of the module and ran both tiers of the three packages, 226 runs in five
 batches, each run with a temporary directory of its own. The PATH of these runs held Go and the marker program below, and
-no real `gh`. Of 189 changes:
+no real `gh`. Of 190 changes:
 
 | Package | Changes that a test noticed |
 |---|---|
 | `ghrun` | 148, among them a method without a row in the tables |
 | `fakegh` | 27 |
-| `toolscan` | 10, and a second package that names `gh` |
+| `toolscan` | 11, and a second package that names `gh` |
 
 - 12 changes got past the tests at first. Commit `be6387f` adds what was missing for them: the message of a decoder in an
   error, the message about a header in an error, the path of `gh` after a probe that found none, the cause of a rate limit
   error, the zero time in the merged list, a null `closedAt`, and the variables that the fake clears. The same changes
   then failed a test.
-- Two of the 189 removed a check that no input can reach on its own. The checks are gone from the code.
+- Two of the 190 removed a check that no input can reach on its own. The checks are gone from the code.
 - One changes no behaviour: it returns other values beside an error, and the caller drops them.
 
 ## The real `gh` never starts
