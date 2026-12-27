@@ -1011,7 +1011,7 @@ that is needed.
 | 8 | The macOS browser archives, and the licences inside them | M0-40, when first run on macOS |
 | 9 | Whether Playwright's ffmpeg build enables any GPL part of FFmpeg | Not planned. The program is never linked or redistributed. |
 | 10 | The contents of the `ubuntu-24.04` runner image, and which Go patch release CI runs | M0-09 and M0-19 |
-| 11 | The oldest `gh`, `gcc` and `make` that work. For `git` the floor is 2.45.1 ([10.3](#103-accepted-versions)): the fixtures ran on it on 2026-12-27, and M1-15 runs the commands of the collectors on it | M1-22, M0-45; for `git`, M1-16 with the runner itself |
+| 11 | The oldest `gh`, `gcc` and `make` that work. For `git` the floor is 2.45.1 ([10.3](#103-accepted-versions)): the fixtures ran on it on 2026-12-27, and M1-15 runs the commands of the collectors on it | M1-22, M0-19, M0-45; for `git`, M1-16 with the runner itself |
 | 12 | Any browser other than Chromium 161, and the floor versions of section 12 | No task in the plan |
 | 13 | Packages that tools other than Vite bundle into their own files | Not planned |
 | 14 | The "workflow lockfile" that finding V2-30 mentions | Not planned; full SHAs are used |
