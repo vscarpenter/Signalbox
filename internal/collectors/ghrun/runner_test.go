@@ -54,14 +54,6 @@ var methods = map[string]method{
 			"isCrossRepository", "author", "createdAt", "mergedAt", "mergedBy", "closedAt", "statusCheckRollup", "__typename",
 			"status", "conclusion", "startedAt"},
 	},
-	"RequiredChecks": {
-		func(ctx context.Context, r *Runner, repo Identity) (any, error) {
-			return r.RequiredChecks(ctx, repo, []int{12})
-		},
-		fakegh.WithHeaders(fakegh.Canned("required_checks.json")),
-		[]string{"data", "repository", "p0", "headRefOid", "commits", "nodes", "commit", "statusCheckRollup", "contexts",
-			"pageInfo", "hasNextPage", "__typename", "name", "context", "isRequired"},
-	},
 }
 
 func TestMethodTable(t *testing.T) {
@@ -133,7 +125,7 @@ func TestDefaultOptions(t *testing.T) {
 	t.Run("should_have_the_values_of_the_collectors_spec_when_nothing_else_is_said", func(t *testing.T) {
 		want := Options{
 			Dir: "/data", Timeout: 30 * time.Second, MaxOutputBytes: 8 << 20, MaxErrorBytes: 64 << 10,
-			OpenListLimit: 100, MergedListLimit: 100, RequiredQueryPulls: 10,
+			OpenListLimit: 100, MergedListLimit: 100,
 		}
 		if got := DefaultOptions("/data"); got != want {
 			t.Errorf("options = %+v, want %+v", got, want)
@@ -183,7 +175,7 @@ func TestSpec(t *testing.T) {
 			return proc.Result{}, nil
 		}
 		r.options = Options{Dir: "/d", Timeout: 7, MaxOutputBytes: 8, MaxErrorBytes: 9,
-			OpenListLimit: 1, MergedListLimit: 1, RequiredQueryPulls: 1}
+			OpenListLimit: 1, MergedListLimit: 1}
 		m.call(context.WithValue(t.Context(), key{}, true), r, identity(t))
 
 		if fromCaller != true {
