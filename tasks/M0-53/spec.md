@@ -22,6 +22,9 @@ It changes nothing itself. Only SQLite undoes an unfinished write first, if a ro
 - The comment of `Open` names the `*DamagedError` again and loses the warning that the content is not checked.
 - From the verification of the three parts: a message that is true after an undone write, the refusal of a journal without
   its database, and the recovery plan (sections 8.1 to 8.3 of the area spec), which had gaps.
+- From the second verification: a database of 1 byte counts as empty, as it does for SQLite. The message speaks of this
+  start alone. The recovery plan has one block for a restore, which needs no program of SQLite, and one for a start
+  without a backup.
 
 ## Inputs / Outputs
 
@@ -34,14 +37,16 @@ It changes nothing itself. Only SQLite undoes an unfinished write first, if a ro
 
 **What has changed** is one of two texts in both messages:
 
-- `signalbox has not changed it`: no byte of the database, `-wal` and `-journal` is another one.
+- `this start has not changed it`: no byte of the database, `-wal` and `-journal` is another one than before this start.
+  An earlier start can have undone a write. The journal is gone then, so the next start cannot know.
 - `SQLite first tried to undo an unfinished write in it, which can have changed signalbox.db and signalbox.db-wal and
   removed signalbox.db-journal`: step 2 below has run. It says "can" because the code does not compare the files.
 
 **The check.** It is step 3 of `Open` in the spec of M0-24:
 
-1. If the database is missing or empty, refuse a `-wal` with content, now as a `*DamagedError`. If it is missing, refuse a
-   `-journal` with content too. Without such a file there is nothing to check.
+1. If the database is missing or empty, refuse a `-wal` with content, now as a `*DamagedError`. "Empty" is what SQLite takes
+   for it: 0 bytes or 1 byte. If the database is missing or has 1 byte, refuse a `-journal` with content too. Without such
+   a file there is nothing to check.
 2. If `-journal` has content, open the database with `mode=rw` and read `user_version` once. SQLite puts back what the
    journal holds and deletes it. Close it. That moves a `-wal` into the database.
 3. Open the database with `mode=ro`, read `user_version`, and run `PRAGMA quick_check(1)`. A version that cannot be read is
@@ -73,10 +78,13 @@ example a schema format that does not exist). Every other error, such as a lock 
 | A process was killed while a new or a restored file changed to WAL mode | Without step 2 the read-only connection would fail with code 776 at every start. With it the database opens and has what was committed. |
 | The journal belongs to another file | SQLite writes the old pages into the database before the check. The check finds the damage in some cases and not in all. Two that it cannot find: a journal of another program that holds every page of its own database, whose rows are there then, and the journal of a first start in a new directory, which says that the database was empty and makes it so. [`todo.md`](todo.md#checked-by-hand) has the counts. The backup stays good. The steps of a restore prevent this (section 8.3 of the area spec). |
 | The journal is cut, or is no journal | SQLite puts back what it can read of it, if anything. If the database is damaged after that, it is refused. |
-| A journal with content is beside a missing database | Refused, and nothing changes. The spec of M0-24 let SQLite delete it. If the database was only moved, its unfinished write is undone once it is back. The daemon itself never leaves this: it makes `signalbox.db` before SQLite makes a journal. |
+| A journal with content is beside a database that is missing or has 1 byte | Refused, and nothing changes. The spec of M0-24 let SQLite delete it. If the database was only moved, its unfinished write is undone once it is back. The daemon itself never leaves this: it makes `signalbox.db` before SQLite makes a journal. |
 | A journal with content is beside a database of 0 bytes | Opened like a new one. A kill of the daemon's first start leaves this, and a refusal would lock it out. |
+| The database has 1 byte, for example after `echo > signalbox.db` | With a `-wal` or a `-journal` that has content, refused. SQLite would delete either without a word. Alone, opened like a new one. No kill of the daemon leaves such a file. |
+| The database has 2 to 101 bytes | Left to SQLite. It keeps a `-wal` then: the start is refused, or has every row if the log has every page. With a `-journal` the start is refused too, unless that journal says that the database was empty. |
 | The `-wal` belongs to another file | Not noticed: `quick_check` says `ok` while rows are gone. The same steps prevent it. |
-| The `-wal` itself is damaged | SQLite reads it up to the first frame with a wrong checksum and ignores the rest. This check does not see that. |
+| The `-wal` itself is damaged | SQLite reads it up to the first frame with a wrong checksum and ignores the rest. This check does not see that. If SQLite had begun to move that log into the database, the two no longer fit, and the check finds only a part of the damage. |
+| A start after one that has undone a write | The message says `this start has not changed it`. |
 | `backups/` has unfinished copies or files with other names | They are not named as a backup. |
 | `backups/` cannot be listed | The error says so, and does not say that there is no backup. |
 | The context ends during the check | Its error comes back, and the database is not called damaged. |
@@ -124,9 +132,14 @@ The numbers are those of the whole in the spec of M0-24. Tests are in `internal/
   checked: `should_not_say_that_nothing_has_changed_when_the_check_fails_after_a_journal`.
 - 19b. Damage that SQLite reports as an error after an undone write is a `*DamagedError` too:
   `should_return_a_damaged_error_when_sqlite_fails_after_an_undone_write`.
-- 20. A log or a journal without its database is a `*DamagedError`: `should_name_the_backup_when_a_log_has_lost_its_database`,
-  `should_refuse_and_keep_the_journal_when_the_database_beside_it_is_missing`. Put back, the database opens with every
-  committed row. An empty journal alone is no reason to refuse:
+- 19c. The start after an undone write says that this start has changed nothing, and no byte is another one:
+  `should_speak_of_this_start_only_when_an_earlier_one_has_undone_a_write`.
+- 20. A log or a journal without its database is a `*DamagedError`, also beside 1 byte:
+  `should_name_the_backup_when_a_log_has_lost_its_database`,
+  `should_refuse_and_keep_the_journal_when_the_database_beside_it_is_missing_or_has_one_byte`. Put back, the database opens
+  with every committed row. A database of 2 bytes is left to SQLite, and the log stays:
+  `should_leave_a_database_of_two_bytes_to_sqlite_when_a_log_or_a_journal_is_beside_it`. An empty journal alone is no reason
+  to refuse:
   `should_open_a_new_database_when_an_empty_journal_is_all_that_is_left`.
 - 21. A database that SQLite cannot open or that is locked is not called damaged, and neither is one whose check the context
   ended. `should_not_call_the_database_damaged_when_it_cannot_be_checked`,
@@ -135,6 +148,7 @@ The numbers are those of the whole in the spec of M0-24. Tests are in `internal/
 - At `453cd4b` the Go files equal those of `d4cb787`, the last commit of `feat/store-open` with the whole. After it only the
   tests, `internal/store/damage.go` and a comment in `store.go` change, for the findings of the verification.
 - Check by hand: both blocks of section 8.3 of the area spec, as they are in the text, in `sh`, `bash` and an Almquist shell,
-  with a space in the path. A good backup comes back with every row. For a bad one no file is moved, except for a damaged
-  page in the block without `sqlite3`. A second round with the older backup works.
+  with a space and quotes in the path. A good backup comes back with every row. For a bad one no file is moved, except for a
+  damaged page, which the start then refuses. A second round with the older backup works. After an interruption between any
+  two commands the same block again has the same result, and no file from before is lost.
 - `make ci` and `make test-nocgo` pass, also after the merge of the three parts into `develop`.
