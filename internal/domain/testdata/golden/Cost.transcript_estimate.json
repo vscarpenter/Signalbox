@@ -1,0 +1,12 @@
+{
+  "source": "transcript_estimate",
+  "costMicroUsd": null,
+  "tokens": {
+    "input": 48210,
+    "output": 9120,
+    "cacheRead": 512400,
+    "cacheWrite": 30800
+  },
+  "reason": "A model of this task has no price",
+  "updatedAt": "2026-12-26T16:28:41.900Z"
+}

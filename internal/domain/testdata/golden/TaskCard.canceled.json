@@ -1,0 +1,29 @@
+{
+  "id": "task_01a2b302-75f4-7000-ad26-1b95a68b93d3",
+  "repoId": "repo_01a292bb-a220-7000-8a3e-a809f9f261dc",
+  "branch": "fix/flaky-payment-tests",
+  "agent": {
+    "agentId": "payments-agent",
+    "agentRole": "test-fixer",
+    "gitAuthorName": "Dev Example",
+    "gitAuthorEmail": "dev@example.com",
+    "githubActor": "acme-agent",
+    "isPersonalAccount": false,
+    "tokenScopeSummary": "contents: read"
+  },
+  "title": "Fix the flaky payment tests",
+  "stage": "canceled",
+  "lastHeartbeatAt": "2026-12-26T16:28:57.014Z",
+  "cost": {
+    "source": "runner_reported",
+    "costMicroUsd": 1420000,
+    "tokens": {
+      "input": 48210,
+      "output": 9120,
+      "cacheRead": 512400,
+      "cacheWrite": 30800
+    },
+    "reason": null,
+    "updatedAt": "2026-12-26T16:28:41.900Z"
+  }
+}
