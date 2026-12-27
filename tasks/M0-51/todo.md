@@ -87,13 +87,17 @@ notes of M0-28 have the runs before the split. After the revert, on the whole, t
 each, and of the 32 changes of the reviewer 25 do. The 113 changes of the implementer ran on `f5beea0`, which differs
 from this code only in the place of one test, and each failed a test.
 
-No test notices the other 7 changes of the reviewer's list. They stay:
+One more is noticed since then: "a status counts as sent just before it is sent". `net/http` panics for a status over 999,
+and with that change the client got a cut connection in place of the 500. The orchestrating session added the row "status
+that net/http refuses" to `should_return_internal_error_when_an_error_answer_cannot_be_written`. It passes on the code and
+fails on a copy with the change (status 200, want 500). So 26 of the 32 are noticed.
+
+No test notices the other 6 changes of the reviewer's list. They stay:
 
 | Change | Why it stays |
 |---|---|
 | The base context ends only after a deadline that passed | After a whole drain no request is left that could notice it |
 | `stopped` is closed at the end and not with `defer` | It mattered while a panic of a closer could leave the function. None can now. |
-| A status counts as sent just before it is sent | They differ only for a status over 999, where `net/http` panics: the client would get a cut connection in place of the 500 (read in its source). No test has that case. |
 | A write counts only when it worked | A write that fails means a lost connection |
 | The report comes after the answer | The contract does not order the two |
 | The shutting-down check is outside the recovery | It only writes an envelope and cannot panic |

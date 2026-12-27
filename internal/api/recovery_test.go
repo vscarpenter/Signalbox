@@ -100,6 +100,7 @@ func TestRecovery(t *testing.T) {
 			"message that is no text": func(w http.ResponseWriter, _ *http.Request) {
 				writeError(w, domain.ErrorCodeNotFound, "\xff")
 			},
+			"status that net/http refuses": func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(1000) },
 		} {
 			t.Run(name, func(t *testing.T) {
 				run := runPanicking(t, handler)
