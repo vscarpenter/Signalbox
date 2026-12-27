@@ -39,7 +39,8 @@ developer machine, and a unit test fails when a workflow breaks a rule about pin
 
 **The scan.** `CheckWorkflows(repo fs.FS) ([]string, error)` reads `.github/workflows/*.yml` and `*.yaml`, the rows of
 the dependency sheet whose Install cell is `action-sha`, and the `go` line of `go.mod`. It returns one line for each
-problem, as `file:line: problem`. An error means that the sheet, `go.mod` or a workflow could not be read. It reports:
+problem, as `file:line: problem`. A problem of the whole directory names the directory and no line. An error means that
+the sheet, `go.mod` or a workflow could not be read. It reports:
 
 1. a `uses:` line without a 40-hex commit SHA;
 2. a `uses:` line that is not `owner/action@<SHA> # <tag>` with the SHA and the tag of the sheet's row;
@@ -62,8 +63,8 @@ calls. Section 6.2 and section 9 of the sheet already require all three of the w
 open point 44 of `tasks/cross-review-2/todo.md`. Go's test cache does not look at programs outside the module. Tried on
 2026-12-27 with a wrapper named `git` first on the `PATH`: after the wrapper was changed to `exit 1`, the git tests still
 printed `ok (cached)`, and with `-count=1` they failed. A git that the system's package manager replaces is the same
-case. The two targets took about 12 seconds together without a cached result, so the flag costs little. The job needs no
-flag of its own, because it calls the targets. Section 5.1 of the foundation spec gives both commands without the flag.
+case. Without a cached result the two targets took 6.8 and 1.2 seconds, so the flag costs little. The job needs no flag
+of its own, because it calls the targets. Section 5.1 of the foundation spec gives both commands without the flag.
 They differ from it in this one word, and the hand-over notes report that.
 
 **git 2.45.0 is not supplied by this task.** The card asks for one run of the integration tier on that version, from a
