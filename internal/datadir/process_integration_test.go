@@ -68,16 +68,25 @@ func runChild(t *testing.T, path string) {
 	_, _ = io.Copy(io.Discard, os.Stdin) // ends when the parent does
 }
 
-// startChild returns when the child is ready. kill ends it, and so does the end
-// of the test.
-func startChild(t *testing.T, path string) (kill func()) {
+// childCommand returns the command that runs one test of this test binary in a
+// process of its own, with setting in its environment. The child gets no other
+// flag of this process, so it does not write the log that go test asks for.
+func childCommand(t *testing.T, test, setting string) *exec.Cmd {
 	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(exe, "-test.run=^TestLockBetweenProcesses$")
-	cmd.Env = append(os.Environ(), childEnv+"="+path)
+	cmd := exec.Command(exe, "-test.run=^"+test+"$")
+	cmd.Env = append(os.Environ(), setting)
+	return cmd
+}
+
+// startChild returns when the child is ready. kill ends it, and so does the end
+// of the test.
+func startChild(t *testing.T, path string) (kill func()) {
+	t.Helper()
+	cmd := childCommand(t, "TestLockBetweenProcesses", childEnv+"="+path)
 	cmd.Stderr = os.Stderr
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

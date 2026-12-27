@@ -91,42 +91,52 @@ func TestTemporaryFile(t *testing.T) {
 		}
 		wantNames(t, path, "signalbox.lock")
 	})
+}
+
+// limitEnv, when set, tells TestWriteInPart that it is the child half. Its value
+// is the data directory that the child opens.
+const limitEnv = "SIGNALBOX_TEST_DATADIR_LIMIT"
+
+// TestWriteInPart runs its own test binary a second time, because the limit in
+// writeInPart holds for every file of a process. This process can write files of
+// its own: without -count, go test has it log which files the tests open.
+func TestWriteInPart(t *testing.T) {
+	if path := os.Getenv(limitEnv); path != "" {
+		writeInPart(t, path)
+		return
+	}
 
 	t.Run("should_keep_the_former_file_when_the_new_one_is_written_only_in_part", func(t *testing.T) {
 		path := filepath.Join(homeguard.New(t), "signalbox")
-		dir := openDir(t, path)
-		writeRuntime(t, dir, address)
-
-		// As on a full disk, the first bytes are written and the rest is not.
-		restore := limitFileSize(t, 10)
-		err := dir.WriteRuntime("127.0.0.1:1")
-		restore()
-		if err == nil {
-			t.Error("WriteRuntime gives no error, want one")
+		child := childCommand(t, "TestWriteInPart", limitEnv+"="+path)
+		if output, err := child.CombinedOutput(); err != nil {
+			t.Errorf("the child: %v\n%s", err, output)
 		}
 		wantNames(t, path, "runtime.json", "signalbox.lock")
 		wantAddress(t, path, address)
 	})
 }
 
-// limitFileSize makes every write of this process fail that goes beyond the
-// first size bytes of a file. The output of the test can be a file as well, so
-// call restore before the test reports anything.
-func limitFileSize(t *testing.T, size uint64) (restore func()) {
-	t.Helper()
+// writeInPart writes the runtime file twice. As on a full disk, the first bytes
+// of the second one are written and the rest is not.
+func writeInPart(t *testing.T, path string) {
+	dir := openDir(t, path)
+	writeRuntime(t, dir, address)
+
 	var before syscall.Rlimit
 	if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &before); err != nil {
 		t.Fatal(err)
 	}
 	signal.Ignore(syscall.SIGXFSZ) // it would end the process
-	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: size, Max: before.Max}); err != nil {
+	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: 10, Max: before.Max}); err != nil {
 		t.Fatal(err)
 	}
-	return func() {
-		if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &before); err != nil {
-			t.Error(err)
-		}
-		signal.Reset(syscall.SIGXFSZ)
+	if err := dir.WriteRuntime("127.0.0.1:1"); err == nil {
+		t.Error("WriteRuntime gives no error, want one")
+	}
+	// With -cover the child writes a file when it ends.
+	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &before); err != nil {
+		t.Error(err)
 	}
 }
 
