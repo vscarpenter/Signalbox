@@ -66,6 +66,7 @@ No member is optional and none has the type `any`.
 - `gen-check`: `go run ./internal/tools/gents -check web/src/types/api.ts`.
 - `web/src/types/api.ts`, committed. It is the first file under `web/`; the task adds no `package.json`.
 - `docs/testing.md` says how to write the file again, and that these tests of the unit tier use files.
+- `.gitignore` has the name of the temporary file of `-out`, for one that a kill leaves behind.
 
 ## Constraints
 
@@ -100,7 +101,8 @@ Generation stops with an error that names the type, and the field where there is
 | `-check` with a file that is missing | An error that names the file, not a difference. |
 | The committed file is shorter or longer than the output, lacks the last newline or has `\r\n` line ends | A difference; the message shows the line in quotes, or says that there is no such line. |
 | `-out` on a path that cannot be replaced, such as a directory | An error. The temporary file is removed. |
-| `-out` or `-check` interrupted by a signal | A temporary file can stay behind. The file at `<path>` is whole. |
+| `-out` on a symbolic link | The link is replaced by a plain file, and the file it led to keeps its text. `-check` follows a link. The tracked file is not a link. |
+| `-out` or `-check` interrupted by a signal | A temporary file can stay behind, and it can be deleted. Git ignores the one of `-out`. The file at `<path>` is whole. |
 | Two runs of `-out` at once | Each has a temporary file of its own. The last rename wins, and both write the same bytes. |
 
 Rollback: revert the merge. Nothing uses the file before M0-36.
@@ -125,7 +127,8 @@ Not applicable. The program writes one tracked file whose source is in the repos
 
 ## Acceptance criteria and verification steps
 
-All tests are in `internal/tools/gents`. Only the test of row 12 uses the real registry; the others build a small one.
+All tests are in `internal/tools/gents`. Only the tests of rows 12 and 17 use the real registry; the others build a small
+one. The tests of row 17 are in the integration tier, all others in the unit tier.
 
 | # | Criterion | Proved by |
 |---|---|---|
@@ -138,18 +141,19 @@ All tests are in `internal/tools/gents`. Only the test of row 12 uses the real r
 | 7 | Two runs give the same bytes, and the output has no date. | `should_emit_stable_output_when_run_twice_on_the_same_registry` |
 | 8 | Each case of the first table of "Edge cases" is an error that names the culprit, and gives no output. | `should_fail_when_a_wire_type_uses_an_unsupported_kind`, `should_fail_when_a_member_has_no_plain_json_name`, `should_fail_when_a_type_name_is_no_exported_plain_name`, `should_fail_when_two_types_share_a_name`, `should_fail_when_an_enum_value_is_missing_or_not_plain`, `should_fail_when_a_primitive_is_neither_string_nor_number`, `should_fail_when_a_registered_struct_is_no_struct` |
 | 9 | `-out` replaces the file by a rename of one beside it. The new one is readable for everyone, and no other file is left. | `should_replace_the_file_when_out_is_given`, `should_keep_the_old_text_for_a_reader_when_the_file_is_replaced` |
-| 10 | When generation or the replacement fails, the old content stays and no temporary file remains. | `should_leave_existing_file_unchanged_when_generation_fails`, `should_leave_no_temporary_file_when_the_path_cannot_be_replaced` |
+| 10 | When generation, a write to the temporary file, its mode, its closing or the rename fails, the program reports it, the old content stays and no temporary file remains. | `should_leave_existing_file_unchanged_when_generation_fails`, `should_leave_no_temporary_file_when_the_path_cannot_be_replaced`, `should_keep_the_old_file_when_the_temporary_file_cannot_be_written`, `should_report_each_error_when_the_temporary_file_is_closed` |
 | 11 | A field that is added without `make gen` fails the check. The message names `make gen`, the path and the first line that differs, and the file keeps its bytes. | `should_fail_gen_check_when_a_go_field_is_added_without_regenerating`, `should_name_the_first_differing_line_when_files_differ`, `should_fail_gen_check_when_the_file_is_missing`, `should_leave_no_temporary_file_when_the_check_ends` |
 | 12 | The committed file is what the real registry gives. | `should_report_no_drift_when_committed_file_matches_the_real_registry` |
 | 13 | A call without a flag, with both, with another argument or with an unknown flag exits 1 and writes nothing. | `should_exit_1_and_write_nothing_when_the_call_is_wrong` |
 | 14 | `make gen` changes nothing on the committed tree. After a field is added to a domain type, `make gen-check` exits non-zero and names `make gen`. | Tried once; recorded in `todo.md`. |
 | 15 | The product does not link the generator, `go.mod` is unchanged, and both targets and the tests pass without Node on the `PATH`. | The commands below, and a run without Node that is recorded in `todo.md`. |
 | 16 | `todo.md` reports `make gen` and `make gen-check` for the command list of `AGENTS.md`. | Read `todo.md`. |
+| 17 | The built program with `-check` exits 0 on a copy of the committed file, and 1 on a changed copy. | `should_exit_0_when_the_file_is_up_to_date`, `should_exit_1_when_the_file_is_out_of_date` |
 
 Checks, from the repository root. The four that are marked print nothing, and the others exit 0:
 
 ```sh
-go test -race ./internal/tools/gents/...
+go test -race -tags=integration ./internal/tools/gents/...
 make gen
 git status --porcelain web/src/types/api.ts            # nothing
 make gen-check
