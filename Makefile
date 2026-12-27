@@ -8,6 +8,7 @@
 #   make vet               go vet, for the files of both tiers
 #   make fmt-check         fail if gofmt would change a Go file
 #   make gen               write web/src/types/api.ts from the Go types: run this after a change of one
+#   make gen-check         fail if web/src/types/api.ts is not what make gen would write
 #   make mod-check         fail if a module was altered, or go.mod or go.sum is not tidy
 #   make adr-check         run the checks that docs/adr/README.md lists for the decision records
 #   make ci                the steps of .github/workflows/ci.yml, except the job fresh-clone
@@ -43,7 +44,7 @@ VERSION_SYMBOL := github.com/vscarpenter/Signalbox/internal/buildinfo.Version
 # join the list once they exist.
 GOFMT_PATHS := cmd internal $(wildcard tools web/*.go)
 
-.PHONY: build test test-unit test-integration test-nocgo vet fmt-check gen mod-check adr-check ci recorder
+.PHONY: build test test-unit test-integration test-nocgo vet fmt-check gen gen-check mod-check adr-check ci recorder
 
 # cgo is off for every build, so that a build on any machine is the pure Go binary that
 # cross-compiles. With cgo on, a native build can link against the system C library.
@@ -94,6 +95,9 @@ fmt-check:
 # edits the file by hand.
 gen:
 	go run ./internal/tools/gents -out web/src/types/api.ts
+
+gen-check:
+	go run ./internal/tools/gents -check web/src/types/api.ts
 
 # Neither command may change go.mod or go.sum: -mod=readonly, and -diff instead of a rewrite.
 mod-check:

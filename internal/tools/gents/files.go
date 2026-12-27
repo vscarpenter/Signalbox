@@ -1,9 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 
 	"github.com/vscarpenter/Signalbox/internal/domain"
 )
@@ -34,13 +38,58 @@ func replaceFile(path string, content []byte) error {
 	return os.Rename(temp.Name(), path)
 }
 
-// driftError is a stub.
-type driftError struct{ line int }
+// check compares the file at path with what generate writes now, and returns a
+// driftError when they differ. It does not change the file.
+func check(path string, registry domain.WireRegistry) error {
+	dir, err := os.MkdirTemp("", "gents-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	fresh := filepath.Join(dir, filepath.Base(path))
+	if err := generate(fresh, registry); err != nil {
+		return err
+	}
+	generated, err := os.ReadFile(fresh)
+	if err != nil {
+		return err
+	}
+	committed, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	return compare(path, committed, generated)
+}
 
-func (e *driftError) Error() string { return "" }
+// driftError says where a committed file is not what the Go types give.
+type driftError struct {
+	path                 string
+	line                 int    // the first one that differs, counted from 1
+	committed, generated string // that line on each side, as lineAt shows it
+}
 
-// check is a stub.
-func check(path string, registry domain.WireRegistry) error { return nil }
+func (e *driftError) Error() string {
+	return fmt.Sprintf(`%s differs from the Go types at line %d: the file has %s, the Go types give %s; run "make gen" and commit the file`,
+		e.path, e.line, e.committed, e.generated)
+}
 
-// compare is a stub.
-func compare(path string, committed, generated []byte) error { return nil }
+func compare(path string, committed, generated []byte) error {
+	if bytes.Equal(committed, generated) {
+		return nil
+	}
+	have, want := strings.Split(string(committed), "\n"), strings.Split(string(generated), "\n")
+	// The texts differ, so this stops before both ends are reached.
+	i := 0
+	for i < len(have) && i < len(want) && have[i] == want[i] {
+		i++
+	}
+	return &driftError{path: path, line: i + 1, committed: lineAt(have, i), generated: lineAt(want, i)}
+}
+
+// lineAt returns a line in quotes, which show a space or a "\r" at its end.
+func lineAt(lines []string, i int) string {
+	if i >= len(lines) {
+		return "no such line"
+	}
+	return strconv.Quote(lines[i])
+}

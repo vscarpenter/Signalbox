@@ -7,7 +7,7 @@ before it passed. Run every command from the repository root.
 
 | Tier | What belongs there | How it is marked | Command |
 |---|---|---|---|
-| Unit | Logic inside the test process. No subprocess, no socket, no temporary file; the tests of the [golden files](#golden-files) are the one exception. Each test takes less than 100 ms. | No mark | `make test-unit` |
+| Unit | Logic inside the test process. No subprocess, no socket, no temporary file; the tests of the [golden files](#golden-files) and of the [generated types](#generated-types) are the two exceptions. Each test takes less than 100 ms. | No mark | `make test-unit` |
 | Integration | Temporary files, real git, real SQLite files, a daemon inside the test process, the built binary. | The `integration` build tag | `make test-integration` |
 | End to end | A browser (Playwright) against the built binary in simulate mode. | Lives with the web code | `make e2e`, which does not exist yet: task M0-40 adds it |
 
@@ -98,6 +98,20 @@ git diff internal/domain/testdata/golden
 `-update` deletes no file. When a type or a sample goes, a test names the file that is left over; remove it by hand.
 These tests are in the unit tier although they read the files of their package. Two tests of the checks also write to a
 temporary directory: the one for the comparison with a file, and the one for the search for files left over.
+
+## Generated types
+
+`web/src/types/api.ts` holds the wire types in TypeScript. The program [`gents`](../internal/tools/gents/main.go)
+writes it from the registry of `internal/domain`, and nobody edits it by hand. After a change of a type, write it again
+and read the difference:
+
+```sh
+make gen
+git diff web/src/types/api.ts
+```
+
+`make gen-check` fails when the file is not what `make gen` would write, and so does a test of the unit tier. Neither
+needs Node. The tests of `gents` are in the unit tier although they write to temporary directories.
 
 ## Coverage
 
