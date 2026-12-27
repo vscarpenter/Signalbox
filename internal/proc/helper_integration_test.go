@@ -55,7 +55,9 @@ func helper(mode string, args []string) int {
 	case "write":
 		return write(args[0], args[1])
 	case "write and connect":
-		fmt.Print(pattern)
+		if failed := write(args[2], strconv.Itoa(len(pattern))); failed != 0 {
+			return failed
+		}
 		return connect(args[0], args[1])
 	case "connect":
 		return connect(args[0], args[1])

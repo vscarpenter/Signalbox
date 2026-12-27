@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"math"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -123,6 +124,25 @@ func TestCollecting(t *testing.T) {
 			t.Errorf("stdout = %q, error %v, %d kills; want 5 bytes and one kill", result.Stdout, err, kills)
 		}
 	})
+	t.Run("should_kill_the_group_twice_when_the_deadline_passes", func(t *testing.T) {
+		// Once at the deadline and once more after the end of the child. A process
+		// of the group that traces the child holds back the report of its end, and
+		// the first kill must not wait for that.
+		kills := 0
+		killGroup = func(id int) {
+			kills++
+			kill(id)
+		}
+		family := newFamily(t)
+		ctx := newEndingContext(t, context.DeadlineExceeded)
+		call := begin(ctx, helperSpec(t, "connect", family.address(), "child"))
+		family.await(t, "child")
+		ctx.end()
+		checkKind(t, wait(t, call).err, KindTimedOut)
+		if kills != 2 {
+			t.Errorf("%d kills of the group, want 2", kills)
+		}
+	})
 	t.Run("should_report_the_child_when_the_caller_cancels_after_its_end", func(t *testing.T) {
 		for range 20 {
 			ctx := newEndingContext(t, context.Canceled)
@@ -233,16 +253,30 @@ func TestWaitDelay(t *testing.T) {
 }
 
 func TestFullOutput(t *testing.T) {
-	t.Run("should_kill_the_child_when_output_exceeds_cap_and_it_runs_on", func(t *testing.T) {
-		family := newFamily(t)
-		spec := helperSpec(t, "write and connect", family.address(), "child")
-		spec.MaxStdout = len(pattern) - 1
-		start := time.Now()
-		got := wait(t, begin(t.Context(), spec))
-		checkKind(t, got.err, KindTruncated)
-		// It writes nothing more, so only a kill ends it before its deadline.
-		if elapsed := time.Since(start); elapsed > spec.Timeout/2 {
-			t.Errorf("the call went on for %v", elapsed)
+	for _, output := range []string{"stdout", "stderr"} {
+		t.Run("should_kill_the_child_when_output_exceeds_cap_and_it_runs_on/"+output, func(t *testing.T) {
+			family := newFamily(t)
+			spec := helperSpec(t, "write and connect", family.address(), "child", output)
+			if output == "stdout" {
+				spec.MaxStdout = len(pattern) - 1
+			} else {
+				spec.MaxStderr = len(pattern) - 1
+			}
+			start := time.Now()
+			got := wait(t, begin(t.Context(), spec))
+			checkKind(t, got.err, KindTruncated)
+			// It writes nothing more, so only a kill ends it before its deadline.
+			if elapsed := time.Since(start); elapsed > spec.Timeout/2 {
+				t.Errorf("the call went on for %v", elapsed)
+			}
+		})
+	}
+	t.Run("should_return_the_output_when_the_cap_is_the_largest_number", func(t *testing.T) {
+		spec := helperSpec(t, "write", "stdout", "5")
+		spec.MaxStdout = math.MaxInt
+		result, err := Run(t.Context(), spec)
+		if err != nil || string(result.Stdout) != "01234" {
+			t.Errorf("stdout = %q, error %v; want 5 bytes", result.Stdout, err)
 		}
 	})
 }

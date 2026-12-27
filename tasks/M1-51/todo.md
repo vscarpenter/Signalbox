@@ -12,14 +12,14 @@ clean before the first edit.
 - [x] Spec first, in a commit of its own.
 - [x] Bring the code and its tests back with `git revert` of `951b308`, which only removed files.
 - [x] Green run and project checks.
-- [ ] Verification together with M1-14, by an agent that wrote no part of them.
+- [x] Verification together with M1-14, by an agent that wrote no part of them.
 - [ ] Merge into `develop` directly after M1-14, with one push for both, so that no pushed state lacks this part.
 
 ## Size
 
-`run.go` (189 lines by `wc -l`), `wait.go` (49), `pool.go` (70) and `backoff.go` (31), together 339 lines of
+`run.go` (195 lines by `wc -l`), `wait.go` (49), `pool.go` (70) and `backoff.go` (31), together 345 lines of
   production Go. `run_test.go`, `pool_test.go`, `backoff_test.go`, `run_integration_test.go`,
-  `helper_integration_test.go` and `pool_integration_test.go`, together 1,045 lines of tests. A test program of 43 lines
+  `helper_integration_test.go` and `pool_integration_test.go`, together 1,081 lines of tests. A test program of 43 lines
   under `testdata/sigpipe`.
 
 ## On this branch
@@ -126,7 +126,9 @@ The list ran again after the fixes of the review, with the rows from "The group 
 | A read end of a pipe stays open, after a call or after a failed start | `should_leave_no_descriptor_open_when_calls_have_ended` |
 
 No test shows three things: that `awaitEnd` goes on after EINTR, that it asks again when macOS reports a stop, and that
-`Run` leaves the group alone when `waitid` fails. I found no way to cause them from a test on Linux.
+`Run` leaves the group alone when `waitid` fails. The verifier found a way to run the second by hand on Linux: with
+`WSTOPPED` added to the options in a copy of `wait.go`, Linux reports the stop as macOS 10.12 did, and all tests pass. With
+the upper bound of the reason removed as well, `should_go_on_until_the_deadline_when_the_child_stops` fails.
 
 ## Run in a pid namespace
 
@@ -164,6 +166,22 @@ The findings of the review of M1-14 at `5ac47f0` that are about this part. The n
 | R-5 | IMPORTANT | Five more changes survived | One test or assertion for each, the count of the descriptors too. All caught. |
 | R-6 | IMPORTANT | An exit code hid an output that did not end | "Timed out" whatever the exit code; `Result.ExitCode` keeps it. Red run 4. |
 
+## Verification
+
+An Opus agent that wrote no part of the package verified M1-14 at `9322f6f` and this branch at `7292335` on 2026-12-27.
+Verdict: pass, with five minor points. All are taken up here:
+
+| Finding | Action | Evidence |
+|---|---|---|
+| V-1: at the deadline only the child is killed, and its group after the end of the child. A process of the group that traces the child holds that end back, and the call hangs. The code of `5ac47f0` did the same. | fixed: the group is killed right after the child, and once more after its end | Red: `1 kills of the group, want 2` in `should_kill_the_group_twice_when_the_deadline_passes`. The probe of the verifier, a grandchild that traces the child: the call had not returned 6 s after the deadline before, it returned after 1 ms after. |
+| V-2: two comments in `run.go` said more than the code does | fixed | read |
+| V-3: two changes survived both tiers: a full standard error that does not end the call, and a cap of the largest number that overflows | two tests: `should_kill_the_child_when_output_exceeds_cap_and_it_runs_on` for each output, and `should_return_the_output_when_the_cap_is_the_largest_number` | The code was right. In a copy, each change now fails its test. |
+| V-4: both specs called section 10 "reviewed", but it changed after the review | fixed in both | read |
+| V-5: there is a way to run the macOS branch of `awaitEnd` on Linux | noted under "Changes to a copy" | read |
+
+After the fixes: `go test -race -count=3 -tags=integration ./internal/proc/`, `make fmt-check`, `make test`, `make test-nocgo`
+and the vet for macOS exit 0.
+
 ## Deviations
 
 - `exec.Cmd.WaitDelay` is not used, although the card and finding V2-24 name it. The wait of 2 s is a read deadline on the
@@ -175,13 +193,17 @@ The findings of the review of M1-14 at `5ac47f0` that are about this part. The n
 
 - M1-16, M1-22: a non-zero exit, a cut output and a timeout come as an `*proc.Error` beside a filled `Result`. `errors.AsType`
   gives the kind and the exit code.
+- M1-16, M1-22: `Spec.Dir` is required, for `git version` too.
+- M1-16: git splits `GIT_CEILING_DIRECTORIES` at each colon, so a path with a colon needs a look there.
+- M1-20, M1-25: an error of the kind "canceled" is no failure of the repository. It gives no health entry and no back-off.
+- M2-65: its macOS job is the first run of `awaitEnd` and of these tests on macOS.
 - M1-20, M1-25: `proc.Limits` holds the three pool sizes of section 5.1 of the area spec, for the options struct.
 - The SIGPIPE test reads a variable of the Go runtime through `-checklinkname=0`. A later Go release can rename it; the
   build of the test program then fails, and the test with it.
 
 ## Last verified state
 
-The commit that reverts `951b308`: the checks under "On this branch", run by the orchestrating session.
+The commit that takes up the points of the verification: the checks named there, run by the orchestrating session.
 
 ## Open decisions
 
@@ -190,4 +212,4 @@ The commit that reverts `951b308`: the checks under "On this branch", run by the
 
 ## Next action
 
-The verification, together with M1-14. Then both merges into `develop` and one push. M1-15 is the first task that uses it.
+Both merges into `develop` and one push. M1-15 is the first task that uses the package.

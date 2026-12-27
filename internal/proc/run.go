@@ -24,8 +24,8 @@ import (
 const waitDelay = 2 * time.Second
 
 // Run starts the program of spec, waits for it and returns what it printed.
-// The error is an *Error. Whatever happens, the process group of the child is
-// killed before Run returns.
+// The error is an *Error. The process group of the child is killed before Run
+// returns, also when the child has ended by itself.
 func Run(ctx context.Context, spec Spec) (Result, error) {
 	if err := spec.check(); err != nil {
 		return Result{}, err
@@ -43,6 +43,11 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 		end.Do(func() {
 			err = cmd.Process.Kill()
 			killed = err == nil
+			// The group too, and not only below: a process of it that traces the
+			// child holds back the report of its end.
+			if killed {
+				killGroup(cmd.Process.Pid)
+			}
 		})
 		return err
 	}
@@ -174,8 +179,9 @@ func (s Spec) endError(waitErr, readErr error) error {
 	exit, failed := errors.AsType[*exec.ExitError](waitErr)
 	switch {
 	case readErr != nil, waitErr != nil && !failed:
-		// The child ended, but its output did not end within waitDelay. It may
-		// lack something, so neither a success nor an exit code is an answer.
+		// The child ended, but its output did not end within waitDelay, or nobody
+		// can say how the child ended. Something may be missing, so neither a
+		// success nor an exit code is an answer.
 		return s.failure(KindTimedOut, context.DeadlineExceeded)
 	case !failed:
 		return nil
