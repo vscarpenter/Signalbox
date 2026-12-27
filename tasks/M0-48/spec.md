@@ -3,6 +3,9 @@
 Risk: high. The check decides which foreign code the CI jobs may run. If it passes a wrong SHA in silence, a review relies
 on a check that is not there.
 
+Approval: standing approval from the owner of 2026-12-26 (plan section 1), as a part of M0-19, which gate M0-18 opened.
+Not in the owner's own words.
+
 ## Problem
 
 M0-19 brought a scan of the workflow files and went over the limit of 400 lines of production code. The orchestrating

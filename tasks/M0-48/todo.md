@@ -14,7 +14,7 @@ Gate: the record of gate M0-18 in `tasks/v1-plan/todo.md`, which opens M0-19. Th
 - [x] Red run: the tests of the comparison on the code without it.
 - [x] Bring the code, the tests and the fixture back with `git revert` of `cbbeaf6`.
 - [x] Green run and `make ci`.
-- [ ] Verification by an agent that wrote no part of it.
+- [x] Verification by an agent that wrote no part of it.
 - [ ] Merge into `develop` directly after M0-19, before anything is pushed.
 
 ## Red and green runs
@@ -40,6 +40,15 @@ tests.
 
 The commit that reverts `cbbeaf6`: the green run above and `make ci`, run by the orchestrating session.
 
+Verification, 2026-12-27: an Opus agent that wrote no part of the task verified `465a8c8` together with M0-19. Verdict:
+pass. The red run repeats, and one changed digit in the SHA of `actions/checkout` in the real `ci.yml` makes `make test`
+fail and name the line. Of its two minor points, the approval line in `spec.md` is added. The other is a follow-up.
+
+## Follow-up
+
+- M0-41, the next task that edits the package: the comment on `CheckWorkflows` says that `tasks/M0-19/spec.md` lists the
+  rules. Rule 2 is in the spec of this task.
+
 ## Open decisions
 
 - Owed: a second verification by Fable before a merge into `main` is proposed. The owner let Opus do the final
@@ -47,4 +56,4 @@ The commit that reverts `cbbeaf6`: the green run above and `make ci`, run by the
 
 ## Next action
 
-The verification, together with M0-19. Then both merges into `develop` and one push, which starts the first hosted run.
+Both merges into `develop` and one push, which starts the first hosted run.
