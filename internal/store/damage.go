@@ -70,8 +70,12 @@ func findDamage(ctx context.Context, path string) (reason string, err error) {
 
 	db := openDB(checkDSN(path), 1)
 	defer func() { err = errors.Join(err, db.Close()) }()
+	var version int // only whether SQLite can read it counts here
 	var answer string
-	err = db.QueryRowContext(ctx, "PRAGMA quick_check(1)").Scan(&answer)
+	err = db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version)
+	if err == nil {
+		err = db.QueryRowContext(ctx, "PRAGMA quick_check(1)").Scan(&answer)
+	}
 	if saysDamaged(err) {
 		return err.Error(), nil
 	}
