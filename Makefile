@@ -7,6 +7,7 @@
 #   make test-nocgo        both tiers with cgo off, which is how the product is built
 #   make vet               go vet, for the files of both tiers
 #   make fmt-check         fail if gofmt would change a Go file
+#   make recorder          build bin/hookrecorder, a development aid that is not part of the product
 #
 # Only Go is needed, and a C compiler for the race detector. docs/testing.md describes the tiers.
 
@@ -38,7 +39,7 @@ VERSION_SYMBOL := github.com/vscarpenter/Signalbox/internal/buildinfo.Version
 # join the list once they exist.
 GOFMT_PATHS := cmd internal $(wildcard tools web/*.go)
 
-.PHONY: build test test-unit test-integration test-nocgo vet fmt-check
+.PHONY: build test test-unit test-integration test-nocgo vet fmt-check recorder
 
 # cgo is off for every build, so that a build on any machine is the pure Go binary that
 # cross-compiles. With cgo on, a native build can link against the system C library.
@@ -81,3 +82,7 @@ fmt-check:
 		exit 1; \
 	fi; \
 	exit $$gofmt_status
+
+# The comment at the top of tools/hookrecorder/main.go says how to use it.
+recorder:
+	CGO_ENABLED=0 go build -o bin/hookrecorder ./tools/hookrecorder
