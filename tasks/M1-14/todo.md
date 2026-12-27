@@ -39,8 +39,10 @@ The whole package was written, reviewed and fixed on this branch. With the fixes
 `wc -l`, over the limit of 400. The card's cut, `Run` with all it needs, would have 456. So the orchestrating session
 chose the cut before the start of a child: 218 lines here and 339 in M1-51.
 
-- One commit on this branch removes the files of M1-51 and changes nothing else.
-- The branch of M1-51 starts at the last commit of this one and reverts that commit first.
+- One commit on this branch, `951b308`, removes the files of M1-51 and changes nothing else.
+- The branch of M1-51 starts at the last commit of this one and reverts that commit first. Tried once in a clone with
+  `git revert --no-commit 951b308`: no conflict, `internal/` is the same as before the removal, and `make test`,
+  `make test-nocgo` and the vet for macOS pass there.
 - The orchestrating session merges both into the local `develop` one right after the other and pushes once. So no pushed
   state has this part without M1-51.
 - The runs, deviations and notes for M1-51 go into its own `todo.md`.
@@ -58,7 +60,7 @@ chose the cut before the start of a child: 218 lines here and 339 in M1-51.
 - [x] Project checks, self-review, staged diff, commits
 - [x] Fixes of the independent review: `spec.md` first, then red run, code, green run, changes to a copy, checks
 - [x] The scope of the other part moved to M1-51 in `spec.md` and here
-- [ ] One commit that removes its files, then all checks on this part alone and a trial of the revert
+- [x] One commit that removes its files, then all checks on this part alone and a trial of the revert
 
 ## Acceptance criteria
 
@@ -159,8 +161,8 @@ IMPORTANT and 4 of the severity NIT, none BLOCKING. All are fixed. The evidence 
 
 ## Last verified state
 
-2026-12-27, before the removal: the whole package passes both tiers on linux/amd64, with the race detector and with cgo
-off. This part alone passes them in a clone from which the files of M1-51 were taken out.
+2026-12-27, at `951b308`: all checks above pass on this part alone, on linux/amd64. The whole package passed them at
+`bed2c82`. A verification of the fixes follows; the orchestrating session records its result here.
 
 ## Open decisions
 
@@ -169,4 +171,5 @@ off. This part alone passes them in a clone from which the files of M1-51 were t
 
 ## Next action
 
-The commit that removes the files of M1-51.
+The verification of the fixes. Then the branch of M1-51, and the merge of both into `develop` one right after the other,
+with one push.
