@@ -1,6 +1,6 @@
 # Signalbox V1 plan: index and state
 
-Status on 2026-12-26: 11 of 180 tasks are ticked: M0-01 to M0-06, M0-08 to M0-10, M0-45 and M1-13. Gate M0-16 is marked `[~]`: the plan is tracked, and a person's check is open. Four more tasks and gate M0-17 are in progress; the table under "Resuming From Here" lists them. Nothing is pushed. Next: record gate M0-17, merge M0-07 and M0-11 to M0-13 as each passes, then M0-14 and M0-15, which need no owner input.
+Status on 2026-12-26: 13 of 180 tasks are ticked: M0-01 to M0-10, M0-12, M0-45 and M1-13. Gates M0-16 and M0-17 are marked `[~]`: each has its record below, and each waits for a person. Three more tasks are in progress; the table under "Resuming From Here" lists them. Nothing is pushed. Next: merge M0-11, M0-13 and M0-15 as each passes, then M0-14 and gate M0-18.
 
 ## How to use this plan
 
@@ -54,17 +54,17 @@ Options and trade-offs: `plan.md` section 2. Waiting on the owner: D-01, because
 - [x] M0-04 · Implement the double-star path matcher (routine, M; depends: M0-01)
 - [x] M0-05 · Implement the git plumbing output parsers (routine, M; depends: M0-01)
 - [x] M0-06 · Build the development-only hook payload recorder (routine, M; depends: M0-45, M0-03)
-- [ ] M0-07 · Write the Claude Code spike checklist (routine, M; depends: M0-06)
+- [x] M0-07 · Write the Claude Code spike checklist (routine, M; depends: M0-06)
 - [x] M0-08 · Draft the dependency baseline sheet (routine, S; depends: M0-02)
 - [x] M0-09 · Draft the foundation and CI area spec (routine, M; depends: M0-02, M0-03)
 - [x] M0-10 · Draft wire contract v1: conventions, entities and field ownership (routine, L; depends: M0-02)
 - [ ] M0-11 · Draft wire contract v1: routes, error codes and the stream protocol (routine, L; depends: M0-02, M0-10)
-- [ ] M0-12 · Draft the identity and lifecycle tables (routine, M; depends: M0-02, M0-10)
+- [x] M0-12 · Draft the identity and lifecycle tables (routine, M; depends: M0-02, M0-10)
 - [ ] M0-13 · Draft the store and data-directory area spec (routine, L; depends: M0-02, M0-10)
 - [ ] M0-14 · Draft the security baseline area spec (routine, L; depends: M0-02, M0-11)
 - [ ] M0-15 · Draft the collectors area spec (routine, M; depends: M0-02, M0-05, M0-12)
 - [~] M0-16 · Gate: track the agent rules and the plan in git (high, S; depends: none)
-- [ ] M0-17 · Gate: approve the dependency baseline (high, S; depends: M0-08)
+- [~] M0-17 · Gate: approve the dependency baseline (high, S; depends: M0-08)
 - [ ] M0-18 · Gate: approve the foundation specs and the delivery process (high, S; depends: M0-09, M0-10, M0-11, M0-12, M0-13, M0-14, M0-15, M0-16)
 - [ ] M0-19 · Add the Go CI workflows (high, M; depends: M0-45, M0-03, M0-17, M0-18)
 - [ ] M0-20 · Implement the wire primitives: ids, timestamps, money and token counts (high, M; depends: M0-18)
@@ -264,22 +264,107 @@ A gate's record is written here when the gate is recorded. A line marked `[~]` n
 - State of the line: `[~]`. The local part is done, and the line opens M0-18. It is ticked after the person's check.
 - Not part of this gate: a push and the merge into `main`. They wait for the owner's word at M0-18.
 
+### Gate M0-17 record
+
+Written on 2026-12-26 by the orchestrating session, not by the owner. One line for each of the 51 rows of `tasks/deps-baseline/spec.md`, as that file is on `develop` at `08d08f7`. The notes under "How to read the record of gate M0-17" say what each decision rests on.
+
+| Row | Version or commit | Decision | Date | Owner's words |
+|---|---|---|---|---|
+| `modernc.org/sqlite` | v1.64.0 | approved | 2026-12-26 | "Accept this as my blanket approval for this project." |
+| `modernc.org/libc` | v1.80.1 | approved | 2026-12-26 | "Accept this as my blanket approval for this project." |
+| `modernc.org/mathutil` | v1.7.1 | approved; pinned after the approval was given | 2026-12-26 | "Accept this as my blanket approval for this project." |
+| `modernc.org/memory` | v1.12.1 | approved; pinned after the approval was given | 2026-12-26 | "Accept this as my blanket approval for this project." |
+| `golang.org/x/sys` | v0.49.0 | approved; pinned after the approval was given | 2026-12-26 | "Accept this as my blanket approval for this project." |
+| `github.com/dustin/go-humanize` | v1.1.0 | approved; pinned after the approval was given | 2026-12-26 | "Accept this as my blanket approval for this project." |
+| `github.com/google/uuid` | v1.6.0 | approved; pinned after the approval was given | 2026-12-26 | "Accept this as my blanket approval for this project." |
+| `github.com/remyoudompheng/bigfft` | v0.0.0-20230129092748-24d4a6f8daec | approved; pinned after the approval was given | 2026-12-26 | "Accept this as my blanket approval for this project." |
+| `github.com/mattn/go-isatty` | v0.0.24 | approved; pinned after the approval was given | 2026-12-26 | "Accept this as my blanket approval for this project." |
+| `github.com/ncruces/go-strftime` | v1.1.0 | approved; pinned after the approval was given | 2026-12-26 | "Accept this as my blanket approval for this project." |
+| `github.com/google/pprof` | v0.0.0-20261016150608-1facf8f91b50 | approved; pinned after the approval was given | 2026-12-26 | "Accept this as my blanket approval for this project." |
+| `github.com/hashicorp/golang-lru/v2` | v2.0.7 | open: neither approved nor struck | 2026-12-26 | none yet |
+| `golang.org/x/mod` | v0.42.0 | open: neither approved nor struck | 2026-12-26 | none yet |
+| `golang.org/x/sync` | v0.24.0 | open: neither approved nor struck | 2026-12-26 | none yet |
+| `golang.org/x/tools` | v0.52.0 | open: neither approved nor struck | 2026-12-26 | none yet |
+| `modernc.org/cc/v4` | v4.30.6-0.20261101114202-1b9d1a076f6b | open: neither approved nor struck | 2026-12-26 | none yet |
+| `modernc.org/ccgo/v4` | v4.38.1 | open: neither approved nor struck | 2026-12-26 | none yet |
+| `modernc.org/fileutil` | v1.4.0 | approved; pinned after the approval was given | 2026-12-26 | "Accept this as my blanket approval for this project." |
+| `modernc.org/gc/v2` | v2.6.5 | open: neither approved nor struck | 2026-12-26 | none yet |
+| `modernc.org/gc/v3` | v3.2.0 | open: neither approved nor struck | 2026-12-26 | none yet |
+| `modernc.org/goabi0` | v0.2.0 | open: neither approved nor struck | 2026-12-26 | none yet |
+| `modernc.org/opt` | v0.2.0 | open: neither approved nor struck | 2026-12-26 | none yet |
+| `modernc.org/sortutil` | v1.2.1 | open: neither approved nor struck | 2026-12-26 | none yet |
+| `modernc.org/strutil` | v1.2.1 | open: neither approved nor struck | 2026-12-26 | none yet |
+| `modernc.org/token` | v1.1.0 | open: neither approved nor struck | 2026-12-26 | none yet |
+| `react` | 19.3.1 | approved | 2026-12-26 | "Accept this as my blanket approval for this project." |
+| `react-dom` | 19.3.1 | approved | 2026-12-26 | "Accept this as my blanket approval for this project." |
+| `vite` | 8.4.6 | approved | 2026-12-26 | "Accept this as my blanket approval for this project." |
+| `@vitejs/plugin-react` | 6.4.0 | approved | 2026-12-26 | "Accept this as my blanket approval for this project." |
+| `tailwindcss` | 4.3.5 | approved | 2026-12-26 | "Accept this as my blanket approval for this project." |
+| `@tailwindcss/vite` | 4.3.5 | approved | 2026-12-26 | "Accept this as my blanket approval for this project." |
+| `typescript` | 7.1.2 | approved | 2026-12-26 | "Accept this as my blanket approval for this project." |
+| `@types/react` | 19.3.4 | approved | 2026-12-26 | "Accept this as my blanket approval for this project." |
+| `@types/react-dom` | 19.3.0 | approved | 2026-12-26 | "Accept this as my blanket approval for this project." |
+| `vitest` | 5.1.2 | approved | 2026-12-26 | "Accept this as my blanket approval for this project." |
+| `@biomejs/biome` | 2.6.12 | approved | 2026-12-26 | "Accept this as my blanket approval for this project." |
+| `@playwright/test` | 1.66.1 | approved | 2026-12-26 | "Accept this as my blanket approval for this project." |
+| `@vitest/coverage-v8` | 5.1.2 | approved; pinned after the approval was given | 2026-12-26 | "Accept this as my blanket approval for this project." |
+| `@axe-core/playwright` | 4.14.1 | open: neither approved nor struck | 2026-12-26 | none yet |
+| `chromium-headless-shell` | 161.0.8219.4 | approved; pinned after the approval was given | 2026-12-26 | "Accept this as my blanket approval for this project." |
+| `ffmpeg` | 1013 | open: neither approved nor struck | 2026-12-26 | none yet |
+| `actions/checkout` | v7.0.1 at `3d3c42e5aac5ba805825da76410c181273ba90b1` | approved; pinned after the approval was given | 2026-12-26 | "Accept this as my blanket approval for this project." |
+| `actions/setup-go` | v7.1.0 at `d8cbb8045d7f43706b9177cceb36c1f91a6644d5` | approved; pinned after the approval was given | 2026-12-26 | "Accept this as my blanket approval for this project." |
+| `actions/setup-node` | v7.2.0 at `8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce` | open: neither approved nor struck | 2026-12-26 | none yet |
+| `go` | 1.27.5 | approved | 2026-12-26 | "Accept this as my blanket approval for this project." |
+| `gcc` | 16.2.1 | open: neither approved nor struck | 2026-12-26 | none yet |
+| `node` | 26.15.1 | approved | 2026-12-26 | "Accept this as my blanket approval for this project." |
+| `npm` | 11.21.3 | approved | 2026-12-26 | "Accept this as my blanket approval for this project." |
+| `git` | 2.56.1 | approved | 2026-12-26 | "Accept this as my blanket approval for this project." |
+| `gh` | 2.106.0 | approved | 2026-12-26 | "Accept this as my blanket approval for this project." |
+| `make` | 4.4.1 | open: neither approved nor struck | 2026-12-26 | none yet |
+
+#### How to read the record of gate M0-17
+
+- The owner's words. On 2026-12-26 the owner wrote: "Accept this as my blanket approval for this project. Continue till completion of all of the work". The owner had seen no list of dependencies then (`plan.md` section 1), and has said nothing else about them. How the session reads the sentence is written in that section. The reading is the session's own, and the owner has not confirmed it.
+- "approved", 19 rows: the plan's outline named the row when the sentence was written. `plan.md` section 4 gives its version or range, except for `gh` and `npm`, where it gives none; that section was itself written after the sentence. The session reads the sentence as approving these rows.
+- "approved; pinned after the approval was given", 14 rows: the outline named the row then, and the sheet added the exact pin later: the version of `@vitest/coverage-v8`, the tag and the commit of `actions/checkout` and `actions/setup-go`, the Chromium build, and ten further Go modules that the driver's `go.mod` requires. The owner can object to any of these pins.
+- "open: neither approved nor struck", 18 rows: the plan did not name them as dependencies when the sentence was written, so the standing approval does not cover them. They are 13 Go modules that only the module graph names, `ffmpeg`, GNU Make, `gcc`, `@axe-core/playwright` and `actions/setup-node`. The sheet sorts the last three into its first two groups; this record moves them.
+- Until the owner answers, the plan goes on with sixteen of the open rows (`plan.md` section 4). GNU Make and `gcc` are tools that were on the machine: no task installs either, and the product spec asks for a `Makefile` and for race tests. `gcc` is in use since M0-01, and GNU Make since M0-45. `ffmpeg` comes with the browser download, from M0-40 on. The 13 modules come with the driver, from M0-24 on: Go records them in `go.sum` and compiles none of them into Signalbox, and `go mod tidy` puts their lines back when they are removed, so striking one of them strikes the driver. Going on is the session's choice: `plan.md` section 1 does not count these rows as given. It rests on the covered row or the rule that each comes with. It is not an approval of any row, and the owner can strike any of them.
+- The other two open rows are added on their own and wait for the owner's own words: `@axe-core/playwright` (M1-45) and `actions/setup-node` (M0-41). Neither task adds its row before this record holds the owner's answer.
+- For a tool, the version is the one the sheet was checked with. Section 10.3 of the sheet gives the versions that are accepted, for example git 2.45.0 or newer, which the sheet gained after the approval (`08d08f7`); the owner can object to it.
+- If the owner strikes a row, the task that needs it goes back to planning and is marked blocked with a Needs decision note. Nothing is installed in its place.
+
+The eight questions of the sheet (its section 18):
+
+| # | Question | Default in use | Answer |
+|---|---|---|---|
+| 1 | Decision D-03: which toolchain and third-party set | Option (a), the sheet | No answer in the owner's own words, so the default applies under the standing approval, as the session reads it, except for two parts that wait for the owner's own answer: the package `@axe-core/playwright` and the release-age window (question 3) |
+| 2 | A hand-written store in place of a state library | Yes | No answer in the owner's own words, so the default applies under the standing approval, as the session reads it |
+| 3 | The release-age window | 7 days, so the first lockfile is created at or after 2026-12-31T05:16Z | None yet |
+| 4 | Which browser download | The headless shell and `ffmpeg` only | None yet |
+| 5 | A vulnerability scanner for the Go modules on every CI build | None; a query of the OSV database when a Go row changes | None yet |
+| 6 | GNU Make as a tool | Yes | None yet |
+| 7 | The Node line in CI | 26 | None yet |
+| 8 | `@types/node` for the Playwright setup files | Not added; nothing under `web/e2e/` is type-checked | None yet; the plan is written without the package |
+
+- Needs decision, open, for the owner: the answers to questions 3 to 8, and the 18 open rows. Work goes on meanwhile as the notes above say. The session told the owner on 2026-12-26 that these wait for an answer, and sent the plan. There is no answer yet.
+- State of the line: `[~]`. The record exists, so the line opens M0-19, M0-24, M0-36 and M0-40. Each of them, and M0-41 and M1-45, cites this record in its notes before its first install command, and still vets what it installs.
+- ADR-0013 stays `Proposed`. Its decision includes parts that wait for the owner's own answer: the release-age window, the browser download and the Node line in CI (questions 3, 4 and 7), and the row of `@axe-core/playwright`. The status changes in the commit that records the owner's answers to all four. No task waits for that status.
+- Nothing was installed for this gate.
+- Review: an independent read on 2026-12-26 built the list of rows from the sheet's tables on its own and compared it with this record: 51 rows, none missing, none invented, none with a wrong version, commit or decision, and no text given as the owner's that the owner did not write. It passed the record and named four points in the notes above, all applied: the exception in the answer to question 1, the basis for going on with the sixteen rows, the versions of `gh` and `npm`, and the git minimum.
+
 ## Resuming From Here
 
-- Last verified state: 2026-12-26, 21:55, read from git. Before this gate's branch is merged, `develop` is at `4c75ecf`. It holds the agent rules (`79d014f`) and eleven tasks, each with its merge commit: M0-01 (`12b845c`), M0-45 (`7fccc5d`), M0-02 (`e8ccd9b`), M0-05 (`03b941d`), M0-04 (`ae0d089`), M0-08 (`aa3c333`), M0-03 (`6d27daf`), M1-13 (`3db4602`), M0-09 (`eb08908`), M0-06 (`3bc7f12`) and M0-10 (`7bdd08f`). Two more merges are not tasks of the plan: the correction of the dependency sheet (`08d08f7`: git 2.45.0 or newer) and a test fix (`4c75ecf`: `TestLeftovers` no longer fails when the caller's environment sets `GOTMPDIR`). `make fmt-check`, `make test` and `make test-nocgo` passed at `4c75ecf`. The worktrees of the eleven tasks are removed and their branches are kept. `main` is at `46673dd`. Nothing is pushed.
+- Last verified state: 2026-12-26, 22:05, read from git. Before the branch of the M0-17 record is merged, `develop` is at `4634ae9`. It holds the agent rules (`79d014f`), the plan (`7e36225`, gate M0-16) and thirteen tasks, each with its merge commit: M0-01 (`12b845c`), M0-45 (`7fccc5d`), M0-02 (`e8ccd9b`), M0-05 (`03b941d`), M0-04 (`ae0d089`), M0-08 (`aa3c333`), M0-03 (`6d27daf`), M1-13 (`3db4602`), M0-09 (`eb08908`), M0-06 (`3bc7f12`), M0-10 (`7bdd08f`), M0-12 (`af59b9a`) and M0-07 (`4634ae9`). Two more merges are not tasks of the plan: the correction of the dependency sheet (`08d08f7`: git 2.45.0 or newer) and a test fix (`4c75ecf`: `TestLeftovers` no longer fails when the caller's environment sets `GOTMPDIR`). `make fmt-check`, `make test` and `make test-nocgo` passed at `4634ae9`. The worktrees of the finished tasks are removed and their branches are kept. `main` is at `46673dd`. Nothing is pushed. This checklist, with the record of gate M0-17, is on the branch `docs/gate-dependency-approval`: an independent read passed the record, and the branch is merged next.
 - In progress (worktrees are under `.claude/worktrees/`):
 
 | Task | Branch | Worktree | Base | Last state |
 |---|---|---|---|---|
-| M0-07 | `docs/claude-spike-checklist` | `M0-07` | `develop` at `3bc7f12` | Passed its final verification at `5cf0a5f`; five small points are being closed, then the merge |
 | M0-11 | `docs/spec-wire-routes` | `M0-11` | `develop` at `7bdd08f` | Drafted, reviewed and corrected (`6a3e8b5`); its final verification is not closed |
-| M0-12 | `docs/spec-identity-lifecycle` | `M0-12` | `develop` at `7bdd08f` | Passed its final verification at `93135da`; four small points are being closed, then the merge |
 | M0-13 | `docs/spec-store-schema` | `M0-13` | `develop` at `7bdd08f` | Drafted, reviewed and corrected (`411129e`); its final verification has not reported |
-| M0-16 | `chore/track-agent-setup` | `M0-16` | `develop` at `6d27daf`, with `08d08f7` merged in | Reviewed, checked twice more and corrected after each round; the merge is next |
-| M0-17 | `docs/gate-dependency-approval`, not created yet | none | `develop` | The correction of the sheet is merged (`08d08f7`); the record is drafted and goes on its branch after M0-16 is merged |
+| M0-15 | `docs/spec-collectors` | `M0-15` | `develop` at `4634ae9` | Started on 2026-12-26; no commit yet |
 
-- Next action: merge M0-16 and send the plan to the owner, with `plan.md` section 1 pointed out. Record gate M0-17. Merge M0-07 and M0-12 once their last points are closed, and write the Needs decision note of gate M0-42. Merge M0-11 and M0-13 as each passes. Start M0-15 after M0-12, and M0-14 after M0-11.
-- Open in the plan itself, for the next upkeep of these files: no task builds the control "Pause live updates" that ADR-0025 requires (WCAG 2.2.2, Level A), and one is needed before gate M1-47. The follow-ups of M0-06, M0-09, M0-10 and M1-13 are not on the cards yet, and the cards of M0-06, M0-09 and M1-13 still describe the estimate and not what was built. Until then read `tasks/M0-06/todo.md` (Deviations, and "Notes for later tasks" under Resuming From Here), `tasks/M0-09/todo.md` (Follow-ups), `tasks/M1-13/todo.md` (Follow-ups, Resuming From Here) and `tasks/M0-10/todo.md` (Follow-ups, Open decisions). One point is in none of those notes: the target `test-integration` has no `-count=1`, so after a git upgrade a local run can show a cached result (M0-19). The notes of gate M0-17 (`tasks/M0-17/todo.md`) still plan a status change of ADR-0013 on the gate's branch: card M0-17 is right, and the notes are corrected with the next upkeep.
-- Waiting on a person: the worktree check (M0-16); the session's reading of the standing approval (`plan.md` section 1), which the owner has not confirmed; questions 3 to 8 of the dependency sheet and its 18 open rows, among them the 13 further Go modules of the SQLite driver (M0-17); the store recovery plan and D-01 (M0-18); the Claude Code spikes (M0-42, any time after M0-07). Later: M0-43, M1-47, M2-02 and M2-41 (recovery plans), M2-68.
+- Next action: merge M0-11, M0-13 and M0-15 as each passes, and start M0-14 after M0-11. When M0-09 to M0-15 are merged, record gate M0-18. Then the upkeep of the plan that the next line names.
+- Open in the plan itself, for the next upkeep of these files: no task builds the control "Pause live updates" that ADR-0025 requires (WCAG 2.2.2, Level A), and one is needed before gate M1-47. The follow-ups of M0-06, M0-07, M0-09, M0-10, M0-12 and M1-13 are not on the cards yet, and the cards of M0-06, M0-07, M0-09, M0-12 and M1-13 still describe the estimate and not what was built. Until then read `tasks/M0-06/todo.md` (Deviations, and "Notes for later tasks" under Resuming From Here), `tasks/M0-07/todo.md` (Deviations), `tasks/M0-09/todo.md` (Follow-ups), `tasks/M0-10/todo.md` (Follow-ups, Open decisions), `tasks/M0-12/todo.md` (Deviations, Follow-ups for other tasks, Open decisions) and `tasks/M1-13/todo.md` (Follow-ups, Resuming From Here). One point is in none of those notes: the target `test-integration` has no `-count=1`, so after a git upgrade a local run can show a cached result (M0-19). The notes of gate M0-17 (`tasks/M0-17/todo.md`) still plan a status change of ADR-0013 on the gate's branch, and the Deciders line of ADR-0013 says the same: card M0-17 is right, and both are corrected with the next upkeep.
+- Waiting on a person: the worktree check (M0-16); the session's reading of the standing approval (`plan.md` section 1), which the owner has not confirmed; questions 3 to 8 of the dependency sheet and its 18 open rows (M0-17, record above); the store recovery plan and D-01 (M0-18); the Claude Code spikes (M0-42). For the spikes the checklist is merged (`docs/manual/claude-code-spikes.md`). It has 61 sessions, which is clearly more than the hour that this plan gives the gate, and the owner sets its spend cap before the first session (the checklist proposes 10 US dollars). Later: M0-43, M1-47, M2-02 and M2-41 (recovery plans), M2-68.
 - Next free ids: M0-47, M1-50, M2-72, M3-15. Next migration: 0001. Next decision record: ADR-0027.
-- Blockers: none for M0-07, M0-11, M0-12, M0-13 and gate M0-17. M0-14 waits for M0-11, and M0-15 for M0-12. Two rows are not added before the owner answers: `actions/setup-node` (M0-41) and `@axe-core/playwright` (M1-45). Without the answer, gate M0-43 and task M1-45 stay open (`plan.md` section 4).
+- Blockers: none for M0-11, M0-13 and M0-15. M0-14 waits for M0-11. Gate M0-42 waits for a person. Two rows are not added before the owner answers: `actions/setup-node` (M0-41) and `@axe-core/playwright` (M1-45). Without the answer, gate M0-43 and task M1-45 stay open (`plan.md` section 4).
