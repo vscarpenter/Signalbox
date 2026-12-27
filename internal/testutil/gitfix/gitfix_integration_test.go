@@ -147,7 +147,32 @@ func TestFixture(t *testing.T) {
 			t.Errorf("remotes = %q, want none", remotes)
 		}
 	})
+}
 
+func TestCommit(t *testing.T) {
+	t.Run("should_commit_on_the_branch_of_the_worktree_when_it_is_a_linked_one", func(t *testing.T) {
+		f := New(t)
+		f.Write("repo/a.txt", "one\n")
+		first := f.Commit(MainWorktree, "first")
+		f.Branch("side", first)
+		f.AddWorktree("wt/side", "side")
+		f.Write("wt/side/dir/b.txt", "two\n")
+
+		second := f.Commit("wt/side", "on the side")
+
+		want := fmt.Sprintf("%s first\n%s on the side\n", first, second)
+		got := string(f.Git(MainWorktree, "log", "--no-walk=unsorted", "--format=%H %s", FirstBranch, "side"))
+		if got != want || first == second {
+			t.Errorf("commits of the two branches:\n%s\nwant what Commit returned:\n%s", got, want)
+		}
+		files := string(f.Git(MainWorktree, "ls-tree", "-r", "--format=%(objectmode) %(path)", "side"))
+		if files != "100644 a.txt\n100644 dir/b.txt\n" {
+			t.Errorf("files of the commit:\n%s\nwant two that are not executable", files)
+		}
+	})
+}
+
+func TestPath(t *testing.T) {
 	t.Run("should_give_the_path_that_git_prints_when_the_temp_dir_is_behind_a_symlink", func(t *testing.T) {
 		link := filepath.Join(t.TempDir(), "link")
 		if err := os.Symlink(t.TempDir(), link); err != nil {
@@ -161,9 +186,28 @@ func TestFixture(t *testing.T) {
 			t.Errorf("git prints %q, Path returns %q", got, f.Path(MainWorktree))
 		}
 	})
+
+	t.Run("should_give_an_absolute_path_when_the_temp_dir_is_relative", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		if err := os.Mkdir("relative", 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		f := New(tempDirTB{TB: t, dir: "relative"})
+
+		if !filepath.IsAbs(f.Path(MainWorktree)) {
+			t.Errorf("Path returns %q, want an absolute path", f.Path(MainWorktree))
+		}
+		f.Write("repo/a.txt", "one\n")
+		f.Branch("side", f.Commit(MainWorktree, "first"))
+		f.AddWorktree("wt/side", "side")
+		if _, err := os.Stat(f.Path("wt/side/a.txt")); err != nil {
+			t.Error(err)
+		}
+	})
 }
 
-func TestIsolation(t *testing.T) {
+func TestConfiguration(t *testing.T) {
 	t.Run("should_ignore_user_and_system_git_config_when_fixture_runs", func(t *testing.T) {
 		_, want := buildHistory(t)
 		dir := plantHostileEnvironment(t)
@@ -183,7 +227,9 @@ func TestIsolation(t *testing.T) {
 			t.Errorf("git left %q where the caller's variables point, want %q", left, planted)
 		}
 	})
+}
 
+func TestConfigurationFiles(t *testing.T) {
 	t.Run("should_read_only_the_configuration_of_the_repository_when_git_runs", func(t *testing.T) {
 		plantHostileEnvironment(t)
 		f := New(t)
@@ -203,7 +249,9 @@ func TestIsolation(t *testing.T) {
 			}
 		}
 	})
+}
 
+func TestEnvironment(t *testing.T) {
 	t.Run("should_pass_on_no_variable_of_the_caller_when_git_runs", func(t *testing.T) {
 		dir := plantHostileEnvironment(t)
 
@@ -222,6 +270,22 @@ func TestIsolation(t *testing.T) {
 		}
 	})
 
+	t.Run("should_keep_temporary_files_in_the_fixture_when_git_makes_them", func(t *testing.T) {
+		f := New(t)
+		f.Write("repo/a.txt", "one\n")
+		f.Commit(MainWorktree, "first")
+		f.Write("repo/a.txt", "two\n")
+
+		// Git gives an external diff the committed file as a temporary one.
+		got := string(f.Git(MainWorktree, "-c", `diff.external=printf '%s\n'`, "diff"))
+
+		if !strings.HasPrefix(got, "a.txt\n"+f.Path("tmp")+"/") {
+			t.Errorf("arguments of the external diff:\n%s\nwant a temporary file in %s", got, f.Path("tmp"))
+		}
+	})
+}
+
+func TestNewRepository(t *testing.T) {
 	t.Run("should_start_without_hooks_when_repository_is_created", func(t *testing.T) {
 		f := New(t)
 
@@ -243,7 +307,9 @@ func TestIsolation(t *testing.T) {
 			t.Errorf("trace of a commit:\n%s\nwant the commit and no maintenance run", trace)
 		}
 	})
+}
 
+func TestLeftovers(t *testing.T) {
 	t.Run("should_leave_no_file_outside_temp_dir_when_fixture_is_removed", func(t *testing.T) {
 		temp, home := t.TempDir(), t.TempDir()
 		checkout := list(t, ".")
@@ -295,6 +361,36 @@ func TestFailure(t *testing.T) {
 		}
 	})
 
+	t.Run("should_give_the_reason_when_there_is_nothing_to_commit", func(t *testing.T) {
+		got := failure(t, func(t testing.TB) { New(t).Commit(MainWorktree, "empty") })
+
+		if !strings.Contains(got, "nothing to commit") {
+			t.Errorf("failure = %q, want the reason that git writes to standard output", got)
+		}
+	})
+
+	t.Run("should_return_the_output_and_an_error_when_a_command_is_meant_to_fail", func(t *testing.T) {
+		f, _ := buildHistory(t)
+
+		got, err := f.TryGit(MainWorktree, "diff", "--exit-code")
+
+		if err == nil || !strings.Contains(string(got), "\n+changed and not committed\n") {
+			t.Errorf("output = %q, error = %v, want the diff and an error", got, err)
+		}
+	})
+}
+
+func TestWrite(t *testing.T) {
+	t.Run("should_fail_the_test_when_a_file_cannot_be_written", func(t *testing.T) {
+		got := failure(t, func(t testing.TB) { New(t).Write(MainWorktree, "a directory has this name") })
+
+		if !strings.Contains(got, "is a directory") {
+			t.Errorf("failure = %q, want one that says the file is a directory", got)
+		}
+	})
+}
+
+func TestEscape(t *testing.T) {
 	t.Run("should_fail_the_test_and_write_nothing_when_a_path_leaves_the_fixture", func(t *testing.T) {
 		outside := filepath.Join(t.TempDir(), "outside")
 		for name, use := range map[string]func(f *Fixture, path string){
@@ -315,12 +411,93 @@ func TestFailure(t *testing.T) {
 				if !strings.Contains(got, "outside the fixture") {
 					t.Errorf("%s(%q): failure = %q, want one that says it is outside the fixture", name, path, got)
 				}
-				for _, file := range []string{outside, filepath.Join(filepath.Dir(f.root), "outside")} {
+				for _, file := range []string{outside, filepath.Join(filepath.Dir(f.Path(".")), "outside")} {
 					if _, err := os.Lstat(file); !errors.Is(err, fs.ErrNotExist) {
 						t.Errorf("%s(%q) created %s", name, path, file)
 					}
 				}
 			}
+		}
+	})
+}
+
+func TestEscapeThroughSymlink(t *testing.T) {
+	for name, use := range map[string]func(f *Fixture){
+		"write_below_the_link":    func(f *Fixture) { f.Write("repo/link/new", "") },
+		"write_below_a_directory": func(f *Fixture) { f.Write("repo/link/dir/new", "") },
+		"write_to_the_link":       func(f *Fixture) { f.Write("repo/dangling", "") },
+		"add_worktree_below_link": func(f *Fixture) { f.AddWorktree("repo/link/wt", "side") },
+		"add_worktree_at_link":    func(f *Fixture) { f.AddWorktree("repo/link", "side") },
+		"git_in_the_link":         func(f *Fixture) { f.Git("repo/link", "init", "--quiet") },
+	} {
+		t.Run("should_fail_the_test_and_write_nothing_when_a_symlink_leaves_the_fixture/"+name, func(t *testing.T) {
+			outside := t.TempDir()
+			f := New(t)
+			f.Write("repo/a.txt", "one\n")
+			f.Branch("side", f.Commit(MainWorktree, "first"))
+			for link, target := range map[string]string{"link": outside, "dangling": filepath.Join(outside, "new")} {
+				if err := os.Symlink(target, f.Path("repo/"+link)); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			got := failure(t, func(stub testing.TB) {
+				f.t = stub
+				use(f)
+			})
+
+			if !strings.HasPrefix(got, "gitfix: ") {
+				t.Errorf("failure = %q, want one from the helper", got)
+			}
+			if left := list(t, outside); len(left) != 0 {
+				t.Errorf("directory outside the fixture holds %q, want nothing", left)
+			}
+		})
+	}
+}
+
+func TestEnclosingRepository(t *testing.T) {
+	t.Run("should_not_reach_it_when_a_directory_has_no_repository_of_its_own", func(t *testing.T) {
+		outer := New(t)
+		outer.Write("repo/tmp/a.txt", "one\n")
+		want := outer.Commit(MainWorktree, "outer") + "\n"
+		f := New(tempDirTB{TB: t, dir: outer.Path("repo/tmp")})
+		f.Write("wt/a.txt", "two\n")
+		// Git takes a directory without this file for no repository.
+		if err := os.Remove(f.Path("repo/.git/HEAD")); err != nil {
+			t.Fatal(err)
+		}
+
+		for _, dir := range []string{".", "wt", MainWorktree} {
+			got := failure(t, func(stub testing.TB) {
+				f.t = stub
+				f.Commit(dir, "escaped")
+			})
+			if !strings.Contains(got, "not a git repository") {
+				t.Errorf("failure in %q = %q, want one that says there is no repository", dir, got)
+			}
+		}
+
+		if got := string(outer.Git(MainWorktree, "rev-parse", "HEAD")); got != want {
+			t.Errorf("HEAD of the enclosing repository = %q, want %q", got, want)
+		}
+		if got := string(outer.Git(MainWorktree, "ls-files")); got != "tmp/a.txt\n" {
+			t.Errorf("index of the enclosing repository holds %q, want only tmp/a.txt", got)
+		}
+	})
+}
+
+func TestTempDirWithSeparator(t *testing.T) {
+	t.Run("should_fail_the_test_when_git_cannot_be_kept_inside_it", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "a"+string(os.PathListSeparator)+"b", "fixture")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		got := failure(t, func(t testing.TB) { New(tempDirTB{TB: t, dir: dir}) })
+
+		if !strings.Contains(got, "TMPDIR") {
+			t.Errorf("failure = %q, want one that names TMPDIR", got)
 		}
 	})
 }
