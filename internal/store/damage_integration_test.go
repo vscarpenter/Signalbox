@@ -19,12 +19,12 @@ const (
 	newBackup = "20261227T080000.000Z-v2.db"
 
 	// What a refusal says about the files. The second text is for a database
-	// that had a rollback journal with content beside it.
-	notChanged     = "signalbox has not changed it"
+	// that had a rollback journal with content beside it at this start.
+	notChanged     = "this start has not changed it"
 	canHaveChanged = "SQLite first tried to undo an unfinished write in it, which can have changed signalbox.db " +
 		"and signalbox.db-wal and removed signalbox.db-journal"
 
-	adviceForJournal = "it is missing, but signalbox.db-journal has content: put signalbox.db back, " +
+	adviceForJournal = "it is missing or empty, but signalbox.db-journal has content: put signalbox.db back, " +
 		"or move that journal away before a backup takes its place"
 )
 
@@ -134,26 +134,57 @@ func TestDamagedDatabase(t *testing.T) {
 		}
 	})
 
-	t.Run("should_refuse_and_keep_the_journal_when_the_database_beside_it_is_missing", func(t *testing.T) {
-		dir := newDir(t)
-		leaveJournal(t, childLeavesJournal, dir)
-		path, away := filepath.Join(dir, "signalbox.db"), filepath.Join(filepath.Dir(dir), "moved.db")
-		if err := os.Rename(path, away); err != nil {
-			t.Fatal(err)
-		}
-		backups := makeBackups(t, dir, newBackup)
-		before := snapshot(t, dir)
-		wantDamaged(t, openWith(t, systemEnvironment(), dir), dir, adviceForJournal, notChanged,
-			"Newest backup: "+filepath.Join(backups, newBackup))
-		wantUnchanged(t, before, snapshot(t, dir))
+	t.Run("should_refuse_and_keep_the_journal_when_the_database_beside_it_is_missing_or_has_one_byte", func(t *testing.T) {
+		for name, content := range map[string]string{"missing": "", "of_one_byte": "\n"} {
+			t.Run(name, func(t *testing.T) {
+				dir := newDir(t)
+				leaveJournal(t, childLeavesJournal, dir)
+				path, away := filepath.Join(dir, "signalbox.db"), filepath.Join(filepath.Dir(dir), "moved.db")
+				if err := os.Rename(path, away); err != nil {
+					t.Fatal(err)
+				}
+				if content != "" {
+					writeFile(t, path, content)
+				}
+				backups := makeBackups(t, dir, newBackup)
+				before := snapshot(t, dir)
+				wantDamaged(t, openWith(t, systemEnvironment(), dir), dir, adviceForJournal, notChanged,
+					"Newest backup: "+filepath.Join(backups, newBackup))
+				wantUnchanged(t, before, snapshot(t, dir))
 
-		// Whoever has only moved the database puts it back and has lost nothing.
-		if err := os.Rename(away, path); err != nil {
-			t.Fatal(err)
+				// Whoever has only moved the database puts it back and has lost nothing.
+				if err := os.Rename(away, path); err != nil {
+					t.Fatal(err)
+				}
+				s := openStore(t, dir)
+				wantText(t, s.reader, "SELECT count(*) FROM rows", journalRows)
+				wantText(t, s.reader, "PRAGMA integrity_check", "ok")
+			})
 		}
-		s := openStore(t, dir)
-		wantText(t, s.reader, "SELECT count(*) FROM rows", journalRows)
-		wantText(t, s.reader, "PRAGMA integrity_check", "ok")
+	})
+
+	t.Run("should_leave_a_database_of_two_bytes_to_sqlite_when_a_log_or_a_journal_is_beside_it", func(t *testing.T) {
+		// SQLite deletes neither there. This log lacks the first page of the
+		// database, and this journal has it.
+		for _, tt := range []struct {
+			name, reason, changed string
+			leave                 func(*testing.T, string)
+		}{
+			{"log", "file is not a database", notChanged, leaveLog},
+			{"journal", "page", canHaveChanged,
+				func(t *testing.T, dir string) { leaveJournal(t, childLeavesJournal, dir) }},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				dir := newDir(t)
+				tt.leave(t, dir)
+				path := filepath.Join(dir, "signalbox.db")
+				writeFile(t, path, "\n\n")
+				log := describe(t, path+"-wal")
+				wantDamaged(t, openWith(t, systemEnvironment(), dir), dir, tt.reason, tt.changed,
+					"There is no backup in "+filepath.Join(dir, "backups"))
+				wantUnchanged(t, log, describe(t, path+"-wal"))
+			})
+		}
 	})
 
 	t.Run("should_open_a_new_database_when_an_empty_journal_is_all_that_is_left", func(t *testing.T) {
@@ -222,6 +253,16 @@ func TestDamageAfterJournal(t *testing.T) {
 				})
 			}
 		}
+	})
+
+	t.Run("should_speak_of_this_start_only_when_an_earlier_one_has_undone_a_write", func(t *testing.T) {
+		// The first start removes the journal, so the second cannot know of it.
+		dir := prepare(t, true, journal, 3*pageSize, strings.Repeat("\xff", 100))
+		path, noBackup := filepath.Join(dir, "signalbox.db"), "There is no backup in "+filepath.Join(dir, "backups")
+		wantDamaged(t, openWith(t, systemEnvironment(), dir), dir, "page 4", canHaveChanged, noBackup)
+		before := describe(t, path)
+		wantDamaged(t, openWith(t, systemEnvironment(), dir), dir, "page 4", notChanged, noBackup)
+		wantUnchanged(t, before, describe(t, path))
 	})
 
 	t.Run("should_return_a_damaged_error_when_sqlite_fails_after_an_undone_write", func(t *testing.T) {
