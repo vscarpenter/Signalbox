@@ -173,6 +173,8 @@ func TestRetryAfter(t *testing.T) {
 		"Retry-After: soon":                          0,
 		"Retry-After: -30":                           0,
 		"Retry-After: 1.5":                           0,
+		"Retry-After: 2147483647":                    2147483647 * time.Second,
+		"Retry-After: 2147483648":                    0,
 		"Retry-After: 99999999999999999999":          0,
 		"Retry-After: Sun, 27 Dec 2026 12:00:00 GMT": 0,
 	} {

@@ -87,10 +87,10 @@ func callSitesInFile(name string, src []byte, tool Tool) ([]int, error) {
 	return lines, nil
 }
 
-// text returns the value of a string literal, or "" for another literal.
+// text returns the value of a string literal, or "" for a number.
 func text(literal *ast.BasicLit) string {
 	value, err := strconv.Unquote(literal.Value)
-	if literal.Kind != token.STRING || err != nil {
+	if err != nil {
 		return ""
 	}
 	return value

@@ -38,13 +38,20 @@ func run(t *testing.T, variables []string, args ...string) (stdout, stderr strin
 	return out.String(), complaint.String(), cmd.ProcessState.ExitCode()
 }
 
+// tokenNames is written out again here: a name that program.go forgets has to
+// fail a test.
+var tokenNames = []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"}
+
 func TestIsolation(t *testing.T) {
 	t.Run("should_run_with_cleared_token_variables_when_tests_use_fake_gh", func(t *testing.T) {
 		secret := "not-a-token-" + t.Name()
-		for _, name := range tokenVariables {
+		for _, name := range tokenNames {
 			t.Setenv(name, secret)
 		}
-		t.Setenv("GH_REPO", "somebody/else")
+		others := []string{"GH_REPO", "GH_HOST", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"}
+		for _, name := range others {
+			t.Setenv(name, "elsewhere")
+		}
 		before := os.Environ()
 
 		t.Run("test", func(t *testing.T) {
@@ -56,7 +63,7 @@ func TestIsolation(t *testing.T) {
 			if len(calls) != 1 {
 				t.Fatalf("%d calls recorded, want 1", len(calls))
 			}
-			for _, name := range append(slices.Clone(tokenVariables), "GH_REPO", "GH_HOST", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR") {
+			for _, name := range append(others, tokenNames...) {
 				if slices.Contains(calls[0].Variables, name) {
 					t.Errorf("the fake got the variable %s", name)
 				}
@@ -153,12 +160,12 @@ func (t *complainingTB) Errorf(format string, args ...any) {
 }
 
 func TestRules(t *testing.T) {
-	token := "GH_TOKEN=" + "not-a-token"
-	for name, call := range map[string]struct {
+	type ruleTest struct {
 		variables []string
 		args      []string
 		want      string // part of the complaint, or "" for a call that is fine
-	}{
+	}
+	tests := map[string]ruleTest{
 		"pr_without_a_repository":        {nil, []string{"pr", "list", "--state=open"}, "--repo"},
 		"pr_view_without_a_repository":   {nil, []string{"pr", "view", "12"}, "--repo"},
 		"api_without_a_host":             {nil, []string{"api", "rate_limit"}, "--hostname"},
@@ -166,13 +173,17 @@ func TestRules(t *testing.T) {
 		"api_with_a_repository":          {nil, []string{"api", "rate_limit", "--hostname=h", "-R=h/o/n"}, "-R"},
 		"api_with_a_long_repository":     {nil, []string{"api", "rate_limit", "--hostname=h", "--repo=h/o/n"}, "-R"},
 		"command_that_writes":            {nil, []string{"pr", "merge", "12", "--repo=h/o/n"}, "no answer"},
-		"token_in_the_environment":       {[]string{token}, []string{"pr", "view", "12", "--repo=h/o/n"}, "GH_TOKEN"},
 		"no_arguments":                   {nil, nil, "no answer"},
 		"repository_in_the_long_form":    {nil, []string{"pr", "view", "12", "--repo=h/o/n"}, ""},
 		"repository_in_the_short_form":   {nil, []string{"pr", "view", "12", "-R", "h/o/n"}, ""},
 		"repository_in_the_glued_form":   {nil, []string{"pr", "view", "12", "-Rh/o/n"}, ""},
 		"host_and_no_repository_for_api": {nil, []string{"api", "rate_limit", "--hostname=h"}, ""},
-	} {
+	}
+	for _, name := range tokenNames {
+		tests["token_in_"+name] = ruleTest{[]string{name + "=not-a-" + "token"}, []string{"pr", "view", "12", "--repo=h/o/n"},
+			"the environment has " + name}
+	}
+	for name, call := range tests {
 		t.Run("should_fail_the_test_when_a_call_breaks_a_rule/"+name, func(t *testing.T) {
 			stub := &complainingTB{}
 			var exitCode int

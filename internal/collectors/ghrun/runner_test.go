@@ -155,8 +155,8 @@ func TestRefusal(t *testing.T) {
 	})
 	eachMethod(t, "should_start_nothing_when_no_probe_has_found_gh", func(t *testing.T, m method) {
 		r := counting()
-		r.path.Store("")
 		r.find = func() (string, error) { return "", &proc.Error{Method: "gh", Kind: proc.KindToolMissing} }
+		r.Probe(t.Context(), identity(t)) // forgets the gh that was there
 		got, err := m.call(t.Context(), r, identity(t))
 		if status, isProbe := got.(Status); isProbe {
 			if status.State != StateAbsent || err != nil {
@@ -173,12 +173,21 @@ func TestRefusal(t *testing.T) {
 
 func TestSpec(t *testing.T) {
 	eachMethod(t, "should_run_gh_within_the_limits_when_called", func(t *testing.T, m method) {
+		type key struct{}
 		var got proc.Spec
-		r := stubRunner(func(spec proc.Spec) (proc.Result, error) { got = spec; return proc.Result{}, nil })
+		var fromCaller any
+		r := stubRunner(nil)
+		r.run = func(ctx context.Context, spec proc.Spec) (proc.Result, error) {
+			got, fromCaller = spec, ctx.Value(key{})
+			return proc.Result{}, nil
+		}
 		r.options = Options{Dir: "/d", Timeout: 7, MaxOutputBytes: 8, MaxErrorBytes: 9,
 			OpenListLimit: 1, MergedListLimit: 1, RequiredQueryPulls: 1}
-		m.call(t.Context(), r, identity(t))
+		m.call(context.WithValue(t.Context(), key{}, true), r, identity(t))
 
+		if fromCaller != true {
+			t.Error("the call has another context, so its caller cannot cancel it")
+		}
 		if got.Tool != proc.GitHubCLI || got.Path != "/fake/gh" || got.Dir != "/d" || got.Method == "" ||
 			got.Timeout != 7 || got.MaxStdout != 8 || got.MaxStderr != 9 {
 			t.Errorf("spec = %+v, want gh with the values of the options", got)
@@ -276,13 +285,18 @@ func TestFailure(t *testing.T) {
 			got, err := m.call(t.Context(), printing(fakegh.Answer{Stderr: complaint, ExitCode: 1}), identity(t))
 			checkKind(t, err, KindRateLimited)
 			checkZero(t, got)
+			if cause, ok := errors.AsType[*proc.Error](err); !ok || cause.ExitCode != 1 {
+				t.Errorf("error = %v, want one with the exit code 1 in its chain", err)
+			}
 		}
 	})
 	eachMethod(t, "should_hold_no_output_when_a_call_fails", func(t *testing.T, m method) {
 		secret := "not-a-token-" + strings.Repeat("7", 8)
 		for name, answer := range map[string]fakegh.Answer{
 			"unreadable":        {Stdout: secret, Stderr: secret},
+			"unreadable header": {Stdout: "HTTP/2.0 200 OK\r\n" + secret + "\r\n\r\n{}", Stderr: secret},
 			"unreadable member": {Stdout: strings.Replace(m.healthy, `"`+m.members[0]+`"`, `"`+secret+`"`, 1), Stderr: secret},
+			"member twice":      {Stdout: strings.Replace(m.healthy, "{", `{"`+secret+`":1,"`+secret+`":2,`, 1), Stderr: secret},
 			"failed":            {Stdout: secret, Stderr: secret, ExitCode: 1},
 			"rate limited":      {Stdout: secret, Stderr: "rate limit " + secret, ExitCode: 1},
 		} {

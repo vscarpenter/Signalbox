@@ -18,8 +18,8 @@ const (
 		"statusCheckRollup"
 	mergedFields = "number,url,headRefName,headRefOid,headRepositoryOwner,isCrossRepository,isDraft,author,createdAt," +
 		"updatedAt,mergedAt,mergedBy"
-	detailFields = "number,url,state,isDraft,headRefName,headRefOid,headRepositoryOwner,isCrossRepository,author,createdAt," +
-		"mergedAt,mergedBy,closedAt,statusCheckRollup"
+	detailFields = "number,url,state,isDraft,headRefName,headRefOid,headRepositoryOwner,isCrossRepository,author," +
+		"createdAt,mergedAt,mergedBy,closedAt,statusCheckRollup"
 )
 
 // PullRequest is what each answer says about a pull request. The texts are as

@@ -184,7 +184,7 @@ func TestInvalidPullRequest(t *testing.T) {
 			switch name {
 			case "MergedPullRequests":
 				bad = append(bad, []struct{ member, value string }{
-					{"mergedAt", "null"}, {"updatedAt", "null"}, {"mergedAt", `""`},
+					{"mergedAt", "null"}, {"updatedAt", "null"}, {"mergedAt", `""`}, {"updatedAt", `"0001-01-01T00:00:00Z"`},
 				}...)
 			case "PullRequest":
 				bad = append(bad, []struct{ member, value string }{
@@ -206,7 +206,11 @@ func TestInvalidPullRequest(t *testing.T) {
 	}
 	t.Run("should_accept_null_when_a_pull_request_has_no_such_thing", func(t *testing.T) {
 		for name := range pullMethods {
-			for _, member := range []string{"author", "headRepositoryOwner"} {
+			members := []string{"author", "headRepositoryOwner"}
+			if name == "PullRequest" {
+				members = append(members, "closedAt") // as it is while the pull request is open
+			}
+			for _, member := range members {
 				output := changeLast(t, methods[name].healthy, member, "null")
 				if _, err := methods[name].call(t.Context(), printing(fakegh.Answer{Stdout: output}), identity(t)); err != nil {
 					t.Errorf("%s: %s = null gives %v", name, member, err)

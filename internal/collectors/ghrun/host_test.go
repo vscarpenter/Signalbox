@@ -37,7 +37,7 @@ func TestProbeAnswer(t *testing.T) {
 			hosts(accountJSON("", true, "somebody")):         KindUnreadable,
 			hosts(accountJSON("success", false, "somebody")): KindUnreadable,
 			hosts("null"):  KindUnreadable,
-			`{"hosts":[]}`: KindUnreadable,
+			`{"hosts":[]}`: KindUnreadable, `{"hosts":null}`: KindUnreadable,
 			`{"hosts":{"github.com":{"state":"success"}}}`:                                                KindUnreadable,
 			`{"hosts":{"github.com":[{"state":"success","active":true,"login":7}]}}`:                      KindUnreadable,
 			`{"hosts":{"github.com":[],"github.com":[` + accountJSON("success", true, "somebody") + `]}}`: KindUnreadable,

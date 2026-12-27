@@ -55,7 +55,8 @@ func (r *Runner) RequiredChecks(ctx context.Context, repo Identity, numbers []in
 		return refuse(errNumber)
 	}
 	args := []string{"api", "graphql", "--hostname=" + repo.host, "--include",
-		"--raw-field=query=" + requiredQuery(len(numbers)), "--raw-field=owner=" + repo.owner, "--raw-field=name=" + repo.name}
+		"--raw-field=query=" + requiredQuery(len(numbers)),
+		"--raw-field=owner=" + repo.owner, "--raw-field=name=" + repo.name}
 	for i, number := range numbers {
 		args = append(args, fmt.Sprintf("--field=pr%d=%d", i, number))
 	}
@@ -179,10 +180,7 @@ func requiredPull(data []byte) (pull RequiredChecks, whole bool, err error) {
 		return pull, true, nil
 	}
 	rollup := found.Commits.Nodes[0].Commit.Rollup
-	if rollup == nil {
-		return RequiredChecks{}, false, errors.New("a commit does not say whether it has checks")
-	}
-	if isNull(rollup) {
+	if isNull(rollup) { // one that is missing is not null, and no JSON either
 		return pull, true, nil
 	}
 	pull.Checks, whole, err = requiredContexts(rollup)
