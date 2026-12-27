@@ -5,6 +5,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -200,9 +201,18 @@ func (i Identity) flag() string { return "--repo=" + i.host + "/" + i.owner + "/
 func (r *Runner) OpenPullRequests(ctx context.Context, repo Identity) (list []OpenPullRequest, err error) {
 	args := []string{"pr", "list", repo.flag(), "--state=open",
 		"--limit=" + strconv.Itoa(r.options.OpenListLimit), "--json=" + openFields}
-	err = r.call(ctx, "pr list", repo, args, func(answer []byte, _ int) (err error) {
-		list, err = decodeList[OpenPullRequest](answer, openFields)
-		return err
+	err = r.call(ctx, "pr list", repo, args, func(answer []byte, exitCode int) error {
+		found, err := decodeList[OpenPullRequest](answer, openFields)
+		if err != nil {
+			return err
+		}
+		// One without checks is not left out, because that would say that it is closed.
+		unchecked := func(p OpenPullRequest) bool { return len(p.Checks) == 0 }
+		if exitCode != 0 && (len(found) == 0 || slices.ContainsFunc(found, unchecked)) {
+			return errNothing
+		}
+		list = found
+		return nil
 	})
 	return list, err
 }
@@ -213,9 +223,17 @@ func (r *Runner) OpenPullRequests(ctx context.Context, repo Identity) (list []Op
 func (r *Runner) MergedPullRequests(ctx context.Context, repo Identity) (list []MergedPullRequest, err error) {
 	args := []string{"pr", "list", repo.flag(), "--state=merged", "--search=sort:updated-desc",
 		"--limit=" + strconv.Itoa(r.options.MergedListLimit), "--json=" + mergedFields}
-	err = r.call(ctx, "pr list", repo, args, func(answer []byte, _ int) (err error) {
-		list, err = decodeList[MergedPullRequest](answer, mergedFields)
-		return err
+	err = r.call(ctx, "pr list", repo, args, func(answer []byte, exitCode int) error {
+		found, err := decodeList[MergedPullRequest](answer, mergedFields)
+		if err != nil {
+			return err
+		}
+		// A list below its limit says that there is no other merge.
+		if exitCode != 0 && len(found) < r.options.MergedListLimit {
+			return errNothing
+		}
+		list = found
+		return nil
 	})
 	return list, err
 }
@@ -228,12 +246,17 @@ func (r *Runner) PullRequest(ctx context.Context, repo Identity, number int) (Pu
 	}
 	args := []string{"pr", "view", strconv.Itoa(number), repo.flag(), "--json=" + detailFields}
 	var pull PullRequestDetail
-	err := r.call(ctx, method, repo, args, func(answer []byte, _ int) (err error) {
+	err := r.call(ctx, method, repo, args, func(answer []byte, exitCode int) (err error) {
 		pull, err = decodePull[PullRequestDetail](answer, detailFields)
-		if err == nil && pull.Number != number {
-			err = errors.New("the answer is about another pull request")
+		switch {
+		case err != nil:
+			return err
+		case pull.Number != number:
+			return errors.New("the answer is about another pull request")
+		case exitCode != 0 && len(pull.Checks) == 0:
+			return errNothing
 		}
-		return err
+		return nil
 	})
 	if err != nil {
 		return PullRequestDetail{}, err
@@ -242,6 +265,11 @@ func (r *Runner) PullRequest(ctx context.Context, repo Identity, number int) (Pu
 }
 
 var errNumber = errors.New("the number of a pull request has to be positive")
+
+// errNothing refuses an answer that says that something is not there, from a gh
+// that ended with a failure: it may not have been able to look. The caller sees
+// the exit code in place of this text.
+var errNothing = errors.New("gh failed, so nobody knows that there is no more")
 
 // decodeList reads a list of pull requests. One that is not valid makes the
 // whole list unreadable: a list that lacks it would say that it is closed.
