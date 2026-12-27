@@ -1,7 +1,7 @@
 # M0-11 · Draft wire contract v1: routes, error codes and the stream protocol
 
 Task notes and hand-off record. The deliverables are `tasks/wire-contract-v1/routes.md`,
-`tasks/wire-contract-v1/stream.md` and `docs/adr/0005-snapshot-first-event-stream.md`, with three corrections to
+`tasks/wire-contract-v1/stream.md` and `docs/adr/0005-snapshot-first-event-stream.md`, with four corrections to
 `tasks/wire-contract-v1/spec.md` (section "Corrections" below).
 
 ## Risk
@@ -144,17 +144,38 @@ After the fixes of the verification, 2026-12-26 21:51 PST, on `519fdbd` and the 
 | The eight commands of `spec.md` section 2.7, and the checks of `docs/adr/README.md` | exit 0 each; no output from the second |
 | `gofmt -l`, `go vet`, `go build`, `go test -race -count=1`, the build without cgo, and the five `make` targets above | no output from the first, exit 0 each; run at 21:48 on `519fdbd` |
 
+After the five points of the final verification, 2026-12-26 22:21 PST, on `a4e1f6f`; the document checks ran again on the text of
+these notes:
+
+| Command | Last line |
+|---|---|
+| The check script | `21 of 21 checks pass; 37 routes, 26 codes, 11 own types` |
+| The check script for the findings of the review | `14 of 14 finding checks pass` |
+| The check script for the findings of the verification | `5 of 5 finding checks pass`; V-2 now passes because the example is corrected |
+| A new script with one check for each of the five points | `5 of 5 point checks pass`; on `6a3e8b5`, before the first edit, `0 of 5 point checks pass` |
+| The 13 copies with a planted fault | `13 of 13 caught` |
+| The checks of `spec.md` (script of M0-10) | `29 of 29 checks pass; 67 types, 423 fields, 47 enums, 108 spec fields` |
+| The eight commands of `spec.md` section 2.7 | exit 0 each |
+| The checks of `docs/adr/README.md` | no output |
+| The link check on `routes.md`, `stream.md` and these notes | `PROBLEMS (0)` |
+
+No check script was changed for this round. The Go checks did not run again: the round changes Markdown only.
+
 ## Corrections to `spec.md`
 
 The card lists five. Four were already in the text that M0-10 merged; I checked them and changed nothing. The fifth is the
-commit `docs(spec): allow a reason beside a known audit value`: `AuditValue.reason` may stand beside a known value. Sections
-5.3 and 15 and the counts line are untouched.
+commit `docs(spec): allow a reason beside a known audit value`: `AuditValue.reason` may stand beside a known value. That commit
+leaves sections 5.3 and 15 and the counts line untouched.
 
 The review needed two more, each of one sentence or cell, in a commit of their own:
 
 - `ControlPollResponse.commands` (section 8.1): commands that are "neither acknowledged nor expired", where it said "that have
   not expired" (R-1).
 - Section 8.3: the sentence about stored refusals points to `routes.md` section 2.4 for the answers that are not stored (R-4).
+
+The final verification needed one more line, in a commit of its own (`db9038a`): in the `Repo` example of section 15.1 the reason
+of `personalLoginMergesDetected` names the period looked at (V-2). The orchestrating session lifted the rule against editing
+section 15 for this one line, and changed the script that writes the examples in the same way.
 
 ## Deviations
 
@@ -172,17 +193,18 @@ The review needed two more, each of one sentence or cell, in a commit of their o
    of scope `repo` and `fleet` reach a page on the stream alone.
 7. Without GitHub the pin of a merge review follows the local HEAD. The card of M2-13 moves a pin for a pull request only
    (`routes.md` section 3.4).
-8. The branch is larger than 400 lines: 1,231 insertions and 6 deletions at `519fdbd`
-   (`git diff --shortstat develop...519fdbd`), all Markdown, none generated. `routes.md` has 596 lines, `stream.md` 319,
-   ADR-0005 80 and these notes 230; six lines of `spec.md` are replaced. The commit after it changes these notes only and
-   brings them to 284 lines. The card estimates about 700 lines for the two documents and the record, "reported and not
-   counted"; they have 995. Reason: the branch has no production code and no test, and the plan counts only production code
+8. The branch is larger than 400 lines: 1,288 insertions and 7 deletions at `a4e1f6f`
+   (`git diff --shortstat 7bdd08f...a4e1f6f`), all Markdown, none generated. `routes.md` has 596 lines, `stream.md` 321,
+   ADR-0005 80 and these notes 284; seven lines of `spec.md` are replaced. The commit after it changes these notes only and
+   brings them to 335 lines. The card estimates about 700 lines for the two documents and the record, "reported and not
+   counted"; they have 997. Reason: the branch has no production code and no test, and the plan counts only production code
    toward the limit (D-01). The route table has 37 rows and the code table 26 codes, each code with its trigger and its test.
    The first version had 1,090 lines (`1cb24b8`), and the fixes of the review added 182 and removed 49 (`34ce810`).
 
 ## Review
 
-Two rounds: a review of the first version (R-1 to R-14), then the verification of the whole branch (V-1 to V-5).
+Three rounds: a review of the first version (R-1 to R-14), the verification of the whole branch (V-1 to V-5), and the final
+verification (five points).
 
 ### Round 1: review
 
@@ -218,7 +240,8 @@ These checks look for rows, codes, their order and phrases. That a rule is right
 ### Round 2: verification
 
 An independent verifier read the branch at `34ce810` and reported 5 findings: 1 BLOCKING, 1 IMPORTANT and 3 NIT. All 5 are
-valid. Four are fixed and one is deferred. A third script in the session's scratch directory has one check for each.
+valid. Four were fixed in this round. V-2 was deferred and is fixed since round 3. A third script in the session's scratch
+directory has one check for each.
 
 - Red, 2026-12-26 21:47 PST, on `34ce810`: exit 1, `0 of 5 finding checks pass`. The first two scripts still passed.
 - Green: the table under "Green run".
@@ -226,10 +249,39 @@ valid. Four are fixed and one is deferred. A third script in the session's scrat
 | Finding | Severity | Action | Evidence |
 |---|---|---|---|
 | V-1: the size of the branch is not recorded | BLOCKING | Fixed | Item 8 under "Deviations". The check compares its count with git. |
-| V-2: the `Repo` example contradicts the corrected rule of `AuditValue.reason` | IMPORTANT | Deferred | Reproduced: `value` is false and `reason` is null in section 15.1. This task may not edit section 15, so the example is unchanged and the mismatch stands under "Open decisions", with a correction that was tried on a copy. |
+| V-2: the `Repo` example contradicts the corrected rule of `AuditValue.reason` | IMPORTANT | Fixed in round 3 | Reproduced: `value` was false and `reason` null in section 15.1. Deferred in this round, because the task was told not to edit section 15. `db9038a` sets the reason that was tried on a copy here. |
 | V-3: two defaults without a mark | NIT | Fixed | `routes.md` 2.5 and 3.4 mark them and section 9 has a row for each. The cards of M2-62 and M1-28 do not name these cases. |
 | V-4: two answers for `GET /api/v1/tasks/upsert` | NIT | Fixed | `routes.md` 2.1: the router decides, so it is `VALIDATION_FAILED`, and `Allow` names `HEAD` beside `GET`. A run on Go 1.27.5 over all 37 rows and five methods found no other listed path that matches the row of another path. It showed `Allow: GET, HEAD` for a `GET` row. |
 | V-5: these notes: the count of corrections, and four missing follow-ups | NIT | Fixed | The first paragraph, and the rows for M1-29, M1-49, M1-41 and M2-62 below. |
+
+### Round 3: final verification
+
+An independent verifier read the branch at `6a3e8b5` and left five points open: 2 IMPORTANT and 3 NIT. All five are closed.
+Point 2 needs `lifecycle.md` (M0-12), which reached `develop` after this branch was cut. I read it from `develop`;
+`develop` was not merged into this branch, so the documents refer to that file by name and section.
+
+- Red, 2026-12-26 22:20 PST, on `6a3e8b5`: exit 1, `0 of 5 point checks pass`. The older scripts all passed.
+- Green: the last table under "Green run".
+
+| Point | Severity | Action | Evidence |
+|---|---|---|---|
+| 1: V-2, the `Repo` example | IMPORTANT | Fixed | `spec.md` 15.1, one line (`db9038a`). |
+| 2: the list rule of `lifecycle.md` section 9.2 | IMPORTANT | Fixed | `routes.md` 3.3 (Tasks) and 6 (`Snapshot.tasks`) refer to the listed cards. The open row in `routes.md` 10 is gone. `stream.md` 3.3: a card that drops out of the list gets no event for that, and a connected client keeps it until its next snapshot. Compared with section 9.2: the same cases, a purge as the one deletion, and no number of days here, because the period is a default of `lifecycle.md`. |
+| 3: a second registration of a repository | NIT | Fixed | `routes.md` 3.4, `POST /repos`: 200 with the existing `Repo`, no new row, as RI-1 says. |
+| 4: a second merge-review request | NIT | Fixed | `routes.md` 3.4 marks the answer as a default, and section 9 has a row for it. The section has 28 rows now; neither document stated a count. |
+| 5: these notes | NIT | Fixed | Item 8 under "Deviations", this record, and the last three sections. |
+
+For point 2 I searched both documents for "every card", "all cards" and "each card"; no such statement about a list or a snapshot
+is left. These places come close and are unchanged:
+
+- `stream.md` 1 and `routes.md` 7.1 (A-32) say "full snapshot". That is the opposite of a delta; section 6 of `routes.md` says
+  what it holds.
+- `stream.md` 4.1: an entity that a new snapshot lacks is gone. That is how a card that the list leaves out goes away on a page.
+- `stream.md` 5.2, "one card for each task": the view shows the `tasks` of the store and not every card row.
+- `stream.md` 5.3, "Task not found": the card of M1-38 shows it for a task the store does not hold. A link to a card that the list
+  leaves out shows it too, although the row still exists.
+- `stream.md` 3.2, "every task of the repository" and "every task in the scope": these are events and neither a list nor a
+  snapshot, and section 9.2 does not speak about them. Item 4 under "Open decisions" has the question they leave.
 
 ## Follow-ups
 
@@ -253,9 +305,9 @@ Nothing here blocks this task. Each item is a rule of these documents that the c
 
 ## Last verified state
 
-2026-12-26 21:51 PST: the three documents, the record and the corrections exist on `docs/spec-wire-routes`. The 14 findings
-of the review and four of the five findings of the verification are fixed; V-2 waits for a decision. The runs above are the
-fixer's own; nobody has verified the fixes of round 2 yet. Nothing is pushed.
+2026-12-26 22:22 PST: the three documents and the corrections exist on `docs/spec-wire-routes`. The 14 findings of the review,
+the 5 findings of the verification and the 5 points of the final verification are fixed. The runs on `a4e1f6f` and on these notes
+are the fixer's own; nobody else has read the commits of round 3 yet. Nothing is pushed or merged.
 
 ## Open decisions
 
@@ -266,19 +318,18 @@ For the owner at gate M0-18:
    required checks, the thresholds for stale and offline, and removing a repository.
 3. The status of ADR-0005.
 
-For the orchestrating session, before gate M0-18 approves `spec.md`:
+For the orchestrating session, before M1-49 starts:
 
-4. The `Repo` example in `spec.md` section 15.1 shows `personalLoginMergesDetected` with `value` false and `reason` null. The
-   row `AuditValue.reason` says that in this case the reason names the period looked at (M1-26), and M1-43 tests that the
-   page shows it. The rule holds and the example is wrong. Section 15 is written by the scripts of M0-10, and this task was
-   told not to edit it. Needs decision: run those scripts with the new value, or allow an edit of the one line. The new
-   value is "No merge by an operator login among the merges listed since 2026-09-27". On a copy of the branch the scripts
-   changed that one line and nothing else, and the 29 checks of `spec.md` passed.
+4. Which cards does a change of a whole repository publish? `stream.md` section 3.2 publishes `task` for every task of a
+   repository after a change of its policy, and for every task in the scope of a repo or fleet hold. Read as written, that
+   includes the cards that the list leaves out. A client adds a card it does not know (section 4.1), so such a card comes back
+   on an open page until the next snapshot. No card row is deleted except by a purge, so the number of these events also grows
+   with the age of the database, against a buffer of 1024 events (section 2.5). Needs decision: whether the two rows mean the
+   listed cards only.
 
-For later specs: `routes.md` section 10 lists what M0-14, M0-12, M0-13, M2-01 and M2-39 have to settle, `SCOPE_FROZEN` among
-them.
+For later specs: `routes.md` section 10 lists what M0-14, M0-13, M2-01 and M2-39 have to settle, `SCOPE_FROZEN` among them.
 
 ## Next action
 
-The decision on item 4 of "Open decisions", then the verification of the fixes of round 2. After it, M0-14 and M0-12 can build on
-the documents, and gate M0-18 decides.
+The orchestrating session reads the diff `6a3e8b5..HEAD`, runs the checks again and merges the branch into `develop`. After that
+M0-14 can build on the documents, and gate M0-18 decides.
