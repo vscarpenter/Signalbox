@@ -32,6 +32,11 @@ var (
 		{Path: "staged here.txt", OldPath: "staged away.txt", Added: 1},
 		{Path: "staged new.txt", Added: 4}, {Path: "staged.txt", Added: 2},
 	}
+	// The numbers of the uncommitted work alone.
+	shadowUncommittedCounts = []gitparse.NumStat{
+		{Path: "edited.txt", Added: 5}, {Path: "staged here.txt", OldPath: "staged away.txt", Added: 1},
+		{Path: "staged new.txt", Added: 4}, {Path: "staged.txt", Added: 2},
+	}
 	shadowPatches = map[string]string{
 		"edited.txt": "+edited.txt, line 25", "staged here.txt": "rename from staged away.txt",
 	}
@@ -100,6 +105,9 @@ func (tt readTest) check(t *testing.T, w worktree) {
 	checkNames(t, "untracked", w.untracked, "untracked.txt")
 	checkCounts(t, "commits", w.committedCounts, committedCounts)
 	checkCounts(t, "the working tree", w.workingCounts, tt.working)
+	if tt.strategy.counts != nil {
+		checkCounts(t, "uncommitted work", w.uncommittedCounts, shadowUncommittedCounts)
+	}
 	checkPatches(t, w.patches, committedPatches)
 	checkPatches(t, w.patches, tt.patches)
 	letters := maps.Clone(tt.letters)

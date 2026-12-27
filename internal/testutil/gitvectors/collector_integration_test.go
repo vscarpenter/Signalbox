@@ -85,6 +85,7 @@ type worktree struct {
 	untracked               []string
 	committedCounts         []gitparse.NumStat
 	workingCounts           []gitparse.NumStat  // against the merge base
+	uncommittedCounts       []gitparse.NumStat  // against HEAD
 	patches                 map[string]string   // by the new name
 	letters                 map[string][]string // by the row, such as "M staged.txt"
 	copied                  []string            // the settings of A8, as options of git

@@ -125,7 +125,7 @@ func shadowCounts(c *collector, w *worktree) {
 	}
 	w.note("A5", c.records(diffIndex("A5", "-M -l1000 --raw -z", w.head)))
 	w.workingCounts = c.counts(diffIndex("A6", "-M -l1000 --numstat -z", w.base))
-	diffIndex("A6", "-M -l1000 --numstat -z", w.head)
+	w.uncommittedCounts = c.counts(diffIndex("A6", "-M -l1000 --numstat -z", w.head))
 	w.patches["edited.txt"] = string(diffIndex("A7", "-p --full-index", w.head, "edited.txt"))
 	w.patches["staged here.txt"] = string(
 		diffIndex("A10", "-M -l1000 -p --full-index", w.head, "staged away.txt", "staged here.txt"))

@@ -50,7 +50,7 @@ func thisGit(t *testing.T) traits {
 		sparse := gitvectors.SparseIndex().Plant(t)
 		sparse.Watch()
 		sparse.Git(gitfix.MainWorktree, "diff-index", "--cached", "--name-only", "HEAD")
-		probe.git.buildsTrees = len(sparse.Changes()) != 0
+		probe.git.buildsTrees = addsObject(sparse.Changes())
 
 		probe.git.knowsConfiguredHooks = vector(t, "X3").Plant(t).Live()
 	})
@@ -160,6 +160,13 @@ func splitObjects(changes []gitvectors.Change) (objects, others []gitvectors.Cha
 	return objects, others
 }
 
+// addsObject reports whether something new is in the object store. git also
+// renews the time of an object that it would write and that is there already.
+func addsObject(changes []gitvectors.Change) bool {
+	objects, _ := splitObjects(changes)
+	return slices.ContainsFunc(objects, func(change gitvectors.Change) bool { return change.What == gitvectors.Appeared })
+}
+
 func TestSparseIndex(t *testing.T) {
 	for _, s := range strategies {
 		t.Run(s.name+"/should_write_objects_only_when_this_git_builds_the_trees_of_a_sparse_index", func(t *testing.T) {
@@ -174,8 +181,8 @@ func TestSparseIndex(t *testing.T) {
 			c, o := observe(t, r, s)
 			t.Log(o)
 			objects, others := splitObjects(o.changes)
-			if wrote := len(objects) != 0; wrote != thisGit(t).buildsTrees {
-				t.Errorf("the collector changed the objects %q, want a change: %t", objects, thisGit(t).buildsTrees)
+			if got, want := addsObject(objects), thisGit(t).buildsTrees; got != want {
+				t.Errorf("the collector changed the objects %q, want a new one among them: %t", objects, want)
 			}
 			o.changes = others
 			checkClean(t, c, o)

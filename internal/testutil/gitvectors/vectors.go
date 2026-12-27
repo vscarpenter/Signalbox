@@ -167,9 +167,10 @@ func Plain() Vector {
 }
 
 // Settings is a repository with settings that change what git prints and start no
-// program: a limit for the search for renames, which the operator has too, line
-// ends that git converts, and file modes that it ignores. Under them a file with
-// such line ends and one with another mode are unchanged.
+// program: a limit for the search for renames, line ends that git converts, and
+// file modes that it ignores. Under them a file with such line ends and one with
+// another mode are unchanged. The limit is in the configuration of the operator,
+// because a shadow directory does not read that of the repository.
 func Settings() Vector {
 	return Vector{ID: "settings", Condition: "settings_change_what_git_prints",
 		prepare: func(r *Repository) {
@@ -177,7 +178,6 @@ func Settings() Vector {
 			r.Write(mainWorktree+"/line ends.txt", "one\r\ntwo\r\n")
 		},
 		plant: func(r *Repository) {
-			r.config(mainWorktree, "diff.renameLimit", "1")
 			r.global("diff.renameLimit", "1")
 			r.config(mainWorktree, "core.fileMode", "false")
 			for _, worktree := range Worktrees() {
