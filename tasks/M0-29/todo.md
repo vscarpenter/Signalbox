@@ -13,7 +13,9 @@ the first edit: `git status --short --branch` printed `## feat/request-security`
   specs under the owner's standing approval of 2026-12-26, not in the owner's own words. It names the commit of the
   specs: `develop` at `0800fa5`, with `1282665` as the last commit that changed one of them. Since then M0-28 changed
   section 4 of `routes.md` (`83f8d43`), and a docs branch two lines of the foundation spec that this task does not use
-  (`878b567`). The security baseline is the approved text.
+  (`878b567`). `5f3bb79` of this branch changes sections 4.1 to 4.5 of the security baseline and the row
+  `HOST_NOT_ALLOWED` in section 5 of `routes.md`, after the review of this task. The orchestrating session approved that
+  for this task, not the owner in their own words.
 - Area specs: section 4 of the [security baseline](../security-baseline/spec.md) with its sections 2.5 and 14, and
   sections 2, 4 and 5 of [`routes.md`](../wire-contract-v1/routes.md). The development origin is from section 8.5 of the
   [foundation spec](../foundation-ci/spec.md).
@@ -46,7 +48,7 @@ Out of scope: the list with owners is in `spec.md`.
 - [x] The code, green run
 - [x] Every rule broken on purpose in a copy, and a test notices
 - [x] Project checks
-- [ ] Independent review and its fixes
+- [x] Independent review and its fixes
 - [ ] Verification by an agent that wrote no part of it
 - [ ] Merge into `develop`
 
@@ -84,6 +86,16 @@ Six tests pass with the stubs too, because they say what the checks must let thr
 client without the two headers, the page of the daemon, a path outside `/api`, a JSON type with a charset, and a
 request that does not write and has no content type. The trials cover them.
 
+After the review, `64ca149` has the tests for R-1, and a stub that keeps the old behavior. The same command, exit 1:
+
+- `should_refuse_a_foreign_origin_when_any_spelling_of_the_path_is_under_api`, for `/x%2Fy/../api/v1/meta` and
+  `//api/%2e%2e`: `status = 307, want 403`
+- `should_refuse_a_foreign_origin_when_the_path_of_the_wire_is_unclean`, for the same two on a connection
+- `should_count_a_path_as_one_under_api_when_the_router_does`: 84 paths, such as `GET //api/%2e%2e: the router takes it
+  for a path under /api, and the check does not`
+- `should_count_a_path_as_one_under_api_when_it_cannot_be_decoded`: `a path that cannot be decoded is outside /api, want
+  it under /api`
+
 ## Green run
 
 The same command with the code of `7df2b40`, on its first run: exit 0. Also with `-count=40`.
@@ -91,6 +103,12 @@ The same command with the code of `7df2b40`, on its first run: exit 0. Also with
 Two tests came after that commit and passed at once, since the code did it already:
 `should_have_the_default_write_deadline_when_a_request_is_refused` and `should_refuse_every_method_when_origin_is_foreign`.
 The trials show that both can fail.
+
+After the review: exit 0 with the code of `0cafb62`, on its first run. The walk over 3504 paths, by `GET` and by
+`CONNECT`, takes 0.05 s, and 0.5 s with the race detector. The router speaks for `/api` in 1554 of these requests, and
+the check agrees in each. Four rows passed at once, because the code was right already: `charset=utf8`, the methods
+`PROPFIND` and `MADE-UP`, and, in `74295a5`, a path that `net/http` encodes anew. A trial for each shows that it can
+fail.
 
 ## Trials
 
@@ -106,6 +124,11 @@ An earlier run with 113 changes, on `7df2b40`, had two that nobody noticed:
 - The headers were set inside the recovery instead of outside. Nothing can tell the two apart, so the code and the spec
   took the simpler place, inside. Setting them after the write deadline is noticed.
 - A charset that is an empty quoted string passed. The code refused it already; the test has a row for it now.
+
+After the review, on `74295a5`: 20 changes to the check of the path and to the two rules of R-6, and at least one test
+failed for each. A first run had one that nobody noticed, the raw path in place of the escaped one; the test has a row
+for it now. Of the earlier 114 changes, 107 still apply. They were run again, and each is noticed. The other 7 were
+changes to the old text of the check of the path, which the 20 cover anew.
 
 Beside them, all from scripts and tests outside the repository:
 
@@ -124,23 +147,38 @@ connection then stays open until the client goes, or until the body or 256 KiB o
 is read as the body and never served; `should_refuse_at_once_when_the_body_never_comes` checks this. A refusal without
 a body keeps the connection. The tests of M0-51 pass with changed request texts and the same assertions.
 
+## Review
+
+An independent agent reviewed the change at `b2d2843` on 2026-12-27: 2 important findings and 4 nits, none blocking. The
+orchestrating session took all of them up.
+
+| Finding | Severity | Action | Evidence |
+|---|---|---|---|
+| R-1: the check of the path and the router could disagree, against the comment and the spec. Such a path got a redirect to a path under `/api` in place of the 403; no handler ran. | important | fixed in `0cafb62`: the check also takes the path as the router reads it | Red run above. The reviewer's walk over 275,610 parsed requests found 156 paths that the two saw differently, and finds none now. |
+| R-2: the spec says that the baseline wins, and the code was stricter than the baseline in three places | important | fixed in `5f3bb79`: the code stays, and the baseline has the three rules (4.2, 4.3, 4.4), with the table of refusals in 4.1 and the trigger of `HOST_NOT_ALLOWED` in `routes.md`. Section 4.5 now says that an answer with the error envelope has `no-store` outside `/api` too. | A search of the area specs, the contract and the decision records found no other sentence that says otherwise. |
+| R-3: after a refusal with `Expect: 100-continue` the connection stays open; the spec said that it closes | nit | fixed: the row in "Edge cases" and criterion 17 | Run: the 415 with `Connection: close` at once, the connection still open after 12 s, and a shutdown that used its whole deadline of 3 s |
+| R-4: a client that sends `Connection: close` can lose the refusal of a large body | nit | fixed: a note for M2-04 below | Run with Go's client and a body of 1 MiB: 0 of 400 answers lost with the default, 301 of 400 with `DisableKeepAlives` |
+| R-5: the page's own write is refused when its fetch mode is not `cors` | nit | fixed: a note for M2-03 and M2-26 below | Run: 403 for `Origin: null` with `Sec-Fetch-Site: same-origin`. That a browser sends this is from the review and was not run in one. |
+| R-6: two changes of the rules survive the tests | nit | fixed: rows for `charset=utf8`, `PROPFIND` and a made-up method | Both changes are noticed now |
+
+### Follow-ups
+
+None. No finding was declined or deferred.
+
 ## Differences from the card and the area specs
 
-- The baseline checks a header that is sent twice "value by value" (section 4.3). Here a second one is a refusal, also
-  when both values are good.
-- The baseline allows "parameters such as a charset" (section 4.4). Here a charset other than UTF-8 is a refusal.
-- A request target that names a host is a refusal. The baseline does not speak of it. With such a target nobody can see
-  the `Host` header.
+- Three rules were stricter than the baseline: a header that is sent twice, a charset other than UTF-8, and a request
+  target that names a host. Since `5f3bb79` the baseline has them. They are not in the list of defaults in its section
+  14, because the approval for this task was for the rules themselves and nothing else.
 - `should_refuse_options_star_when_host_is_not_allowed` is in the integration tier and not in the unit tier, because it
   needs a listener (`docs/testing.md`).
 - The card gives the choice of the `Cache-Control` for a refusal outside `/api` to this task. It is `no-store`.
 
-The first three are stricter than the baseline. It was not changed. No place was found where the baseline and
-`routes.md` disagree on these checks.
+No place was found where the baseline and `routes.md` disagree on these checks.
 
 ## Checks
 
-On this branch, with the code of the commit that adds this file, all exit 0: `make ci` (which runs `make fmt-check`,
+After the review, with the code of `74295a5`, all exit 0: `make ci` (which runs `make fmt-check`,
 `make mod-check`, `make adr-check`, `make vet`, `make test`, `make build` and `make test-nocgo`), `go build ./...`,
 `CGO_ENABLED=0 go build -o /dev/null ./cmd/signalbox`, and `go test -race -count=40 -tags=integration ./internal/api`.
 
@@ -151,10 +189,11 @@ internal/api/routes.go`, `grep -rn 'Access-Control' internal/api --include='*.go
 
 ## Deviations
 
-- Size, by `wc -l`: 159 lines of production code more, from 590 to 749: `security.go` 141, `server.go` 13, `errors.go`
-  3, `listen.go` 2. Tests: 943 lines more, from 1780 to 2723. Code and tests together pass 400 lines; most of the tests
+- Size, by `wc -l`: 171 lines of production code more, from 590 to 761: `security.go` 153, `server.go` 13, `errors.go`
+  3, `listen.go` 2. Tests: 999 lines more, from 1780 to 2779. Code and tests together pass 400 lines; most of the tests
   are tables of requests that have to be refused.
-- Two tests were written after the code (section "Green run").
+- Two tests and four rows were written after the code (section "Green run").
+- `spellsAPI` is a function of its own so that a test can give it a path that cannot be decoded. No request has one.
 - No dependency was added. `go.mod`, `go.sum` and `routes.go` do not change.
 
 ## Notes for later tasks
@@ -173,7 +212,16 @@ internal/api/routes.go`, `grep -rn 'Access-Control' internal/api --include='*.go
   the JSON media type. It does get requests of other sites, since the checks of the origin hold under `/api` only.
 - M2-03: put the 401 after these checks. They stay when there is a cookie, because other loopback ports are the same
   site.
+- M2-03, for the exchange of the link, and M2-26, for the API client: the page calls `fetch` with its default mode,
+  `cors`, for every write. The daemon sends `Referrer-Policy: no-referrer`, and under it a browser sends `Origin: null`
+  with a write in another mode, also to its own origin. The answer is the 403. Under `--dev` the page comes from Vite
+  without this policy, so the mistake would show only in the built binary.
 - M2-04: the list of `Host` belongs to the server and is set by `Listen`. The socket needs a list of its own.
+  Sections 4.2 to 4.4 of the baseline have the rules of this code since `5f3bb79`.
+- M2-04, for `internal/client`, and every other client of the daemon: keep the connection alive, which is the default of
+  Go's client, and read the answer also after a send that failed. A client that sends `Connection: close` can lose a
+  refusal while it still sends a large body, because `net/http` then closes the connection without a pause. The 413 of
+  M0-51 is the same. Seen over TCP on Linux.
 - Traceability of the headless host over SSH (RA-017): a forward has to use the daemon's own port number.
   `should_refuse_when_host_names_a_loopback_address_on_a_port_other_than_the_bound_one` shows the refusal.
 
@@ -184,13 +232,13 @@ internal/api/routes.go`, `grep -rn 'Access-Control' internal/api --include='*.go
 
 ## Last verified state
 
-By the implementer, on 2026-12-27: the code of the commit that adds this file, with the checks above. After the trials
-only a comment in `security.go` changed. The independent review and the verification follow. The fixer or the
-orchestrating session records their results here.
+By the fixer, on 2026-12-27: `74295a5`, with the checks above. After it only this file and `spec.md` changed. The
+verification by an agent that wrote no part of the change follows. The orchestrating session records its result here.
 
 Not verified: macOS, a release of Go other than 1.27.5, and a real browser. What browsers send is taken from the area
 spec. M0-40 is the first task with a browser.
 
 ## Next action
 
-An independent review of `git diff develop...HEAD` against `spec.md` and section 4 of the security baseline.
+The verification of `git diff develop...HEAD` against `spec.md` and section 4 of the security baseline, and then the
+merge into `develop`.

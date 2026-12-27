@@ -7,7 +7,9 @@ Area specs: [`tasks/security-baseline/spec.md`](../security-baseline/spec.md) se
 development mode, and sections 2.5 and 14; [`routes.md`](../wire-contract-v1/routes.md) sections 2, 4 and 5. They win
 where this file and they differ. The server itself: [`tasks/M0-28/spec.md`](../M0-28/spec.md). Gate: "Gate M0-18 record"
 in [`tasks/v1-plan/todo.md`](../v1-plan/todo.md) approves the area specs as they are on `develop` at `0800fa5`, under
-the owner's standing approval and not in the owner's own words.
+the owner's standing approval and not in the owner's own words. This task changed them after its review: sections 4.1 to
+4.5 of the baseline and one row of section 5 of `routes.md` now have the rules that are marked under "Choices of this
+task". The orchestrating session approved that text for this task, also not in the owner's own words.
 
 Approval: standing approval from the owner of 2026-12-26 (plan section 1); reviewed independently together with the
 change.
@@ -52,10 +54,16 @@ The package sets no `Access-Control-` header, and `OPTIONS` gets no special answ
 
 ### When a path is under `/api`
 
-When its decoded form, either as it was sent or after `path.Clean`, is `/api` or starts with `/api/`. This is wider than
-what the router matches: `//api/v1/meta`, `/x/../api/v1/meta`, `/api/../x`, `/api%2Fv1/meta` and `/%61pi/v1/meta` are
-all under `/api` here, although none of them reaches a row. So the router cannot see an API path where the check sees
-none. `/API/v1/meta` is a path of the page for both.
+When one of three forms of it is `/api` or starts with `/api/`:
+
+- the decoded path, as it was sent
+- the decoded path after `path.Clean`
+- the path as the router reads it, which cleans the escaped path and decodes it afterwards
+
+A path that cannot be decoded counts as one under `/api`. `net/http` lets none through. All this is wider than what the
+router matches: `//api/v1/meta`, `/x/../api/v1/meta`, `/x%2Fy/../api/v1/meta`, `/api/../x`, `/api%2Fv1/meta` and
+`//api/%2e%2e` are all under `/api` here, although none of them reaches a row. So the router cannot see an API path
+where the check sees none. `/API/v1/meta` is a path of the page for both.
 
 ### Names
 
@@ -80,9 +88,9 @@ list, `errors.go` gets the three statuses. `routes.go` does not change: a write 
 | Choice | Why |
 |---|---|
 | A refusal on a path outside `/api` has `Cache-Control: no-store` too. This settles point 26 of the open points in `tasks/cross-review-2/todo.md`. | The one writer of error answers sets it on each of them (M0-28), and a refusal is about one request and not about the path. The static handler gives the same value to everything that is not a file (foundation spec section 7.3). |
-| `Sec-Fetch-Site`, `Origin` or `Content-Type` sent twice is refused, also when both values are good. | Section 4.3 of the baseline checks value by value and would let two good values pass. This is stricter. No browser sends one of them twice. |
-| A `charset` other than UTF-8 is refused. | JSON is UTF-8 and the decoders read it so (M1-04). The client would mean another text than the daemon reads. Section 4.4 of the baseline allows "parameters such as a charset" and names no value. |
-| A request target that names a host is refused, whatever the host is: `GET http://127.0.0.1:<port>/api/v1/meta` and `CONNECT 127.0.0.1:<port>`. | `net/http` then puts the host of the target into `r.Host` and drops the `Host` header, so a foreign one cannot be seen. Only a client that takes the daemon for a proxy sends this form. RFC 9112 asks a server to accept it. No client of the contract uses it. |
+| `Sec-Fetch-Site`, `Origin` or `Content-Type` sent twice is refused, also when both values are good. | No browser sends one of them twice. The baseline checked value by value before; its sections 4.3 and 4.4 now have this rule. |
+| A `charset` other than UTF-8 is refused. | JSON is UTF-8 and the decoders read it so (M1-04). The client would mean another text than the daemon reads. The baseline named no value before; its section 4.4 now does. |
+| A request target that names a host is refused, whatever the host is: `GET http://127.0.0.1:<port>/api/v1/meta` and `CONNECT 127.0.0.1:<port>`. | `net/http` then puts the host of the target into `r.Host` and drops the `Host` header, so a foreign one cannot be seen. Only a client that takes the daemon for a proxy sends this form. RFC 9112 asks a server to accept it. No client of the contract uses it. Section 4.2 of the baseline and section 5 of `routes.md` now have the rule. |
 | A refused request that has a body gets `Connection: close`. | Without it `net/http` sends the refusal only after it has read the body, up to 256 KiB, and never when the body does not come (run). The 413 for a declared length does the same (M0-51). |
 
 ## Edge cases
@@ -104,7 +112,7 @@ Run on Go 1.27.5 with the settings of the server, as raw text on the connection.
 | Lower-case `post` | Another method for the router as well: under `/api` it is the JSON 405 or 404 |
 | `Content-Type: application/json, text/plain`, a broken parameter, two different charsets | An error of `mime.ParseMediaType`: 415 |
 | `HEAD` | Checked like `GET`. A refusal has the status and the headers, and no body. |
-| A refused request with `Expect: 100-continue` | The refusal, and no `100 Continue`. The connection closes. |
+| A refused request with `Expect: 100-continue` | The refusal, and no `100 Continue`. The answer asks the client to close the connection. A client that waits for the 100 never sends the body, so the server keeps the connection as in the next row. |
 | A refused request whose body never comes | The refusal goes out at once. `net/http` then still waits for up to 256 KiB of the body, so the connection stays until the client goes or the deadline of a shutdown passes, as with the 413 (M0-28, edge cases). |
 | Several rules broken | The first of the order wins, also before 404, 405, 413 and 503. |
 | A client without a browser | Sends neither `Sec-Fetch-Site` nor `Origin`: passes with an allowed `Host`. |
@@ -143,7 +151,7 @@ All tests are in `internal/api`. "I" marks the integration tier, with a real lis
 | 4 | Under `/api`, an `Origin` other than the daemon's own is refused, for every method. | `should_refuse_when_origin_differs_from_host_or_is_null`, `should_refuse_every_method_when_origin_is_foreign` |
 | 5 | A header that is sent twice or empty is refused, on the wire too. | `should_refuse_when_a_checked_header_is_sent_twice`, I: `should_refuse_a_header_that_is_sent_twice_or_empty_when_it_arrives_on_a_connection` |
 | 6 | A client without either header passes, and so does the page of the daemon. | `should_pass_when_request_has_neither_sec_fetch_site_nor_origin`, `should_pass_when_the_page_of_the_daemon_asks` |
-| 7 | A foreign origin gets its refusal and not the 404. No spelling of a path leads a foreign origin to a row. A path of the page is not checked for its origin. | `should_refuse_foreign_origin_when_api_path_is_unknown`, `should_refuse_a_foreign_origin_when_any_spelling_of_the_path_is_under_api`, I: `should_refuse_a_foreign_origin_when_the_path_of_the_wire_is_unclean`, `should_leave_the_origin_alone_when_the_path_is_outside_api` |
+| 7 | A foreign origin gets its refusal and not the 404. No spelling of a path leads a foreign origin to a row, or to a redirect into `/api`. A path of the page is not checked for its origin. | `should_refuse_foreign_origin_when_api_path_is_unknown`, `should_refuse_a_foreign_origin_when_any_spelling_of_the_path_is_under_api`, `should_count_a_path_as_one_under_api_when_the_router_does`, `should_count_a_path_as_one_under_api_when_it_cannot_be_decoded`, I: `should_refuse_a_foreign_origin_when_the_path_of_the_wire_is_unclean`, `should_leave_the_origin_alone_when_the_path_is_outside_api` |
 | 8 | A write without the JSON media type is 415 on every path, for each of the four methods. | `should_return_415_when_mutating_request_is_text_plain`, `should_accept_json_media_type_with_a_charset_parameter_when_request_is_mutating`, `should_not_ask_for_a_content_type_when_the_method_does_not_write` |
 | 9 | The checks run in their order, before the shutting-down answer and before routing, and after the write deadline is set. | `should_answer_with_the_first_refusal_when_a_request_breaks_several_rules`, `should_have_the_default_write_deadline_when_a_request_is_refused` |
 | 10 | Every refusal is the envelope with its code and status, repeats nothing of the request, has the headers and an id, and no handler runs. | `wantRefusal` in each test above, I: `should_refuse_head_without_a_body_when_host_is_not_allowed` |
@@ -153,7 +161,7 @@ All tests are in `internal/api`. "I" marks the integration tier, with a real lis
 | 14 | Every row of the real table has the headers and the checks, without a change of the test. | `should_guard_every_row_when_the_real_table_is_walked` |
 | 15 | The development origin widens the check of `Origin` and nothing else, and only when it is set. | `should_trust_vite_origin_only_when_dev_flag_is_set`, `should_keep_every_other_check_when_dev_flag_is_set` |
 | 16 | A development origin that is no plain `http` origin on a loopback host stops the start. | `should_panic_when_the_dev_origin_is_no_loopback_http_origin` |
-| 17 | A refusal does not wait for the body, asks for none, and closes the connection. Without a body the connection stays open. | I: `should_refuse_at_once_when_the_body_never_comes`, I: `should_keep_the_connection_when_a_refused_request_has_no_body` |
+| 17 | A refusal does not wait for the body, asks for none, and tells the client to close the connection. Without a body the connection stays open. | I: `should_refuse_at_once_when_the_body_never_comes`, I: `should_keep_the_connection_when_a_refused_request_has_no_body` |
 
 A forward of another port number is refused by criterion 1: an SSH forward has to use the daemon's own port.
 
