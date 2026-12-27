@@ -13,6 +13,7 @@
 package api
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"sync"
@@ -39,6 +40,9 @@ type Options struct {
 	// ReportPanic gets each panic of a handler, on the goroutine of its request.
 	// The text of a panic can hold anything, and it goes nowhere else.
 	ReportPanic func(PanicReport)
+
+	CloseStreams []func()
+	CloseLast    []func() error
 }
 
 // Server answers the requests of one loopback address.
@@ -48,6 +52,8 @@ type Server struct {
 
 	mu       sync.Mutex // guards listener
 	listener net.Listener
+
+	longLived context.Context
 }
 
 // New returns a server with the route table of the package. It panics when an
@@ -63,7 +69,8 @@ func newServer(options Options) *Server {
 		panic("api: Options needs a Clock and a ReportPanic")
 	}
 	return &Server{
-		options: options,
+		options:   options,
+		longLived: context.Background(),
 		// It has no WriteTimeout and no ReadTimeout. Either would end every
 		// stream and every long poll.
 		http: &http.Server{

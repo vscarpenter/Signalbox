@@ -11,6 +11,21 @@ import (
 	"github.com/vscarpenter/Signalbox/internal/domain"
 )
 
+// patience ends a test that would hang. No test waits for it to pass.
+const patience = 10 * time.Second
+
+// receive returns the next value of from.
+func receive[T any](t *testing.T, from <-chan T, what string) T {
+	t.Helper()
+	select {
+	case value := <-from:
+		return value
+	case <-time.After(patience):
+		t.Fatalf("waited %v for %s", patience, what)
+		panic("not reached")
+	}
+}
+
 // testServer returns a server with table as its route table. An option that is
 // not set gets a value for tests: the real clock, and a reporter that fails the
 // test.
@@ -115,6 +130,14 @@ func TestErrorAnswers(t *testing.T) {
 		} {
 			t.Run(tt.name, func(t *testing.T) {
 				wantError(t, ask(s.http.Handler, tt.method, tt.path), tt.status, tt.code)
+			})
+		}
+		if err := s.Shutdown(t.Context()); err != nil {
+			t.Fatalf("shut down: %v", err)
+		}
+		for _, path := range []string{"/api/v1/meta", "/api/v1/none", "/api//", "/"} {
+			t.Run("shutting down "+path, func(t *testing.T) {
+				wantError(t, ask(s.http.Handler, "GET", path), 503, "SHUTTING_DOWN")
 			})
 		}
 	})

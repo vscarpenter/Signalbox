@@ -1,0 +1,125 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"slices"
+	"sync"
+	"testing"
+)
+
+// endableContext has a deadline that passes when the test closes passed.
+type endableContext struct {
+	context.Context
+	passed chan struct{}
+}
+
+func (c endableContext) Done() <-chan struct{} { return c.passed }
+
+func (c endableContext) Err() error {
+	select {
+	case <-c.passed:
+		return context.DeadlineExceeded
+	default:
+		return nil
+	}
+}
+
+func newEndableContext() endableContext {
+	return endableContext{context.Background(), make(chan struct{})}
+}
+
+// passedDeadline returns a context whose deadline has passed.
+func passedDeadline() context.Context {
+	ctx := newEndableContext()
+	close(ctx.passed)
+	return ctx
+}
+
+// record is a list that several goroutines may add to.
+type record struct {
+	mu    sync.Mutex
+	steps []string
+}
+
+func (r *record) add(step string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.steps = append(r.steps, step)
+}
+
+func (r *record) all() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.steps)
+}
+
+func TestShutdownWithoutRequests(t *testing.T) {
+	t.Run("should_run_every_final_closer_when_one_fails", func(t *testing.T) {
+		first, third := errors.New("first"), errors.New("third")
+		var steps record
+		closer := func(name string, err error) func() error {
+			return func() error { steps.add(name); return err }
+		}
+		s := testServer(t, Options{
+			CloseStreams: []func(){func() { steps.add("stream 1") }, func() { steps.add("stream 2") }},
+			CloseLast:    []func() error{closer("last 1", first), closer("last 2", nil), closer("last 3", third)},
+		})
+		err := s.Shutdown(t.Context())
+		if !errors.Is(err, first) || !errors.Is(err, third) {
+			t.Errorf("error = %v, want both that the closers returned", err)
+		}
+		if got, want := steps.all(), []string{"stream 1", "stream 2", "last 1", "last 2", "last 3"}; !slices.Equal(got, want) {
+			t.Errorf("steps = %q, want %q", got, want)
+		}
+	})
+	t.Run("should_run_each_step_once_when_shutdown_is_called_again", func(t *testing.T) {
+		failed := errors.New("the store did not close")
+		var steps record
+		s := testServer(t, Options{
+			CloseStreams: []func(){func() { steps.add("streams") }},
+			CloseLast:    []func() error{func() error { steps.add("last"); return failed }},
+		})
+		var calls sync.WaitGroup
+		for range 8 {
+			calls.Go(func() {
+				if err := s.Shutdown(t.Context()); !errors.Is(err, failed) {
+					t.Errorf("error = %v, want the one of the closer", err)
+				}
+			})
+		}
+		calls.Wait()
+		if err := s.Shutdown(t.Context()); !errors.Is(err, failed) {
+			t.Errorf("error of a later call = %v, want the same", err)
+		}
+		if got := steps.all(); !slices.Equal(got, []string{"streams", "last"}) {
+			t.Errorf("steps = %q, want each once", got)
+		}
+	})
+	t.Run("should_return_its_own_deadline_error_when_a_second_shutdown_waits", func(t *testing.T) {
+		closing, release := make(chan struct{}), make(chan struct{})
+		s := testServer(t, Options{CloseLast: []func() error{func() error { close(closing); <-release; return nil }}})
+		first := make(chan error, 1)
+		go func() { first <- s.Shutdown(t.Context()) }()
+		receive(t, closing, "the final closer")
+
+		if err := s.Shutdown(passedDeadline()); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("error of the second call = %v, want its deadline", err)
+		}
+		close(release)
+		if err := receive(t, first, "the first call"); err != nil {
+			t.Errorf("error of the first call = %v, want none", err)
+		}
+	})
+	t.Run("should_refuse_to_listen_when_shutdown_has_begun", func(t *testing.T) {
+		s := testServer(t, Options{})
+		if err := s.Shutdown(t.Context()); err != nil {
+			t.Fatalf("shut down: %v", err)
+		}
+		if bound, err := s.Listen("127.0.0.1:0"); !errors.Is(err, http.ErrServerClosed) || bound != nil {
+			t.Errorf("Listen = %v, %v, want %v", bound, err, http.ErrServerClosed)
+			s.listener.Close()
+		}
+	})
+}
