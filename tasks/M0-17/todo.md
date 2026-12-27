@@ -1,8 +1,8 @@
 # M0-17 · Gate: approve the dependency baseline
 
 The gate is high-risk: dependencies need explicit approval and vetting. This file holds the notes for the gate. The
-gate's own branch, `docs/gate-dependency-approval`, may hold only the record in `tasks/v1-plan/todo.md` and the status
-of ADR-0013, so these notes come in with the correction below, on a branch of their own.
+gate's own branch, `docs/gate-dependency-approval`, may hold only the record in `tasks/v1-plan/todo.md`, so these notes
+came in with the correction below, on a branch of their own.
 
 ## Step 1: one correction to the sheet, before the record
 
@@ -30,21 +30,38 @@ alone. No run on git 2.45.0 itself: the machine has 2.56.1. The sheet says so in
 Checks: the link from item 11 to section 10.3 resolves, and both tables keep their column counts
 (`awk -F'|' 'NR==772 || NR==1000 {print NF}'` prints 6 and 5, as for their neighbours).
 
-## Step 2: the record (not on this branch)
+## Step 2: the record
 
-Planned on `docs/gate-dependency-approval`, after gate M0-16 is merged: the record under "Gate M0-17 record" in
-`tasks/v1-plan/todo.md`, one line for each of the 51 rows of the sheet and one for each of its eight questions, then
-the status of ADR-0013 in a commit of its own. An independent review reads that branch before it is merged.
+Done on `docs/gate-dependency-approval`, which is merged into `develop` (`104c693`). The record is under "Gate M0-17
+record" in `tasks/v1-plan/todo.md`: one line for each of the 51 rows of the sheet and one for each of its eight
+questions. The branch changed that file only.
 
-What the standing approval of 2026-12-26 covers there, and what it does not, is written in the gate's card
-(`tasks/v1-plan/cards-M0.md`) and repeated in the record. In short: the rows that the plan named when the approval was
-given count as approved; rows and choices that the sheet added later are listed with the default that applies
-meanwhile, and wait for the owner's own words.
+ADR-0013 stays `Proposed`. Its status changes in the commit that records the owner's answers to questions 3, 4 and 7 of
+the sheet and to the row of `@axe-core/playwright` (card M0-17 in `tasks/v1-plan/cards-M0.md`). An earlier version of
+these notes planned the status change on the gate's branch; the card is right.
+
+An independent read built the list of rows from the sheet's tables on its own and compared it with the record: 51 rows,
+none missing, none invented, none with a wrong version, commit or decision. It passed the record and named four points
+in the notes under the table, which the second commit of the branch applies (`708a723`).
+
+What the standing approval of 2026-12-26 covers, and what it does not, is written in `tasks/v1-plan/plan.md` (sections 1
+and 4), in the gate's card and in the record. In short: 19 rows count as approved as the session reads the owner's
+sentence, 14 more were pinned by the sheet after it, and 18 are open, because the plan did not name them when the
+sentence was written. The plan goes on with sixteen of the open rows by the session's own choice. The other two,
+`@axe-core/playwright` and `actions/setup-node`, are not added before the owner answers.
 
 ## Last verified state
 
-2026-12-26, this branch at the commit that adds this file. Nothing is pushed.
+2026-12-26, `develop` at `104c693`: the record is merged, and the line of M0-17 in the checklist is marked `[~]`. Nothing
+was installed for this gate. Nothing is pushed.
+
+## Open decisions
+
+For the owner: questions 3 to 8 of the sheet and the 18 open rows, as the record lists them. The session told the owner
+on 2026-12-26 that these wait for an answer.
 
 ## Next action
 
-Merge this branch into `develop`. Then step 2.
+None for the session until the owner answers. Then: write each answer into the record with its date and the owner's
+words, change the status of ADR-0013 when all four of its open parts are answered, and tell the tasks that wait for a
+row (M0-41 and M1-45).
