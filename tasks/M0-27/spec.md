@@ -40,7 +40,11 @@ New package `internal/redact`, standard library only. No schema, no file, no rou
      character of that value" takes a time that grows with the square of the length. `token=` repeated to 32 KiB took
      5 to 6 s in a scratch program with that rule, so 131072 bytes would take over a minute, against the 2.1 s that
      section 9.2 has as the slowest text found. No result changes: every value that begins in the same run of characters
-     ends where the run ends, so it has the same character behind it and no digit either.
+     ends where the run ends, so it has the same character behind it and no digit either. M0-50 names it in section 9.2.
+- A `Redactor` that `New` did not make panics in every method, whatever the input. A field that nobody set would otherwise
+  store every secret without a sign. An error or an empty result can be ignored, and compiling the list on first use
+  would put changing state into a value that many goroutines share. A panic shows in the first test that reaches the
+  field, also with a text that holds no secret.
 - No dependency is added. `encoding/json/jsontext` is part of the toolchain (section 11.2).
 - An error holds a position and nothing of the document, because the document was not filtered.
 - No tracked file holds a token-shaped literal. Tests put such texts together from parts.
@@ -55,7 +59,8 @@ New package `internal/redact`, standard library only. No schema, no file, no rou
 | A document that is malformed anywhere, empty, or followed by anything but white space | `*SyntaxError`, no output. This holds behind the bound of a tool input too. |
 | A duplicate member name | Kept, both filtered. The decoders of M1-04 refuse it before it gets here. |
 | Many goroutines | One `Redactor` holds no state that changes |
-| A tool input of megabytes | At most 131072 bytes of string values are filtered |
+| A tool input of megabytes | At most 131072 bytes of string values are filtered, and the writing stops just behind 65536 bytes, also inside a member name or a number |
+| A `Redactor` that `New` did not make, zero or nil | Panic, with a message that names `New` and holds nothing of the input |
 
 ## 5. Choices of this task
 
@@ -112,12 +117,13 @@ All tests are in `internal/redact`, unit tier.
 | 11 | A malformed document gives an error that repeats nothing of it, and no output | `should_return_error_and_no_output_when_json_is_malformed` |
 | 12 | The value of a member with a secret-like name is replaced, with the exceptions of section 9.5 | `should_redact_value_when_json_member_name_is_secret_like` |
 | 13 | Refused characters are written as `\u` escapes | `should_write_refused_characters_as_escapes_when_a_document_holds_them` |
-| 14 | A tool input is bounded as section 9.7 says | `should_filter_a_bounded_part_when_a_tool_input_is_megabytes_long`, `should_leave_no_half_secret_when_the_bound_cuts_a_value`, `should_keep_the_marker_whole_when_the_copy_is_cut_inside_it`, `should_equal_the_unbounded_walk_when_a_tool_input_is_small` |
+| 14 | A tool input is bounded as section 9.7 says | `should_filter_a_bounded_part_when_a_tool_input_is_megabytes_long`, `should_leave_no_half_secret_when_the_bound_cuts_a_value`, `should_stop_writing_when_a_member_name_is_longer_than_the_copy`, `should_keep_the_marker_whole_when_the_copy_is_cut_inside_it`, `should_equal_the_unbounded_walk_when_a_tool_input_is_small` |
 | 15 | The shortcuts change neither text nor counts, and the second one looks at a chain of names once | `should_give_the_same_text_and_counts_when_the_shortcuts_are_left_out`, `should_judge_a_chain_of_names_once_when_no_value_is_replaced` |
 | 16 | One `Redactor` gives the same results to many goroutines | `should_give_identical_results_when_one_redactor_is_used_from_many_goroutines`, under `-race` |
 | 17 | No secret of the corpus comes out when fuzzed text surrounds it; the output is valid UTF-8 and stays as it is when filtered again | `FuzzRedact`: `should_never_emit_a_corpus_secret_when_fuzzed_with_surrounding_text` |
 | 18 | The package comment states the limit: an explicit list, no entropy detection, member names are not redacted | read by the reviewer |
 | 19 | Only the standard library is used | `go list -deps ./internal/redact` |
+| 20 | A `Redactor` that `New` did not make filters nothing and returns nothing | `should_panic_when_new_did_not_make_the_redactor`, `should_panic_when_new_did_not_make_the_redactor_of_a_walk` |
 
 The fuzz target puts the secret between fuzzed text and a separator that is no token character. For an assignment and the
 families of section 9.4 the separator in front is a line feed, because a match in front of an assignment on the same line
@@ -135,3 +141,20 @@ From the repository root:
 6. The corpus test with a case removed, in a copy, fails
 7. In a copy: the patterns are the ones of the table in section 9.4, and the results equal those of a second
    implementation written for the area spec
+
+## 10. Known limits
+
+This task builds the approved rules of the area spec as they stand. Section 9.8 there lists what they do not find. The
+review of this task found more. M0-50 changes the rules, the corpus and the code together and measures the passes again. It
+merges before M0-32, the first task that uses the package. Until then:
+
+- **A value in escaped quotes stays, whole and without a count.** That is a quote with a backslash in front of it, as in a
+  JSON body or an `export` inside a shell string in double quotes, or in JSON that was encoded twice. The
+  reviewer judges it likely in the shell commands of an agent.
+- An unquoted value after a lower-case name stays if a backslash follows it.
+- A string in an array under a secret-like member name stays unless the text itself matches a pattern. The same holds for
+  the members of an object under such a name, and for a pair of members that hold a name and its value.
+- An unquoted assignment can take the name or the opening quote of the next one, if only a comma stands between them. The
+  value of the next one then stays.
+
+`tasks/M0-27/todo.md`, "For the security baseline", has the exact forms.

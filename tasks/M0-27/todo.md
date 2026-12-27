@@ -146,17 +146,56 @@ All exit 0: `gofmt -l cmd internal tools` (prints nothing), `go vet ./...`, `go 
 
 ## For the security baseline
 
-Found here, not changed there:
+This task builds the approved rules of section 9 as they stand and changes neither the patterns nor the naming rule of the
+walker. The follow-up task M0-50 takes the points below. It changes the rules, the corpus and the code together and measures
+the passes again, and it merges before M0-32, the first task that uses the package. The forms are in words here, so that no
+text in this file looks like a secret. "Value" is a value of ten letters and digits. Each form was run on 2026-12-27.
 
-1. Section 9.8 lists the case that a match in front of a value took its opening quote. A match can also take the name. In
-   `TOKEN=x,api_key: ` and a value, the first pattern for assignments takes `x,api_key:` as the value of `TOKEN`, and the
-   value of `api_key` stays.
-2. Section 9.5 replaces a string value directly under a secret-like member name. The strings of an array or an object under
-   such a name are only filtered as text, so `{"api_key": ["..."]}` keeps a value without a known shape. Section 9.8 does not
-   say so.
-3. Section 9.2 calls 2.1 s the slowest text found. With the search of section 9.3 taken word for word that is not so
-   (deviation 2).
-4. The prefixes `ABIA` and `ACCA` (table above).
+1. **A value in escaped quotes stays** (review finding R-3; sections 9.4 and 9.8). A backslash in front of a quote breaks the
+   part between name and value, and the quoted value, in all four assignment patterns. The report is empty. These stay:
+   - a JSON body in a shell string in double quotes, as behind `curl -d`: name and value each stand between two quotes with
+     a backslash in front;
+   - inside a double-quoted argument of `ssh`, `sh -c` or `bash -c`: `export`, a name in capitals or in small letters, an
+     equals sign, and the value between two quotes with a backslash in front; the same behind a flag with two dashes;
+   - the first form with single quotes that have a backslash in front;
+   - JSON that was encoded twice, with three backslashes in front of each quote;
+   - without quotes: a name in small letters, an equals sign or a colon and a space, the value, and a backslash behind it, as
+     in a `printf` string that ends with a backslash and an `n`.
+
+   Not affected: the JSON body in a shell string in single quotes, and a name in capitals with an unquoted value and a
+   backslash behind it. The reviewer judges this form likelier in the shell commands of an agent than points 2 and 3; that is
+   a judgement, not a measurement. Suggestion: allow backslashes in front of the quotes, and a backslash as the end of an
+   unquoted value, with corpus cases and a new run of the pass and idempotence checks; or list the form in section 9.8.
+2. **A string in an array under a secret-like name stays** (R-4; section 9.5). The rule for member names is for a string
+   directly under the name. These stay, unless the value itself matches a pattern:
+   - an array of strings as the value of a member such as `X-Api-Key`: Go writes HTTP headers as JSON in this form;
+   - the members of an object under a name such as `secret`;
+   - a pair of members, `name` with the name of a variable and `value` with its value, as in lists of environment variables.
+
+   Suggestion: a string in an array counts as standing under the name of the member that holds the array. In the walker the
+   level of an array then takes the name of the level around it, and one test pins the present behaviour,
+   `should_redact_value_when_json_member_name_is_secret_like`. For objects and pairs: a line in section 9.8 and no change to
+   the code, because the rule would also destroy harmless members, such as the type of a secret.
+3. **A match takes the name or the quote of the next assignment** (R-5; section 9.8, which has only the opening quote). The
+   first assignment pattern takes everything up to white space, a quote, a backtick, a round or angle bracket, or one of `;`,
+   `&`, `|` and `$`. These stay:
+   - `TOKEN`, an equals sign, some letters, a comma, `api_key`, a colon, a space and the value. The letters, the comma and
+     the second name are taken as the value of `TOKEN`;
+   - `--token`, an equals sign, some letters, a comma, `password`, an equals sign and the value in double quotes. The first
+     value ends at the opening quote.
+
+   Both values are hidden if a space stands behind the comma, or if the second assignment is an equals sign and an unquoted
+   value. Suggestion: change the text, not the code. Section 9.8 should say that a match in front can take the name or the
+   opening quote of an assignment. Leaving commas out of the value would let passwords with a comma through.
+4. **Section 9.2 allows two shortcuts, and the code has one that it does not name** (R-8). After an unquoted value that
+   stays, the search goes on at the last name in it (deviation 2). It changes no result: the characters of the value are
+   matched greedily, so every candidate that begins in the same run ends where the run ends, with the same character behind
+   it and no digit either. The reviewer compared 1,000,000 built texts with a version without shortcuts: same text, same
+   counts. Suggestion: name it in section 9.2, no change to the code. The 2.1 s that section 9.2 has as the slowest text
+   found needs this shortcut.
+
+Not one of the review findings, and for M0-50 to look at as well: the prefixes `ABIA` and `ACCA` (see "The patterns against
+the documents of the issuers").
 
 ## For the tasks that use the package
 
@@ -175,5 +214,5 @@ Found here, not changed there:
   results here. Nothing is pushed.
 - Open decisions:
   - Owed: a second verification by Fable before a merge into `main` is proposed. The owner let Opus do the final verification until Fable is available again on 2027-01-01.
-  - The four points under "For the security baseline" are for the next change of that document. None blocks a task.
+  - The points under "For the security baseline" go to M0-50, which has to merge before M0-32.
 - Next action: the independent review of `git diff develop...feat/redaction`.
