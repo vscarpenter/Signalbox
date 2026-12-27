@@ -154,6 +154,14 @@ with the new tests (the named test fails). `go test -race -count=1 ./internal/cl
 After the fixes the commands under "Checks" exit 0 again, and so does `make build`. The 31 rules of "Rules broken on
 purpose" are still all noticed.
 
+An independent verifier then passed the task and reported three minor points, closed in one more commit:
+
+| Point | Action | Evidence |
+| --- | --- | --- |
+| No test pins that a timer with a duration of zero or less fires only once | Fixed | Broken in a copy: `newWaiter` without its `return w` keeps such a timer armed. `should_fire_only_once_when_timer_duration_is_zero_or_less` fails: `channel holds 2026-03-01 12:00:00 +0000 UTC, want nothing`. It passes on the delivered code. |
+| The testing guide did not say when to call `synctest.Wait()` before `Advance` | Fixed | `docs/testing.md`, the list under the bubble rule. |
+| Two delivered test names differ from the card and the outline and were not listed | Recorded | The outline's `should_fire_timer_when_manual_clock_advances_past_deadline` is `TestClock/manual/should_fire_timer_when_clock_advances_past_deadline`, which also runs on the system clock. The card's `should_find_no_real_clock_call_when_the_repository_tree_is_scanned` is `TestRealClockScan/should_find_no_real_clock_use_when_the_repository_is_scanned`. The acceptance table of M0-41 uses the delivered names. |
+
 ## Resuming From Here
 
 - Last verified state: 2026-12-26, branch `feat/clock`, on top of `7fccc5d`, with the review fixes. The checks ran

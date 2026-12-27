@@ -42,6 +42,8 @@ A test of goroutines that wait on the time, or on each other, runs in a `testing
 - Create the manual clock inside the bubble and call `OnStep(synctest.Wait)` on it. The goroutines then handle
   each deadline before the clock moves on, and one `Advance` over three intervals delivers three ticks.
   `testEveryTick` in [`clock_test.go`](../internal/clock/clock_test.go) shows this.
+- Call `synctest.Wait()` before `Advance` when a goroutine the test has just started arms its own timer or
+  ticker. Until that goroutine has run, its timer does not exist, and the move passes it by.
 - Move the clock from one goroutine at a time.
 - Inside a bubble, do not call `t.Run`, `t.Parallel` or `t.Deadline`. Open the bubble inside the named subtest.
 

@@ -23,6 +23,15 @@ func TestManual(t *testing.T) {
 		m.Set(epoch.Add(time.Hour))
 		wantTime(t, timer.C(), epoch.Add(time.Minute))
 	})
+	t.Run("should_fire_only_once_when_timer_duration_is_zero_or_less", func(t *testing.T) {
+		for _, d := range []time.Duration{0, -time.Minute} {
+			m := NewManual(epoch)
+			timer := m.NewTimer(d)
+			wantTime(t, timer.C(), epoch)
+			m.Advance(time.Hour)
+			wantNothing(t, timer.C())
+		}
+	})
 	t.Run("should_keep_its_time_when_manual_clock_is_moved_by_zero", func(t *testing.T) {
 		m := NewManual(epoch)
 		m.Set(epoch)
