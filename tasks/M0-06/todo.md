@@ -95,8 +95,12 @@ first round had one survivor, a relative directory that was not made absolute; t
 levels below `.git` and notices it.
 
 The 54 had a gap: none of them touched a recording that fails half way, and no test covered that path. The review found
-it (R-1). The set now has 12 more, among them the five changes that the review names. All 66 were run on the code after
+it (R-1). The set now has 13 more, among them the five changes that the review names. All 67 were run on the code after
 the fixes. A test failed for each of them, and the control passed.
+
+After the verification, nine changes to `readPayload`, the `truncated` mark and the cut of the event name ran the same
+way on the final code. A test failed for all nine, and the control passed. Two of the nine are noticed only by a new
+test: the event name cut before it is reduced, and a payload one byte over the cap that is not marked.
 
 ## Checks
 
@@ -106,6 +110,19 @@ Run again after the fixes of the review. All exit 0 in the worktree:
 `make fmt-check`, `make vet`, `make test`, `make test-nocgo`, `make build`, `make recorder`, and
 `go test -race -count=20 -tags=integration ./tools/hookrecorder`. `go list -deps ./cmd/signalbox | grep -c hookrecorder`
 prints `0`. Only `binary_integration_test.go` imports `os/exec` under `tools/hookrecorder`.
+
+Run again after the changes that followed the verification, with the last line of each:
+
+| Command | Last line |
+|---|---|
+| `make fmt-check` | no output, exit 0 |
+| `make test` | `ok github.com/vscarpenter/Signalbox/tools/hookrecorder 5.690s` |
+| `make test-nocgo` | `ok github.com/vscarpenter/Signalbox/tools/hookrecorder 0.912s` |
+| `make recorder && go version -m bin/hookrecorder \| grep CGO_ENABLED` | `build CGO_ENABLED=0` |
+| `go test -race -count=1 -tags=integration ./tools/hookrecorder/...` | `ok github.com/vscarpenter/Signalbox/tools/hookrecorder 5.693s` |
+| `go list -deps ./cmd/signalbox \| grep -c hookrecorder` | `0` |
+
+`git status --short` lists no file in `bin/`.
 
 The built binary was also run by hand with a scratch directory: unset, set, and with a directory inside this work tree.
 The tool was not registered as a hook anywhere, and no Claude Code session was started.
@@ -117,6 +134,14 @@ Not verified:
 - macOS.
 - A real file system without modes, such as vfat. A failing `fchmod` was simulated with a seccomp filter. A file system
   that accepts the call and ignores it would go unnoticed.
+
+## Proposed edit to AGENTS.md
+
+Not made here: changing that file needs an explicit request. This command now works from the repository root and could
+join its command list:
+
+- `make recorder`: `bin/hookrecorder`, with cgo off. It is a development tool and not part of the product. Neither
+  `make build` nor `make test` runs this target; `make test` does run the tests of the tool.
 
 ## Review
 
@@ -145,6 +170,33 @@ corrected before the red run above.
 
 Green run: the same command passes with the fixes.
 
+### After the verification
+
+An independent verification of the branch at `7b3041a` passed and left six minor points. All six are closed.
+
+| Point | Action | Evidence |
+|---|---|---|
+| 1: the notes leave out size figures | Notes | "Size" under Deviations now has every figure of `git diff --numstat develop...HEAD`, the reworded line in `cmd/signalbox/main.go` among them |
+| 2: 12 more broken rules and 66 in all | Notes | The log of that run has 67 lines that start with `noticed`: 54 of the first set and 13 for R-1 to R-5 (6, 1, 1, 4 and 1). It has no survivor |
+| 3: no proposed edit to `AGENTS.md` | Notes | The section above. `AGENTS.md` is unchanged |
+| 4: no test pins that the event name is reduced first and cut afterwards | Test only | The shipped behavior was right. `should_keep_the_event_name_when_64_characters_that_are_dropped_come_first` fails on a copy with the order swapped |
+| 5: a failed recording can also leave a complete payload next to an empty or cut sidecar | Comment and notes | Reproduced under `ulimit -f 1` with 301 arguments: exit 0, a payload of 32 bytes and a sidecar of 1024 bytes that does not parse. The comment at the top of `main.go` and "Notes for later tasks" name it |
+| 6: on a terminal the recorder waits for end-of-input twice | Fixed, test first | On a pseudo-terminal, 2 seconds after the first end-of-input: before, still running and no file; now, exit 0 and both files |
+
+Failing output of the new tests:
+
+- Point 4, `go test -race -count=1 -run '^TestFileStem$' ./tools/hookrecorder` in the copy with the order swapped:
+  `fileStem("///…/PreToolUse") = "20260301T123005.000045Z-unknown-1", want "20260301T123005.000045Z-PreToolUse-1"`
+  (64 slashes, shortened here)
+- Point 6, `go test -race -count=1 -tags=integration ./tools/hookrecorder/...` before the fix:
+  `should_read_stdin_to_its_end_once_when_the_payload_is_shorter_than_the_cap`:
+  `payload "": stdin was read to its end 2 times, want 1`, and the same for a payload of 32 bytes
+
+The first version of the reader in that test embedded a `*strings.Reader`. `io.Copy` then used its `WriteTo` and never
+called the `Read` that counts, so the test passed on the old code. The red run showed it, and the output above is from
+the corrected test. `should_mark_the_payload_truncated_when_it_is_one_byte_longer_than_the_cap` is new as well and pins
+both sides of the cap. It passed before the fix, as expected. Both commands pass on the final code.
+
 ## Follow-ups
 
 None. No finding was declined or deferred.
@@ -158,9 +210,19 @@ None. No finding was declined or deferred.
 - The card goes further than the outline block and is followed: the prefix is `CLAUDE` and not `CLAUDE_`, and the value
   of `AI_AGENT` is written.
 
-Size: 394 lines of production Go with comments (280 without comments and blank lines) and 6 in the `Makefile`. That is
-the limit of 400, so a new function needs a reason or a removal. Not counted: 849 lines of test code. That is more than
-the card's estimate of 540, because the silent paths and the failures half way need a case each.
+Size, from `git diff --numstat develop...HEAD`:
+
+- 394 lines in the four non-test Go files under `tools/hookrecorder` (280 without comments and blank lines).
+- 6 lines added to the `Makefile`.
+- 1 comment line reworded in `cmd/signalbox/main.go`, a file outside the card's scope. The new program has an `os.Exit`
+  call of its own, which made the comment untrue (see above). The line replaces another, so it adds none.
+
+That is 400 lines of production code, exactly the limit of 400 per change; a count that includes the reworded line gives
+401. There is no room left: any further line needs a removal. The fixes after the verification are counted. They added no
+line, because the sentence about the reply file in the comment at the top of `main.go` was wrapped again to make room.
+
+Not counted: 902 lines of test code, a fixture of 1 line and these notes. The tests are longer than the card's estimate of
+540, because the silent paths and the failures half way need a case each.
 
 ## Assumptions
 
@@ -175,15 +237,18 @@ None is confirmed by the owner.
 ## Resuming From Here
 
 - Last verified state: 2026-12-26, branch `chore/hook-recorder`, on top of `6d27daf`. The findings of the independent
-  review are fixed, and the checks above ran on the code with the fixes. A verification follows; its results are
-  recorded by whoever acts on them. Nothing is pushed.
-- Open decisions: none that block this task.
-- Next action: verification of `git diff develop...chore/hook-recorder`.
+  review are fixed, and an independent verification passed at `7b3041a`. Its six minor points are closed in the two
+  commits after that, and the checks above ran on the final code. Nobody else has read those two commits yet. Nothing is
+  pushed.
+- Open decisions, none of which blocks this task: whether to make the proposed edit to `AGENTS.md`.
+- Next action: merge into `develop`, which has moved on since `6d27daf`; this branch does not hold those commits.
 - Notes for later tasks:
   - The comment at the top of `tools/hookrecorder/main.go` describes the use, and the type `sidecar` in `files.go` the
     fields. `reply` is `used`, or a text that starts with `none:` or `ignored:` and gives the reason.
-  - A payload without a sidecar is a recording that failed half way, and it can be empty. The sanitiser should not take it
-    as a fixture.
+  - A recording that failed half way leaves a payload without a sidecar, and that payload can be empty or cut. It can also
+    leave a complete payload next to a sidecar that is empty or cut; a file size limit did this, and a full disk probably
+    does too. Treat a payload whose sidecar is missing, empty or does not parse as a failed recording. The sanitiser
+    should not take it as a fixture.
   - A reply file has to be a regular file of at most 1 MiB. The sidecar says when it was not used, and why.
   - A relative `SIGNALBOX_RECORD_DIR` counts from the working directory of the hook, so the checklist should ask for an
     absolute path.
