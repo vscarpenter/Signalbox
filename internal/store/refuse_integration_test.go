@@ -209,10 +209,11 @@ func TestPragmas(t *testing.T) {
 					leaveLog(t, dir)
 					env := environmentWith(func(env *environment) {
 						env.readPragma = func(ctx context.Context, db *sql.DB, name string) (string, error) {
+							value, err := readPragma(ctx, db, name) // connects, as without the change
 							if name == tt.pragma && db.Stats().MaxOpenConnections == conns {
-								return tt.got, nil
+								value = tt.got
 							}
-							return readPragma(ctx, db, name)
+							return value, err
 						}
 					})
 					err := openWith(t, env, dir)
