@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/vscarpenter/Signalbox/internal/domain"
 )
@@ -130,7 +131,7 @@ func isWrite(method string) bool {
 // form or plain text to any address without asking first, but not this type.
 func hasJSONType(r *http.Request) bool {
 	sent := r.Header.Values("Content-Type")
-	if len(sent) != 1 {
+	if len(sent) != 1 || strings.ContainsFunc(sent[0], isMisread) {
 		return false
 	}
 	mediaType, parameters, err := mime.ParseMediaType(sent[0])
@@ -139,6 +140,12 @@ func hasJSONType(r *http.Request) bool {
 	}
 	charset, given := parameters["charset"]
 	return !given || strings.EqualFold(charset, "utf-8") // the decoders read UTF-8
+}
+
+// isMisread finds what mime.ParseMediaType gives no error for: it drops a
+// charset* that it cannot decode, and it reads U+0130 as an i.
+func isMisread(letter rune) bool {
+	return letter == '*' || letter > unicode.MaxASCII
 }
 
 // isDevOrigin reports whether origin is http:// with one of the names of
