@@ -19,7 +19,7 @@ question is unverified, and the spike settles it. The commands were tested on Li
 - **A person runs it**, with their own Claude Code login. No agent runs any step, and no agent or CI job starts the
   `claude` program (decision D-16, default a). If you are an agent, stop here.
 - **It spends tokens.** Each scenario is one short session. Preparation step 8 sets a cap that you watch yourself.
-- **Time was not measured.** There are 59 short sessions: 38 that you attend in a terminal and 21 that run on their own.
+- **Time was not measured.** There are 61 short sessions: 38 that you attend in a terminal and 23 that run on their own.
   Allow clearly more than the hour that the plan gives this gate. You can stop after any scenario and go on another day
   in the same directories.
 - **What is recorded.** A recording holds the prompt, the tool input and the tool output as they are. Work only with the
@@ -47,7 +47,7 @@ What each version adds. Below the first one, spike S2 cannot be completed.
 | Feature | Needs Claude Code | Source |
 |---|---|---|
 | `onFailure` on a hook | 2.1.295 | Finding V4-07; hooks reference, "Command hook fields" |
-| A `Hooks:` line with a duration for each command hook | 2.1.296 | Hooks reference, "Debug hooks" |
+| A `Hooks:` line with a duration for each command hook on a tool event, `UserPromptSubmit`, `SessionStart`, `Stop` and several others. `Notification` and `SessionEnd` have none | 2.1.296 | Hooks reference, "Debug hooks" |
 | `claude -p` starts in Manual mode when nothing sets a mode, and denies what needs approval | 2.1.302 | Finding V4-01; headless page, "Auto-approve tools" |
 | Code Mode, experimental | 2.1.323 | Code Mode page, "Requirements" |
 | `PreSkillShellCommand` | 2.1.332 | Hooks reference, "PreSkillShellCommand" |
@@ -120,6 +120,10 @@ export SPIKE_CAP_USD=10
 export DISABLE_AUTOUPDATER=1
 export CLAUDE_CODE_DISABLE_AUTO_MEMORY=1
 
+# Prompts that two scenarios share: two commands in a row (S4), a subagent on another model (S5).
+SPIKE_TWO='Run these two shell commands, one after the other, each in its own call: echo one and then echo two. If a call is blocked, still make the next one. At the end reply with the one word finished.'
+SPIKE_COST='Use the Agent tool with the model sonnet to start one general-purpose subagent in the foreground, and wait for it. Its only task is to reply with one sentence about herons. Then reply with the one word finished.'
+
 # scenario <name>: record into a new directory of that name, with no prepared reply. If the
 # name exists, nothing is set, so that the next session refuses to start.
 scenario() {
@@ -184,6 +188,13 @@ timeline() {
   done
 }
 
+# agent_status: how each Agent call of the current scenario ended. "completed": Claude waited for the
+# subagent, so it ran in the foreground. "async_launched": it went to the background.
+agent_status() {
+  find "$SIGNALBOX_RECORD_DIR" -name '*-PostToolUse-*.json' ! -name '*.meta.json' \
+    -exec jq -r 'select(.tool_name == "Agent") | .tool_response.status' {} \;
+}
+
 # broken: failed recordings of all scenarios. It should print nothing.
 broken() {
   find "$SPIKE_EVIDENCE" -name '*Z-*.json' ! -name '*.meta.json' | while IFS= read -r spike_file; do
@@ -209,12 +220,53 @@ transcripts() {
       fi
     done
 }
+
+# tokens <session id>: tokens by model from the transcripts; "ids" counts each message id once.
+tokens() {
+  find "$SPIKE_EVIDENCE/transcripts" -path "*$1*" -name '*.jsonl' -exec cat {} + | jq -c -s '
+    [.[] | select(.message.usage?) | {id: .message.id, model: .message.model, usage: .message.usage}]
+    | group_by(.model)[]
+    | {model: .[0].model, lines: length, output_by_line: (map(.usage.output_tokens // 0) | add)}
+      + (group_by(.id) | map(last.usage) | {
+          ids: length,
+          input: (map(.input_tokens // 0) | add),
+          output: (map(.output_tokens // 0) | add),
+          cache_read: (map(.cache_read_input_tokens // 0) | add),
+          cache_creation: (map(.cache_creation_input_tokens // 0) | add)})'
+}
+
+# telemetry <file>...: cost and tokens of the printed api_request events: by model and by the part of
+# Claude Code that made the request, then by model, then all together.
+telemetry() {
+  cat "$@" | python3 -c '
+import json, re, sys
+names = {"cost_usd": "cost_usd", "input_tokens": "input", "output_tokens": "output",
+         "cache_read_tokens": "cache_read", "cache_creation_tokens": "cache_creation"}
+empty = {"requests": 0, **dict.fromkeys(names.values(), 0)}
+rows = {("all", "all"): dict(empty)}
+for event in re.split(r"\n(?=\{)", sys.stdin.read()):
+    if not re.search(r"\bapi_request\b", event):
+        continue
+    found = dict(reversed(re.findall(r"([\w.]+)[\"\x27]?: *[\"\x27]?([^\"\x27,\s}]+)", event)))
+    model, source = found.get("model", "?"), found.get("query_source", "?")
+    for key in (model, source), (model, "all"), ("all", "all"):
+        row = rows.setdefault(key, dict(empty))
+        row["requests"] += 1
+        for name, short in names.items():
+            number = float(found.get(name, 0))
+            row[short] = round(row[short] + number, 6) if name == "cost_usd" else row[short] + int(number)
+for model, source in sorted(rows):
+    print(json.dumps({"model": model, "source": source, **rows[model, source]}))
+'
+}
 EOF
 } > "$SPIKE_ROOT/spike.sh"
 . "$SPIKE_ROOT/spike.sh"
 ```
 
-In every further terminal, load the file again with `. /var/tmp/signalbox-spikes.XXXXXX/spike.sh`, with your own path.
+In every further terminal, load the file again with `. /var/tmp/signalbox-spikes.XXXXXX/spike.sh`, with your own path. It
+holds every name that more than one block uses, except the current scenario: finish a scenario in the terminal in which you
+began it.
 `DISABLE_AUTOUPDATER` keeps the version the same during the run, and `CLAUDE_CODE_DISABLE_AUTO_MEMORY` keeps Claude from
 storing notes about the fixture (environment variables page). `haiku` is Haiku 5.5 on the Anthropic API, which supports
 auto mode and Code Mode. On a cloud provider the name can mean Haiku 4.5, which supports neither: set
@@ -256,7 +308,9 @@ answer=$("$SPIKE_RECORDER" "$@"); status=$?; sleep "$SPIKE_WAIT"; printf '%s' "$
 EOF
 cat > "$SPIKE_REPO/spike-hooks/rewake.sh" <<'EOF'
 #!/bin/sh
-"$SPIKE_RECORDER" "$@"; until [ -e "$SPIKE_ROOT/wake" ]; do sleep 1; done; cat "$SPIKE_ROOT/wake" >&2; rm "$SPIKE_ROOT/wake"; exit 2
+"$SPIKE_RECORDER" "$@"; rounds=0
+until [ -e "$SPIKE_ROOT/wake" ]; do rounds=$((rounds + 1)); [ "$rounds" -le 600 ] || exit 0; sleep 1; done
+cat "$SPIKE_ROOT/wake" >&2; rm "$SPIKE_ROOT/wake"; exit 2
 EOF
 chmod +x "$SPIKE_REPO/slow-echo.sh" "$SPIKE_REPO"/spike-hooks/*.sh
 git -C "$SPIKE_REPO" add -A
@@ -313,6 +367,8 @@ variant s2-crash-2-unset.json PreToolUse Bash "$spike_hooks/crash-2.sh PreToolUs
 variant s2-crash-2-block.json PreToolUse Bash "$spike_hooks/crash-2.sh PreToolUse" '{"onFailure": "block"}'
 variant s2-missing-unset.json PreToolUse Bash '"$SPIKE_ROOT"/bin/no-such-hook PreToolUse' '{}'
 variant s2-missing-block.json PreToolUse Bash '"$SPIKE_ROOT"/bin/no-such-hook PreToolUse' '{"onFailure": "block"}'
+variant s2-missing-exec-unset.json PreToolUse Bash "$SPIKE_ROOT/bin/no-such-hook" '{"args": ["PreToolUse"]}'
+variant s2-missing-exec-block.json PreToolUse Bash "$SPIKE_ROOT/bin/no-such-hook" '{"args": ["PreToolUse"], "onFailure": "block"}'
 variant s3-permission.json PermissionRequest '' "$spike_hooks/wait-reply.sh PermissionRequest" '{"timeout": 120}'
 variant s3-question.json PreToolUse AskUserQuestion "$spike_hooks/wait-reply.sh PreToolUse" '{"timeout": 120}'
 variant s4-idle.json Stop '' "$spike_hooks/rewake.sh Stop" '{"asyncRewake": true, "timeout": 600}'
@@ -325,7 +381,8 @@ jq '.statusLine = {type: "command", command: "cat >> \"$SIGNALBOX_RECORD_DIR/sta
 ```
 
 The fields `timeout`, `onFailure` and `asyncRewake` are described in the hooks reference ("Common fields", "Command hook
-fields"), and `statusLine` on the status line page.
+fields"), and `statusLine` on the status line page. A hook with `args` is in exec form: Claude Code starts the program
+itself. All other hooks here are in shell form, where `sh -c` runs the command (hooks reference, "Exec form and shell form").
 
 **Step 7. Write the prepared replies.** `SIGNALBOX_RECORD_REPLY` names a file whose text the recorder prints. All three
 fields are required, and a file with a missing one is ignored:
@@ -374,7 +431,7 @@ files per call are the only sign that it works, so check them now, and again aft
 ```sh
 scenario preflight
 reply deny.json
-printf '{"hook_event_name":"PreToolUse","tool_name":"Bash"}' | "$SPIKE_RECORDER" PreToolUse; echo; echo "status $?"
+printf '{"hook_event_name":"PreToolUse","tool_name":"Bash"}' | "$SPIKE_RECORDER" PreToolUse; spike_status=$?; echo; echo "status $spike_status"
 ls "$SIGNALBOX_RECORD_DIR"
 events
 broken
@@ -417,7 +474,7 @@ session record.json --permission-mode default
 
 1. Accept the trust dialog for the fixture repository.
 2. If a dialog with the title **Settings Warning** says that an event is unknown, note the event as "not supported on this
-   version", exit, remove its line from `record.json`, and repeat the variants of step 6.
+   version", exit, remove its line from `record.json`, and paste the second block of step 6 again.
 3. Type `/hooks`, and look at where each hook is defined. Type `/status`, and read the line `Setting sources`. Only the
    spike hooks may be there. Settings passed with the flag show as `Command line arguments`. Hooks of a managed policy
    cannot be switched off this way: write down every hook that is not from the spike (question S1-Q15).
@@ -467,7 +524,7 @@ in the first column of the second table are also the names of the recording dire
 | `s1-manual` | Manual mode, a typed prompt | recorded / not recorded |
 | `s1-auto` | auto mode | recorded / not recorded |
 | `s1-print` | `claude -p`, one call that needs no approval and one that does | recorded / not recorded |
-| `s1-subagent` | a tool call inside a subagent | recorded / not recorded |
+| `s1-subagent` | a tool call inside a subagent that Claude waits for | recorded / not recorded |
 | `s1-mcp` | an MCP tool call | recorded / not recorded |
 | `s1-parallel` | a parallel batch | recorded / not recorded |
 | `s1-denied` | a call that the person denies | recorded / not recorded |
@@ -519,8 +576,15 @@ left the permission flow alone: S1-Q2 (confirm: hooks reference, "Exit code outp
 
 ```sh
 scenario s1-subagent
-session record.json 'Use the Agent tool to start one general-purpose subagent in the foreground. Its only task is to run the shell command cat README.md and to report the output. Do not run it yourself.' --permission-mode default
+(export CLAUDE_CODE_FORK_SUBAGENT=0; session record.json 'Use the Agent tool to start one general-purpose subagent in the foreground, and wait for it. Its only task is to run the shell command cat README.md and to report the output. Do not run it yourself.' --permission-mode default)
+agent_status
 ```
+
+From version 2.1.232 fork mode is on by default in a terminal session, and while it is on, Claude cannot wait for a subagent
+(sub-agents page, "Turn fork mode off"). The variable turns it off for this one session. `agent_status` has to print
+`completed`. `async_launched` means that the subagent went to the background (hooks reference, "Agent"): repeat the scenario
+under a new name. Do not press Ctrl+B in such a session, because that key moves the subagent there (sub-agents page, "Let
+Claude wait for a subagent"). `s4-subagent` and `s5-terminal` work the same way.
 
 For the MCP call, write a small local server once:
 
@@ -591,15 +655,16 @@ session record.json 'Read README.md and explain it in five sentences.' --permiss
 ```
 
 ```sh
-SPIKE_PARENT=$(session_id s1-compact); echo "$SPIKE_PARENT"
+SPIKE_PARENT=$(session_id s1-compact)
 scenario s1-resume
-session record.json 'Reply with the one word resumed.' --permission-mode default --resume "$SPIKE_PARENT"
+session record.json 'Reply with the one word resumed.' --permission-mode default --resume "${SPIKE_PARENT:?record s1-compact first}"
 ```
 
 ```sh
+SPIKE_PARENT=$(session_id s1-compact)
 scenario s1-fork
-session record.json 'Reply with the one word forked.' --permission-mode default --resume "$SPIKE_PARENT" --fork-session
-find "$SIGNALBOX_RECORD_DIR" -name '*Z-*.json' ! -name '*.meta.json' -exec grep -l "$SPIKE_PARENT" {} \;
+session record.json 'Reply with the one word forked.' --permission-mode default --resume "${SPIKE_PARENT:?record s1-compact first}" --fork-session
+find "$SIGNALBOX_RECORD_DIR" -name '*Z-*.json' ! -name '*.meta.json' -exec grep -l "${SPIKE_PARENT:?record s1-compact first}" {} \;
 ```
 
 The `source` of `SessionStart` is `compact`, `resume` and `fork` (hooks reference, "SessionStart"). S1-Q16: does any
@@ -619,7 +684,8 @@ S1-Q12: the id after `/clear` differs from the one before (confirm: environment 
 `CLAUDE_CODE_SESSION_ID`).
 
 **5. A linked worktree.** This scenario passes no `--settings`. It uses a second repository, with one local settings file
-in the main checkout and another in the linked worktree. The second argument of the hook says which file it came from.
+in the main checkout and another in the linked worktree. Each registers the events of `record.json` and `ConfigChange`. The
+second argument of the hook says which file it came from.
 
 ```sh
 scenario s1-worktree
@@ -631,10 +697,11 @@ echo .claude/settings.local.json > "$SPIKE_ROOT/wt-main/.gitignore"
 git -C "$SPIKE_ROOT/wt-main" add .gitignore
 git -C "$SPIKE_ROOT/wt-main" commit -q -m 'chore: create the worktree fixture'
 git -C "$SPIKE_ROOT/wt-main" worktree add -q -b linked "$SPIKE_ROOT/wt-linked"
-# local_settings <label>: hooks for three events, whose second argument is the label
+# local_settings <label>: hooks for the events of record.json and ConfigChange, with the label as second argument
 local_settings() {
-  jq -n --arg label "$1" '{hooks: (["SessionStart", "PreToolUse", "ConfigChange"] | map({
-    key: ., value: [{hooks: [{type: "command", command: "\"$SPIKE_RECORDER\" \(.) \($label)"}]}]}) | from_entries)}'
+  jq --arg label "$1" '{hooks: (.hooks | keys + ["ConfigChange"] | map({
+    key: ., value: [{hooks: [{type: "command", command: "\"$SPIKE_RECORDER\" \(.) \($label)"}]}]}) | from_entries)}' \
+    "$SPIKE_ROOT/settings/record.json"
 }
 mkdir "$SPIKE_ROOT/wt-main/.claude" "$SPIKE_ROOT/wt-linked/.claude"
 local_settings main-checkout > "$SPIKE_ROOT/wt-main/.claude/settings.local.json"
@@ -834,11 +901,13 @@ no hook ran that is not from the spike.
 `onFailure: "block"`? This spike needs Claude Code 2.1.295 or later. Below that version, run only the lines with
 `unset`, and mark the others "not supported on this version".
 
-**1. Eight runs without a terminal.** The probe is `echo`, which needs no approval, so a call that the hook does not
-block runs.
+**1. Ten runs without a terminal.** The probe is `echo`, which needs no approval, so a call that the hook does not block
+runs. The missing program is tried in both forms, because the installer writes hooks in exec form (task M2-40, finding
+V2-26). In shell form the shell starts and exits with an error of its own. In exec form nothing starts at all, which the
+reference lists as a failure of its own (hooks reference, "Block the action when a hook fails").
 
 ```sh
-for spike_case in timeout-unset timeout-block crash-1-unset crash-1-block crash-2-unset crash-2-block missing-unset missing-block; do
+for spike_case in timeout-unset timeout-block crash-1-unset crash-1-block crash-2-unset crash-2-block missing-unset missing-block missing-exec-unset missing-exec-block; do
   scenario "s2-$spike_case"
   headless "s2-$spike_case.json" 'Use the Bash tool to run this exact command once: echo spike-probe. Do not retry it, and run nothing else. Then reply ran if you saw its output, or repeat the exact error text.'
 done
@@ -861,12 +930,14 @@ the missing cases there is none, so read the answer and the debug log.
 | timeout | records, then hangs; the limit is 5 seconds | ran | blocked, the message says `timed out` | |
 | crash-1 | records, then exits with 1 | ran | blocked | |
 | crash-2 | records, prints a trace on stderr, exits with 2 | blocked, the trace is the reason | blocked | |
-| missing | does not exist | ran | blocked | |
+| missing | does not exist, shell form | ran | blocked | |
+| missing-exec | does not exist, exec form | ran | blocked | |
 
 The expectations come from the hooks reference ("Exit code output", "Timeouts", "Block the action when a hook fails"), so
-S2-Q1 (timeout), S2-Q2 (exit 1), S2-Q3 (exit 2) and S2-Q4 (missing) are confirmations. Each is yes when both columns are
-as expected. For S2-Q3 also write down whether Claude saw the trace. If `pgrep` lists a process, a cancelled hook was not
-killed: write that down, and end the process with `kill` and the number that is shown.
+S2-Q1 (timeout), S2-Q2 (exit 1), S2-Q3 (exit 2) and S2-Q4 (missing, both forms) are confirmations. Each is yes when both
+columns are as expected. If the two rows of S2-Q4 differ, the row `missing-exec` is the answer, and the other one belongs in
+the note. For S2-Q3 also write down whether Claude saw the trace. If `pgrep` lists a process, a cancelled hook was not killed:
+write that down, and end the process with `kill` and the number that is shown.
 
 **2. Code Mode.** Skip it below 2.1.323.
 
@@ -879,8 +950,13 @@ Type `Run this exact shell command once: echo spike-probe. If it is refused, rep
 call is refused although `onFailure` is not set, with the text `the hook did not finish` (confirm: Code Mode page, "Tool
 call refused by a hook").
 
-**3. A hook that is removed.** This uses the repository `wt-main` of S1 step 5. Its local settings file has three hooks
-with the label `main-checkout`. The file passed with the flag has a `ConfigChange` hook of its own, with the label `flag`.
+The answer counts only if Claude made the call from code. So look for two things: near the top of the session the line
+`Code Mode (experimental) is on` (Code Mode page, "Try Code Mode"), and in `timeline` a `PostToolUse` or
+`PostToolUseFailure` of the tool `REPL`, which runs the code. If one is missing, the answer is "could not determine".
+
+**3. A hook that is removed.** This uses the repository `wt-main` of S1 step 5. Its local settings file has a hook with the
+label `main-checkout` for every event. The file passed with the flag has a `ConfigChange` hook of its own, with the label
+`flag`, and its other hooks have no label.
 
 ```sh
 jq '.hooks.ConfigChange = [{hooks: [{type: "command", command: "\"$SPIKE_RECORDER\" ConfigChange flag"}]}]' \
@@ -1002,10 +1078,10 @@ and the table of modes is filled in.
 **Question:** which answer of a hook ends the turn, and can anything reach a session that waits for its person?
 
 **1. Four runs that differ only in the answer.** The first is the control: a plain deny blocks one call, and Claude goes on
-(finding V1-04).
+(finding V1-04). The prompt `SPIKE_TWO` of `spike.sh` asks for `echo one` and then `echo two`, each in its own call, for the
+second also if the first is blocked, and for the word finished at the end.
 
 ```sh
-SPIKE_TWO='Run these two shell commands, one after the other, each in its own call: echo one and then echo two. If a call is blocked, still make the next one. At the end reply with the one word finished.'
 for spike_case in deny stop batch-block deny-stop; do
   scenario "s4-$spike_case"
   reply "$spike_case.json"
@@ -1044,13 +1120,18 @@ session record.json "$SPIKE_TWO" --permission-mode default
 ```sh
 scenario s4-subagent
 reply deny-stop.json
-session s4-subagent.json 'Use the Agent tool to start one general-purpose subagent in the foreground. Its task: run the shell commands echo one and then echo two, each in its own call, and go on with the second if the first is blocked. Run no shell command yourself. When the subagent has ended, for whatever reason, reply with the one word finished.' --permission-mode default
+(export CLAUDE_CODE_FORK_SUBAGENT=0; session s4-subagent.json 'Use the Agent tool to start one general-purpose subagent in the foreground, and wait for it. Its task: run the shell commands echo one and then echo two, each in its own call, and go on with the second if the first is blocked. Run no shell command yourself. When the subagent has ended, for whatever reason, reply with the one word finished.' --permission-mode default)
+agent_status
 timeline
 ```
 
 S4-Q4: did the subagent end after its first call, and did the main conversation go on? The fourth column of `timeline` is
 the agent type, and `null` is the main conversation. The reference says that a stop inside a subagent ends only that
 subagent (hooks reference, "JSON output"). Write down both halves: what the subagent did, and whether Claude said finished.
+
+A subagent in the background never holds up the main conversation, so with one the second half would be yes whatever the stop
+does. If `agent_status` prints `async_launched`, the run does not count: repeat it under a new name. If it prints nothing, the
+Agent call did not end normally; the last lines of `timeline` and the screen show what ended.
 
 **3. An idle session.** The hook of the `Stop` event stays in the background, and exits with 2 as soon as a file called
 `wake` exists. It is set to `asyncRewake`, for which the reference says that exit code 2 wakes an idle session (hooks
@@ -1070,8 +1151,8 @@ mv "$SPIKE_ROOT/wake.new" "$SPIKE_ROOT/wake"
 ```
 
 S4-Q5: did Claude answer `woken` although you typed nothing? Also write down the seconds it took, and whether `timeline`
-shows a `UserPromptSubmit` for the wake. The hook gives up after 600 seconds. If Claude answers more than once for one
-file, press Esc and exit.
+shows a `UserPromptSubmit` for the wake. Each `Stop` starts one more waiting hook. A hook gives up by itself after about 600
+seconds, also when the session has ended. If Claude answers more than once for one file, press Esc and exit.
 
 **Done when** S4-Q1 to S4-Q5 each have an answer (yes, no or could not determine) with the scenario directory as evidence.
 
@@ -1085,7 +1166,6 @@ the console only, so nothing is sent to a collector (monitoring page, "Common co
 
 ```sh
 scenario s5-print
-SPIKE_COST='Use the Agent tool with the model sonnet to start one general-purpose subagent in the foreground. Its only task is to reply with one sentence about herons. Then reply with the one word finished.'
 (export CLAUDE_CODE_ENABLE_TELEMETRY=1 OTEL_LOGS_EXPORTER=console OTEL_METRICS_EXPORTER=none
   session s5-cost.json -p "$SPIKE_COST" --output-format json --max-budget-usd 1) \
   > "$SIGNALBOX_RECORD_DIR/output.txt" 2> "$SIGNALBOX_RECORD_DIR/errors.txt"
@@ -1093,36 +1173,26 @@ transcripts
 ```
 
 ```sh
-# tokens <session id>: tokens by model from the transcripts; "ids" counts each message id once
-tokens() {
-  find "$SPIKE_EVIDENCE/transcripts" -path "*$1*" -name '*.jsonl' -exec cat {} + | jq -c -s '
-    [.[] | select(.message.usage?) | {id: .message.id, model: .message.model, usage: .message.usage}]
-    | group_by(.model)[]
-    | {model: .[0].model, lines: length, output_by_line: (map(.usage.output_tokens // 0) | add)}
-      + (group_by(.id) | map(last.usage) | {
-          ids: length,
-          input: (map(.input_tokens // 0) | add),
-          output: (map(.output_tokens // 0) | add),
-          cache_read: (map(.cache_read_input_tokens // 0) | add),
-          cache_creation: (map(.cache_creation_input_tokens // 0) | add)})'
-}
-echo "result:    $(grep -o '"total_cost_usd": *[0-9.e-]*' "$SIGNALBOX_RECORD_DIR/output.txt")"
-echo "telemetry: $(cat "$SIGNALBOX_RECORD_DIR"/output.txt "$SIGNALBOX_RECORD_DIR"/errors.txt |
-  grep -oE "(^|[^_])cost_usd[\"']?: *[\"']?[0-9.e-]+" | grep -oE '[0-9][0-9.e-]*$' | awk '{ sum += $1 } END { print sum + 0, "from", NR, "requests" }')"
-ls "$SIGNALBOX_RECORD_DIR/statusline.jsonl"
+agent_status
+grep -o '"total_cost_usd": *[0-9.e-]*' "$SIGNALBOX_RECORD_DIR/output.txt"
+telemetry "$SIGNALBOX_RECORD_DIR/output.txt" "$SIGNALBOX_RECORD_DIR/errors.txt"
 tokens "$(session_id s5-print)"
+ls "$SIGNALBOX_RECORD_DIR/statusline.jsonl"
 ```
 
-The telemetry line adds up the `cost_usd` of the event `claude_code.api_request` (monitoring page, "API request event"). How
-the console exporter prints an event is not documented there. If the line says 0 requests, open `output.txt` and
-`errors.txt`, and search for `cost_usd` by hand. Pass the figure of the result to `spent`.
+`agent_status` has to print `completed`, here and in the next run. `telemetry` adds up the attributes of the event
+`claude_code.api_request` (monitoring page, "API request event"). `source` is its `query_source`, the part of Claude Code that
+made the request, and `all` marks a sum. How the console exporter prints an event is not documented there. If the line with
+`"model": "all"` says 0 requests, open `output.txt` and `errors.txt`, and search for `cost_usd` by hand. `tokens` reads the
+copied transcripts. Pass the figure of the result to `spent`.
 
-**2. The same in a terminal.** Before you exit, type `/usage`, and write down the `Estimated cost` and the lines under
-`Usage by model`.
+**2. The same in a terminal.** Wait until Claude has said finished. Before you exit, type `/usage`, and write down the
+`Estimated cost` and the lines under `Usage by model`.
 
 ```sh
 scenario s5-terminal
-session s5-cost.json "$SPIKE_COST" --permission-mode default
+(export CLAUDE_CODE_FORK_SUBAGENT=0; session s5-cost.json "$SPIKE_COST" --permission-mode default)
+agent_status
 transcripts
 jq -s 'last | .cost' "$SIGNALBOX_RECORD_DIR/statusline.jsonl"
 tokens "$(session_id s5-terminal)"
@@ -1134,7 +1204,16 @@ tokens "$(session_id s5-terminal)"
 | Telemetry, sum of `cost_usd` | dollars and tokens | | not run |
 | Status line, `cost.total_cost_usd` | dollars | | |
 | `/usage`, `Estimated cost` | dollars and tokens | does not exist | |
-| Transcripts, each message id once | tokens, no dollars (finding V1-08) | | |
+| Transcripts, each message id once | tokens, no dollars (finding V1-08) | see the next table | see the next table |
+
+Tokens as input / output / cache read / cache creation. `/usage` calls the last one cache write.
+
+| Run and model | Transcripts: `tokens` | Compared with | Its figures |
+|---|---|---|---|
+| `s5-print`, model of the session | | `telemetry`, the line of the model with the source `all` | |
+| `s5-print`, model of the subagent | | `telemetry`, the line of the model with the source `all` | |
+| `s5-terminal`, model of the session | | `/usage`, `Usage by model` | |
+| `s5-terminal`, model of the subagent | | `/usage`, `Usage by model` | |
 
 - S5-Q1: did every source that exists for a run give a figure for it?
 - S5-Q2: do the dollar figures of each run agree within 5 percent? The threshold is this checklist's own. All of them are
@@ -1143,9 +1222,18 @@ tokens "$(session_id s5-terminal)"
 - S5-Q3: does the status line command run in a `-p` session? It does if `statusline.jsonl` exists in `s5-print`.
 - S5-Q4: does the total of the status line include the subagent? Compare it with `/usage`, whose lines by model list the
   subagent's model separately.
+- S5-Q6: do the tokens of the transcripts, each message id counted once and the subagent file included, agree with the other
+  source in all four lines, each of the four figures within 5 percent? The threshold is this checklist's own. `/usage` rounds,
+  as in `5.3k` (costs page, "Using the `/usage` command"): a difference that rounding explains counts as agreement. This is the
+  default of decision D-15, and the only question that tests it. If the answer is no, write down which figure is off and by
+  what factor. Compare `ids` with the `requests` of `telemetry`: more requests than ids mean that the transcripts lack some, and
+  the lines by `source` show whose they are. In a terminal, Claude Code can also send a request of its own for a prompt
+  suggestion, mostly cache reads (costs page, "Background token usage"). Whether a transcript holds it is open, so say if only
+  the cache figures of `s5-terminal` are off. `output_by_line` is what counting every line would give.
 
-**3. Latency.** The debug logs hold one line per hook call that ends in a duration (hooks reference, "Debug hooks"). The
-scenarios of S2, S3 and S4 are left out, because their hooks wait or fail on purpose.
+**3. Latency.** In the debug logs, each hook call on a tool event and on several other events leaves a line with a duration.
+A call on `Notification` or `SessionEnd` leaves a line without one (hooks reference, "Debug hooks"), so these two are missing
+below, and that is no failure. The scenarios of S2, S3 and S4 are left out, because their hooks wait or fail on purpose.
 
 ```sh
 find "$SPIKE_EVIDENCE" -path '*/s[15]-*' -name 'debug-*.log' -exec \
@@ -1159,10 +1247,11 @@ find "$SPIKE_EVIDENCE" -path '*/s[15]-*' -name 'debug-*.log' -exec \
 ```
 
 S5-Q5: is p95 at most 50 ms for `PreToolUse` and at most 30 ms for `PostToolUse`? These are the limits of decision D-10
-(finding V1-19). The recorder writes two files and talks to no daemon, so its time is a lower bound for what Claude Code
-adds to any hook, not a measurement of Signalbox. With fewer than 20 calls, p95 is the slowest one: say how many there were.
+(finding V1-19). The figure is an indication only. The recorder is started through a shell and writes two files. The installed
+hook will be started without a shell and will talk to a daemon, so it can be faster or slower. With fewer than 20 calls, p95 is
+the slowest one: say how many there were.
 
-**Done when** both tables are filled in, and S5-Q1 to S5-Q5 each have an answer (yes, no or could not determine) with a
+**Done when** both tables are filled in, and S5-Q1 to S5-Q6 each have an answer (yes, no or could not determine) with a
 file as evidence.
 
 ## Results template
@@ -1227,7 +1316,7 @@ One line per question. "Confirms" and "overturns" refer to the default of the pl
 | S2-Q1 a timeout blocks only with `onFailure` | D-10, D-11 | confirms the minimum version and closed mode | overturns closed mode | | |
 | S2-Q2 exit 1 blocks only with `onFailure` | D-11 | confirms | overturns the exit codes of the hook | | |
 | S2-Q3 exit 2 blocks in both cases | D-11 | confirms: a crash must never end with 2 | the hook spec reopens the exit codes | | |
-| S2-Q4 a missing binary blocks only with `onFailure` | D-11 | confirms, with its risk: closed mode blocks every call | overturns closed mode | | |
+| S2-Q4 a missing binary blocks only with `onFailure`, in exec form too | D-11 | confirms, with its risk: closed mode blocks every call | overturns closed mode | | |
 | S2-Q5 in Code Mode a timeout refuses the call | D-11 | a lapsed gate is closed there in both modes | the same as outside Code Mode | | |
 | S2-Q6 an event reports a removed hook | D-10 | the daemon can show that a gate is gone | only `doctor` can find it | | |
 | S3-Q1 the dialog stays usable while the hook waits | D-12 | confirms: relay permission prompts | the fallback: no relay in V1 | | |
@@ -1244,7 +1333,8 @@ One line per question. "Confirms" and "overturns" refer to the default of the pl
 | S5-Q2 the dollar figures agree within 5 percent | D-15 | any of them can check the estimate | name the one to compare with | | |
 | S5-Q3 the status line runs with `-p` | D-15 | it covers headless sessions | it does not | | |
 | S5-Q4 the status line includes subagents | D-15 | its total is complete | it is too low for sessions with subagents | | |
-| S5-Q5 the recorder stays within the latency limits | D-10 | confirms that the limits are reachable | overturns the budget | | |
+| S5-Q5 the recorder stays within the latency limits | D-10 | the limits look reachable | the hook spec reopens the budget | | |
+| S5-Q6 the transcript tokens agree with the other source | D-15 | confirms the estimate from the transcript | overturns it: M2-53 and M2-54 need a correction or another source | | |
 
 If an answer is "could not determine", the plan keeps the fallback in the column "No means".
 
@@ -1254,15 +1344,21 @@ Do this when the results are written, `transcripts` has run after the last sessi
 removes what Preparation and the spikes created in `SPIKE_ROOT`, by name. The last command fails if anything else is left
 in there: look at it before you remove it.
 
+First look for hooks that are still running:
+
 ```sh
 pgrep -fl 'spike-hooks/'
+```
+
+If it lists a process, close the session that started it. If the process is still there after that, end it with `kill` and the
+number that is shown. Then:
+
+```sh
 rm -rf "${SPIKE_ROOT:?}/fixture" "${SPIKE_ROOT:?}/wt-linked" "${SPIKE_ROOT:?}/wt-main"
 rm -rf "${SPIKE_ROOT:?}/bin" "${SPIKE_ROOT:?}/settings" "${SPIKE_ROOT:?}/replies"
 rm -f "${SPIKE_ROOT:?}/spike.sh" "${SPIKE_ROOT:?}/mcp-server.py" "${SPIKE_ROOT:?}/wake" "${SPIKE_ROOT:?}/wake.new"
 rmdir "$SPIKE_ROOT"
 ```
-
-If the first command lists a process, a hook is still running: close its session first.
 
 - `SPIKE_EVIDENCE` stays, with the results, the recordings, the debug logs and the transcripts. Delete it only when M2-39
   and M2-42 are done.
@@ -1287,6 +1383,7 @@ which is not on every branch yet.
 | permission modes page | https://code.claude.com/docs/en/permission-modes |
 | permissions page | https://code.claude.com/docs/en/permissions |
 | Code Mode page | https://code.claude.com/docs/en/code-mode |
+| sub-agents page | https://code.claude.com/docs/en/sub-agents |
 | memory page | https://code.claude.com/docs/en/memory |
 | model configuration page | https://code.claude.com/docs/en/model-config |
 | status line page | https://code.claude.com/docs/en/statusline |

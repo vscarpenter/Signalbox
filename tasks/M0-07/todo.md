@@ -31,6 +31,7 @@ hook and installer specs (M2-39, M2-40) rest on observed Claude Code behaviour.
 - [x] Write the checklist
 - [x] Green run; run every snippet that needs no session in a scratch directory
 - [x] Project checks; self-review; staged diff inspected; commit
+- [x] Independent review; findings R-1 to R-9 fixed, see Review
 
 ## Acceptance criteria
 
@@ -65,7 +66,8 @@ hook and installer specs (M2-39, M2-40) rest on observed Claude Code behaviour.
 
 `check.py` was written before the document, in the scratch directory of the task. It is not committed. It checks headings,
 question ids against template rows, marks, versions, start commands, shell and JSON syntax, links, decisions, sources and
-the cap: 103 checks without a document, 168 with the snippets of the finished one.
+the cap: 103 checks without a document, 169 with the snippets of the finished one. The findings of the review got a script
+of their own, `review_checks.py`, with 21 checks; see Review.
 
     $ python3 -I check.py <worktree>        # before the document existed
     FAIL  one level-2 heading per spike
@@ -78,7 +80,7 @@ The first draft of the document failed one check: S1-Q9 stood in the template, b
 ## Green run
 
     $ python3 -I check.py <worktree>
-    0 failed                                # exit 0, 168 checks
+    0 failed                                # exit 0, 169 checks
 
 Eight copies with one deliberate fault each (a missing event row, scenario block or template row, a dead anchor, a start
 without `--setting-sources`, a shell syntax error, a home path, broken JSON) each fail exactly one check, the intended one.
@@ -95,12 +97,17 @@ documented rules for exit codes, timeouts, `onFailure`, deny and `continue: fals
 wrappers and evaluation work. It shows nothing about Claude Code. Two values were replaced: the parent directory of
 `SPIKE_ROOT`, and `SPIKE_WAIT` (1 instead of 30 seconds).
 
-- 59 sessions were started, all with `--setting-sources project,local`, each with at most one prompt: 38 in a terminal,
-  21 with `-p`. The document names these numbers.
-- Pre-flight with the binary of `make recorder`: the reply, status 0, two files, `PreToolUse  used`.
+- 61 sessions were started, all with `--setting-sources project,local`, each with at most one prompt: 38 in a terminal,
+  23 with `-p`. The document names these numbers. Three of the 38 have `CLAUDE_CODE_FORK_SUBAGENT=0`.
+- Pre-flight with the binary of `make recorder`: the reply, status 0, two files, `PreToolUse  used`. The first version of the
+  line printed the status of `echo`; the status is that of the recorder only since the fix of R-5.
 - The wrappers, fed by hand: `crash-1.sh` exits with 1; `crash-2.sh` with 2 and a trace of the same shape as that of a real
-  Go panic; `hang.sh` still runs after 2 seconds; `wait-reply.sh` prints the reply after the wait; `rewake.sh` prints the
-  text of the file on stderr, removes the file and exits with 2. Each leaves two files.
+  Go panic; `hang.sh` still runs after 2 seconds; `wait-reply.sh` prints the reply after the wait and exits with 0;
+  `rewake.sh` prints the text of the file on stderr, removes the file and exits with 2, or exits with 0 after 600 rounds
+  without the file (tested with a `sleep` that returns at once). Each leaves two files.
+- A missing program: in shell form the shell exits with 127, in exec form the start itself fails.
+- `telemetry` was tested on two made-up layouts, the object layout of Node and one JSON object per line. It leaves out the
+  `usage` of the JSON result and the event `api_request_body`.
 - The recorder writes nothing, with status 0, for a directory inside a git work tree and for one that does not exist.
   `broken` finds a sidecar that is missing, empty or invalid. A reply file without `exit_code` is ignored.
 - The clean-up leaves `SPIKE_ROOT` gone and the evidence in place.
@@ -111,15 +118,41 @@ Faults that these runs found, now fixed:
 - `scenario` with a name that exists failed, but the next session still recorded into the old directory.
 - A `wake` file left over from an earlier try fired the hook of `s4-idle` at once.
 
+## Review
+
+An independent review of `035c149` on 2026-12-26 found no BLOCKING, five IMPORTANT and four NIT findings. All nine were
+confirmed and fixed. `review_checks.py` was written before the fixes, in the scratch directory, and is not committed. It has
+a failing check for each finding. Some checks take a snippet out of the document and run it. What R-1, R-6 and R-9 say about
+Claude Code was checked against the documentation pages only.
+
+    $ python3 -I review_checks.py <worktree>     # document of 035c149
+    19 failed                                    # exit 1, 21 checks
+    $ python3 -I review_checks.py <worktree>     # after the fixes
+    0 failed                                     # exit 0, 21 checks
+
+| Id | Severity | Action | Evidence |
+|---|---|---|---|
+| R-1 foreground subagent in a terminal | IMPORTANT | fixed: `CLAUDE_CODE_FORK_SUBAGENT=0` for `s1-subagent`, `s4-subagent` and `s5-terminal`, and `agent_status` shows which kind ran | sub-agents page, "Turn fork mode off"; hooks reference, "Agent": `completed` or `async_launched` |
+| R-2 no question tests the default of D-15 | IMPORTANT | fixed: S5-Q6 with a table, a threshold and a template row; the function `telemetry` sums the tokens | with the stand-in, `telemetry` and `tokens` give the same figures by model |
+| R-3 missing binary only in shell form | IMPORTANT | fixed: two cases in exec form, S2-Q4 covers both; the "lower bound" sentence is gone | median of 150 runs of the recorder: 3.15 ms through `sh -c`, 1.76 ms started directly |
+| R-4 worktree scenario with three events | IMPORTANT | fixed: both local files register the fourteen events and `ConfigChange` | the stand-in run records seven events there, `SessionEnd` among them; before, two |
+| R-5 pre-flight shows the status of `echo` | IMPORTANT | fixed | with a recorder that exits with 7, the line printed `status 0`, now `status 7` |
+| R-6 Code Mode call not checked | NIT | fixed: S2-Q5 needs the start line and a `REPL` line in `timeline` | Code Mode page, "Try Code Mode" and "Tool call refused by a hook" |
+| R-7 `rewake.sh` runs forever | NIT | fixed: 600 rounds at most, and a `kill` step before the clean-up removes files | with a `sleep` that returns at once, before: still running after 11,651 rounds; now status 0 after 600 |
+| R-8 names lost in a new terminal | NIT | fixed: shared names are in `spike.sh`, and `s1-fork` reads the parent id itself and stops without one | a check finds no block that uses a name of another block |
+| R-9 duration line for every hook | NIT | fixed in the version table and in S5 | hooks reference, "Debug hooks" |
+
+Follow-ups: none. No finding was declined or deferred.
+
 ## Checks
 
-All on 2026-12-26, in this worktree, by the author of the change:
+All on 2026-12-26, in this worktree, by the author of the change, and again after the review fixes:
 
 - `grep -c '^## S[1-5]' docs/manual/claude-code-spikes.md`: 5.
 - `grep -nE 'claude (-p|--settings|--setting-sources|--version)'`: ten hits. Each is a command or a note for the person.
 - `grep -n '~/.claude'`: no hit.
 - The link loop of M0-02 with `docs/manual/` as the base: prints nothing.
-- 64 citations of a page with a section: each section is a heading of the page as downloaded on 2026-12-26.
+- 72 citations of a page with a section: each section is a heading of the page as downloaded on 2026-12-26.
 - `gofmt -l cmd internal tools`: nothing. `go vet ./...`, `go build ./...`, `go test -race -count=1 ./...`,
   `CGO_ENABLED=0 go build -o /dev/null ./cmd/signalbox`, `make fmt-check`, `make recorder`: pass. No Go file changed.
 
@@ -137,20 +170,21 @@ All on 2026-12-26, in this worktree, by the author of the change:
 | Risk list: `ask` in each permission mode | S3-Q3 |
 | Risk list: concurrency of parallel tool calls | S1-Q7 |
 | Risk list: source of the CLI version | S1-Q8, S1-Q9 |
-| Risk list: cost sources | S5-Q1 to S5-Q4 |
+| Risk list: cost sources | S5-Q1 to S5-Q4, S5-Q6 |
 
 ## Not verified
 
 - Any behaviour of Claude Code, including whether a prompt makes Claude do what a scenario needs.
 - That `s1-api-error` fires `StopFailure`; the document says so and gives a second way.
-- How the OpenTelemetry console exporter prints an event. The sum in S5 was tested on made-up output.
+- How the OpenTelemetry console exporter prints an event. The sums in S5 were tested on made-up output.
+- That `CLAUDE_CODE_FORK_SUBAGENT=0` makes Claude wait. The page says so; `agent_status` shows it in each run.
 - macOS, and any shell other than bash.
 - How long the run takes and what it costs.
 
 ## Deviations
 
-- Size: the card expects about 400 lines, and the document has 1,295 lines. It holds the full commands, the helper functions
-  and one row for each of the 38 questions. No split point was named, so it stays one file.
+- Size: the card expects about 400 lines, and the document has 1,392 lines. It holds the full commands, the helper functions
+  and one row for each of the 39 questions. No split point was named, so it stays one file.
 - The run is much longer than the "about an hour" that the plan gives gate M0-42.
 - The checklist copies transcripts from the paths that the recordings name. Those files lie in Claude Code's own
   directory. The step reads them there and changes nothing. The card asks for the four kinds of transcript, and also
@@ -159,10 +193,9 @@ All on 2026-12-26, in this worktree, by the author of the change:
 
 ## Resuming From Here
 
-- Last verified state: 2026-12-26, branch `docs/claude-spike-checklist`, on top of `3bc7f12`. The author ran the checks
-  above on the text of the first commit of this branch. An independent review and a verification follow; they record their
-  results here or in the merge. Nothing is pushed.
+- Last verified state: 2026-12-26, branch `docs/claude-spike-checklist`, on top of `3bc7f12`. The checks above ran on the
+  text with the fixes of the independent review, which are the second commit of this branch. Nothing is pushed.
 - Open decisions, none of which blocks this task:
   - The spend cap, by the owner, before gate M0-42.
   - Whether the person runs all of S1 at the gate, or first the spikes that can change the design (S2, S3 and S4).
-- Next action: the independent review of this branch.
+- Next action: the verification of the fixes and the merge into `develop`.
