@@ -619,8 +619,8 @@ source and Markdown files of this repository, 3.4 MB, took 1.0 s, and 11.2 s wit
 - Except for a key block and a value in single quotes without a backslash, no pattern replaces a `$` or a backtick. A
   variable or a command substitution, as in `TOKEN=$(...)`, stays readable for the person who approves the command, unless
   the passes run out for its line. Between two `\'` a shell runs a command, so there it stays too. It also stays behind a
-  `\'` that stands between single quotes without a backslash, because a shell ends the string at that quote, until an
-  apostrophe in the shell form begins the string again ("Quotes" below).
+  `\'` that stands between single quotes without a backslash, because a shell ends the string at that quote ("Quotes"
+  below). Section 9.8 names commands that are hidden although a shell runs them.
 - The row `private_key` runs first, once, and over the whole text. Then the text is cut at its line feeds, and the other 15
   rows filter each line on its own, in the order of the table ("Lines" below). One run of these rows over one line is a
   **pass**. Filtering a text means the first row and then all passes of all lines. A line feed belongs to no line. A
@@ -644,16 +644,16 @@ the value begins behind such a quote and ends like this:
 - In a shell, a value between single quotes cannot hold one. For an apostrophe the shell form ends the string, adds an
   escaped quote and opens the string again: a quote, a backslash and two quotes. If the opening quote is a single one
   without a backslash, and not itself the end of that form, these four characters are a quote inside the value, also
-  directly behind a backslash. Behind them the shell reads the string again, so no command begins there. A string of
-  another language that ends with two `\'` and its closing quote looks the same. Then these quotes stay, or the text up to
-  the next quote on the line goes with the value. No letter of the value stays (run).
+  directly behind a backslash. A string of another language that ends with two `\'` and its closing quote looks the same.
+  Then these quotes stay, or the text up to the next quote that ends the value goes with it. No letter of the value stays
+  (run).
 - A quote inside the value does not end it. The next other quote of the same kind does, also with a number of backslashes that
   fits neither case: then an outer string ends there.
 - The search for that quote ends at a line end and at a `$` or a backtick. Between single quotes without a backslash it goes
-  on over these two while a shell would read them as text. A quote with a backslash in front ends the string for a shell, so
-  behind it a command can run, and the search ends at both again. Behind an apostrophe in the form above it goes on over
-  them once more, because the shell is then inside a string, whatever stood before (run: bash read 340 built commands this
-  way).
+  on over these two: a shell reads them as text there, unless the single quotes stand inside double quotes or a
+  here-document (section 9.8). A quote with a backslash in front ends the string for a shell, so behind it a command can run,
+  and the search ends at both again. From there on an apostrophe in the form above changes nothing, and the value does not
+  end in front of it: with the marker there, the next pass would not see the backslash and would hide the command (run).
 - If the search has found only quotes inside the value until then, the last of them ends the value. If it has found none,
   there is no value.
 - A value under 6 characters stays, counted as written. So does one of nothing but white space, commas, colons, semicolons,
@@ -807,7 +807,7 @@ letter; each is replaced once, and everything around the value stays:
 | A value that holds a quote | `"password": "` and three letters, a backslash, a double quote and seven letters, a double quote. The same with one and three backslashes in front of each outer quote and three and seven in front of the inner one. |
 | A listed token inside an unquoted value | `password: `, nine letters, a digit, a slash and an `sk-` key of 20 characters. The part in front of the key is replaced as well, so two markers stand there. |
 | An apostrophe as a shell writes it in single quotes | `X_TOKEN=`, a quote, a word with an apostrophe, a quote. The apostrophe is written as a quote, a backslash and two quotes. It stands at the start, in the middle or at the end, twice, behind two letters only, or behind a backslash of the value. Each is replaced whole. If six characters or more stand in front of the first apostrophe, an earlier row takes them first, and the value is counted twice. |
-| A value in single quotes that ends with a backslash | `X_TOKEN=`, a quote, a Windows path that ends with a backslash, a quote, a semicolon, `X=$(`, a command, a bracket, a semicolon, `echo` and a word in single quotes. The path is replaced, and everything from the backslash on stays. The same with a backtick for `$(`. |
+| A value in single quotes that ends with a backslash | `X_TOKEN=`, a quote, a Windows path that ends with a backslash, a quote, a semicolon, `X=$(`, a command, a bracket, a semicolon, `echo` and a word in single quotes. The path is replaced, and everything from the backslash on stays. The same with a backtick for `$(`, and with an apostrophe in the shell form in front of it. |
 
 These stay: `\"note\": \"` and two words; `\"password\": \"$OTHER_NAME\"`; `\"label\": \"Enter password:\",\n      \"next\"` with
 the `\n` written as two characters; a Windows path and a regular expression in front of an equals sign.
@@ -923,22 +923,28 @@ So the operator sees the filtered copy and approves the raw call. Three limits f
 
 ### 9.8 What the list does not find
 
-In this list, "a lower-case name" is also a name in capitals or a flag without an equals sign directly behind it, as in
-`TOKEN: ` (section 9.4).
+In this list, "a lower-case name" is also a name in capitals or a flag, unless nothing but an equals sign stands between it
+and the value. So it is one in `TOKEN: ` and in `TOKEN= ` (section 9.4).
 
 - Secrets without a listed shape: an AWS secret access key, a token of another vendor (Slack, Stripe, GitLab, npm, Google),
   a password in prose. They are replaced only when a secret-like name is in front of them.
 - A password given to a flag after a space, or by `curl -u`. A value under 6 characters. An unquoted value without a digit
   or under 8 characters after a lower-case name, unless the name is a flag. Counts and versions such as `token: 128000` are
   the reason for the 8.
+- A value that does not stand directly behind the name and one of the four operators, with nothing but spaces, tabs and one
+  quote between. Source code has many such forms (run): a value between backticks or three double quotes;
+  `password = b"..."`, also with `r` or `f`; `password: str = "..."`; `os.environ["TOKEN"] = "..."`;
+  `os.Setenv("TOKEN", "...")` and every call that takes name and value as two arguments; `password == "..."`, also with `+=`
+  or `||=`; `password = ("...")`, also with other brackets; `<password>...</password>`; a value on the line behind its name,
+  as in YAML; `ENV TOKEN ...` of a Dockerfile.
 - An AWS id with the prefix `ABIA` or `ACCA`. The issuer's table of prefixes has them (M0-27). What they stand for in full is in
   a page that is not in this repository, so whether they join the list is open.
 - A value with a `$` or a backtick in it, after a name or in a URL: it stays whole, or from that character on, because a
   shell reads a variable or a command there. In single quotes without a backslash in front it is replaced, unless a `\'`
-  stands in the value before that character, with no apostrophe in the shell form (section 9.3) between the two. Then the
-  value ends at the last such quote, and it stays whole if it has under 6 characters up to there, as in `TOKEN='it\'s $5
-  now'`. As the value of a JSON member with a secret-like name a value with a `$` is replaced, unless it holds `$(` or a
-  backtick (section 9.5).
+  that is no part of an apostrophe in the shell form (section 9.3) stands in the value before that character. Then the value
+  ends at the last such `\'`, and it stays whole if it has under 6 characters up to there, as in `TOKEN='it\'s $5 now'`. As
+  the value of a JSON member with a secret-like name a value with a `$` is replaced, unless it holds `$(` or a backtick
+  (section 9.5).
 - A password in a URL that holds `/`, `?`, `#`, a quote, a round bracket or an angle bracket stays; of one that holds `@`,
   the part behind it stays. An unquoted value after a lower-case name stays whole if it holds a character such as `!` or
   is followed by a form feed or a vertical tab, from the `&` on if it holds `&`, and from the backslash on if it holds one.
@@ -980,15 +986,25 @@ It also replaces some text that is no secret: a long name in kebab case that sta
 `nextToken`, a long word with slashes after "Bearer". With the last two rows, more of the kind: the type or the example value
 behind `\"token\":` in an escaped schema, a word with a digit between `token: ` and a `\n` written as two characters, each
 string of an array called `token`, and, behind a quoted value that ends with one backslash, as a Windows path can, the text
-up to the next quote on the line. The same happens in a string inside a string behind a text that ends with a name and a
+up to the next quote that ends the value. The same happens in a string inside a string behind a text that ends with a name and a
 colon or an equals sign, such as `\"previous token:\"`: the closing quote of that text counts as an opening one. In free text
 that is accepted; typed fields are never touched.
 
-**The text behind a value that ends with a backslash can be a command that runs.** Between single quotes a shell reads the
-backslash as an ordinary character, so `\'` closes the string: `TOKEN='a\'; make clean; echo 'done'` runs `make clean`,
-and the filter shows `TOKEN='[REDACTED]'done'`. A `$` or a backtick ends the search for the closing quote (section 9.3), so
-a command substitution stays readable. A command without these two characters can still be hidden there, up to the next
-quote on the line, and the person who approves the call sees only the marker.
+**What the marker hides can be a command that runs**, and the person who approves the call does not see it. The marker takes
+the text up to the next quote that ends the value (run):
+
+- Behind a string that ends with a name and an equals sign or a colon, the most usual form. Its closing quote counts as an
+  opening one: `grep "password=" f; make clean; echo "done"` becomes `grep "password="[REDACTED]"done"`.
+- Behind a value that ends with a backslash. Between single quotes `\'` closes the string for a shell, and a further `\'` or
+  an apostrophe in the shell form does not end the value: `TOKEN='a\'; make clean; echo it\'s; make; echo 'done'` becomes
+  `TOKEN='[REDACTED]'done'`.
+- Between two quotes with a backslash outside of any string: `echo password=\" f; make clean; echo x=\" g` becomes
+  `echo password=\"[REDACTED]\" g`.
+
+A `$(...)` or a backtick ends the search (section 9.3) and stays readable in these three, except in the first one if the
+string stands in single quotes. It is also hidden between single quotes that stand inside double quotes or a here-document,
+where a shell runs it: `echo "TOKEN='$(make clean)'"` becomes `echo "TOKEN='[REDACTED]'"`. And a key block without its end
+line hides everything behind it, and passes that run out hide the whole line (section 16).
 
 ## 10. The class of every string field
 

@@ -68,8 +68,10 @@ The price is one pass more for a line that holds both an old and a new form.
   value holds itself are replaced with it.
 - A `$` or a backtick still ends the search for a closing quote, except between single quotes without a backslash. In a
   shell, a command between two `\'` runs, so it has to stay readable for the person who approves it. The exception ends at
-  a `\'` inside such a value (review, R-2): a shell closes the string there, and a command behind it runs. It holds again
-  behind an apostrophe as a shell writes it, because the shell is then inside a string.
+  a `\'` inside such a value (review, R-2): a shell closes the string there, and a command behind it runs. An apostrophe as a
+  shell writes it does not bring it back, and the value does not end in front of one (verification, V-1): inside double
+  quotes a command behind it runs. Between single quotes that stand inside double quotes or a here-document a command runs
+  as well and is hidden. Only the quotes around them would tell, and the filter does not follow those: section 9.8.
 - A "value" of nothing but white space, commas, colons, semicolons, round, square and curly brackets and the escapes `\n`,
   `\r` and `\t` stays. It is the text between two strings: a JSON text in one line can have a string that ends with
   `password:`, and the closing quote of that string looks like the opening quote of a value.
@@ -199,4 +201,5 @@ From the repository root:
 
 ## 9. Known limits
 
-Section 9.8 of the area spec has them all. `todo.md` lists the harmless text that the new rules hide and the old ones kept.
+Section 9.8 of the area spec names those that are known. `todo.md` lists the harmless text that the new rules hide and the
+old ones kept.
