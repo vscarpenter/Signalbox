@@ -17,44 +17,46 @@ import (
 //	go test -tags=integration -run '^$' -bench . ./internal/testutil/gitvectors/
 func BenchmarkLargeRepository(b *testing.B) {
 	r := largeRepository(b)
-	root := r.Path(gitfix.MainWorktree)
-	measure := func(name string, s strategy, step func(*collector, *worktree)) {
-		b.Run(s.name+"/"+name, func(b *testing.B) {
-			c := newCollector(b, r, s)
-			defer func() { c.check(os.RemoveAll(c.data)) }()
-			w := c.read(root, gitvectors.BaseRef)
-			s.names(c, &w)
-			for b.Loop() {
-				step(c, &w)
-			}
-			b.ReportMetric(float64(c.size())/1024, "KiB")
-			b.ReportMetric(0, "ns/op")
-			b.ReportMetric(float64(b.Elapsed().Milliseconds())/float64(b.N), "ms/op")
-			if len(c.failures) != 0 {
-				b.Errorf("failed commands: %q", c.failures)
-			}
-		})
-	}
 	names := func(c *collector, w *worktree) { c.strategy.names(c, w) }
-	measure("names_when_the_shadow_directory_is_new", shadowDirectory, func(c *collector, w *worktree) {
+	measure(b, r, "names_when_the_shadow_directory_is_new", shadowDirectory, func(c *collector, w *worktree) {
 		c.check(os.RemoveAll(c.shadow(w)))
 		clear(c.loaded)
 		w.copied = nil
 		openShadow(c, w)
 		names(c, w)
 	})
-	measure("names_when_head_moved", shadowDirectory, func(c *collector, w *worktree) {
+	measure(b, r, "names_when_head_moved", shadowDirectory, func(c *collector, w *worktree) {
 		clear(c.loaded)
 		names(c, w)
 	})
-	measure("names_when_nothing_moved", shadowDirectory, names)
-	measure("counts_and_patches", shadowDirectory, shadowCounts)
-	measure("names", privateIndex, names)
+	measure(b, r, "names_when_nothing_moved", shadowDirectory, names)
+	measure(b, r, "counts_and_patches", shadowDirectory, shadowCounts)
+	measure(b, r, "names", privateIndex, names)
 	for _, s := range strategies {
-		measure("commands_that_every_strategy_has", s, func(c *collector, _ *worktree) {
-			c.read(root, gitvectors.BaseRef)
+		measure(b, r, "commands_that_every_strategy_has", s, func(c *collector, _ *worktree) {
+			c.read(r.Path(gitfix.MainWorktree), gitvectors.BaseRef)
 		})
 	}
+}
+
+// measure times one step of a strategy in the main worktree, after a pass has
+// made what the step needs.
+func measure(b *testing.B, r *gitvectors.Repository, name string, s strategy, step func(*collector, *worktree)) {
+	b.Run(s.name+"/"+name, func(b *testing.B) {
+		c := newCollector(b, r, s)
+		defer func() { c.check(os.RemoveAll(c.data)) }()
+		w := c.read(r.Path(gitfix.MainWorktree), gitvectors.BaseRef)
+		s.names(c, &w)
+		for b.Loop() {
+			step(c, &w)
+		}
+		b.ReportMetric(float64(c.size())/1024, "KiB")
+		b.ReportMetric(0, "ns/op")
+		b.ReportMetric(float64(b.Elapsed().Milliseconds())/float64(b.N), "ms/op")
+		if len(c.failures) != 0 {
+			b.Errorf("failed commands: %q", c.failures)
+		}
+	})
 }
 
 // largeRepository has 5000 more files, two of them changed by the last commit.
