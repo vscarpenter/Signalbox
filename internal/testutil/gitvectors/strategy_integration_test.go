@@ -151,6 +151,22 @@ func TestStrategies(t *testing.T) {
 	}
 }
 
+// TestContentCommands guards what sets A+ apart. The vectors show it only with a
+// git that ignores --no-lazy-fetch, and most runs have a newer one.
+func TestContentCommands(t *testing.T) {
+	t.Run("should_read_no_content_in_place_when_content_is_read_only_in_the_shadow_directory", func(t *testing.T) {
+		r := gitvectors.Plain().Plant(t)
+		c, _ := observe(t, r, shadowForContent)
+		for _, call := range c.calls {
+			reads := slices.Contains([]string{"G12", "G13", "G14", "G15", "G21"}, call.Method)
+			findsRenames := slices.Contains(call.Args, "-M")
+			if (reads || findsRenames) && call.GitEnv.Dir == "" {
+				t.Errorf("%s runs in the repository of the user: git %q", call.Method, call.Args)
+			}
+		}
+	})
+}
+
 // TestPlantedBareRepository repeats the commands that ran in a worktree inside
 // the bare repository that V14 has there, as if the pass had started in it.
 func TestPlantedBareRepository(t *testing.T) {
