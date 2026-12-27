@@ -166,7 +166,7 @@ Run on 2026-12-26 with the documents in place. This task changes no Go file.
 
 ## Deviations
 
-1. The spec has about 1,700 lines, not 600. About 560 are SQL. The card asks for every
+1. The spec has 1,733 lines, not 600. About 560 are SQL. The card asks for every
    column, key and index, and for restore steps that a person can follow.
 2. Migration 0003 has two tables that the card does not name: `hold_acks` (the place for the acknowledgement of a
    standing hold) and `control_state` (the control counter, which no other row keeps).
@@ -197,7 +197,7 @@ what the fixes say, and their cards do not mention it yet. The orchestrating ses
 | M0-15, M1-19 | One escaped form for a path that is not valid UTF-8, also inside the JSON columns |
 | M1-01 | Members for `permissionMode` and the tool outcome of an escalation; the counter also rises at a start; the four constant members of section 6.2 |
 | M1-06 | The client key, the turn columns, the reported stage and the counted spend on `sessions`; the key of a runner session |
-| M1-07 | The tables `hold_acks` and `control_state`; five spend increments and four triggers; the client key as the key of `ingest_credentials` |
+| M1-07 | The tables `hold_acks` and `control_state`; five spend increments and four triggers; the client key as the key of `ingest_credentials`. Consider an insert trigger on `control_state` that refuses an existing id, as `audit_log` has (named here only, not in section 12). |
 | M1-08 | The schema scan leaves out `timeline_events.conflict_task_ids`; the cost of a card is the sum of the increments of its own spend rows |
 | M1-10, M2-10, M2-15 | The audit row of a refusal whose target does not exist |
 | M1-17 | What a repeated `repo add` writes, and merges of a former GitHub repository |
@@ -300,16 +300,64 @@ trigger that has been replaced.
 
 The project checks were run again, with the results of the table above.
 
+### Closing round
+
+A final verification read commit `2c7a4e1` and passed it, with five NIT points. All five are closed. Points 1 and 2 come
+from `tasks/wire-contract-v1/routes.md`, which reached `develop` with `stream.md` after the branch had last read it.
+Both documents were read from `develop` at `d9ffdbe`; `develop` was not merged into the branch.
+
+| Point | What was done |
+|---|---|
+| 1. Refusal whose target does not exist | Section 5.4: a key row in the first three cases only. A malformed id is refused by the request checks, whose refusals are never stored under the key (`routes.md` sections 2.2 and 2.4). M2-01 defines how that is audited. |
+| 2. Order of the lists | Section 7.2: time and id, with paging, for the timeline and the audit read of M1-10. For the other lists it names section 3.3 of `routes.md`. |
+| 3. Second limit of a purge | Section 8.4 repeats the sentence of section 4.4 on new cards. |
+| 4. Guard of `control_state` | Section 5.5 says that it depends on `recursive_triggers`. No trigger was added; the follow-up is in the row of M1-07. |
+| 5. These notes | "Follow-ups", "Deviations" (size), "Last verified state" and "Next action". |
+
+No SQL of the spec changed: every code block is the same as in `2c7a4e1`.
+
+**Runs for point 4**, 2026-12-26, 22:52 PST, `sqlite3 :memory:` 3.54.1, with the table and the two triggers copied from
+the spec and one row with counter 1000 and freeze sequence 5:
+
+| Statement | `recursive_triggers` 0 | `recursive_triggers` 1 |
+|---|---|---|
+| `UPDATE` to counter 900 | `control_state: the control counter never falls` | The same |
+| `DELETE` | `control_state: the control counter is never removed` | The same |
+| `INSERT OR REPLACE` with counter 10 and freeze sequence 0 | No error | `control_state: the control counter is never removed` |
+| The row afterwards | `1\|10\|0` | `1\|1000\|5` |
+
+**Red run.** 22:51 PST, before any edit: a new script with a check for each point gave `3 of 9 checks pass`, exit 1. The
+three that passed look for what must not change. The three scripts of the earlier rounds gave `21 of 21`, `14 of 14` and
+`8 of 8 checks pass`.
+
+**Green run.** 22:52 PST, on the changed documents:
+
+| Check | Last line |
+|---|---|
+| The new script | `9 of 9 checks pass` |
+| The first script, the contract of `develop` at `d9ffdbe` | `21 of 21 checks pass` |
+| The second script | `14 of 14 checks pass` |
+| The third script, the same contract | `8 of 8 checks pass` |
+| The checks of `docs/adr/README.md` | Print nothing |
+| Links of the spec and of these notes | `PROBLEMS (0)` |
+
+The scripts compare the spec with a saved copy of the contract. That copy was the one of `104c693`; it was replaced by
+the one of `d9ffdbe`, and nothing else in the scripts changed. With the old copy one check of the third script fails,
+because "Last verified state" names the newer commit now. The project checks were not run again: no Go file changed.
+
+Size: the spec has 1,733 lines and these notes 383; the branch adds 2,324 lines in 5 files.
+
 ## Last verified state
 
-2026-12-26, 22:24 PST, on the files of this branch: the three check scripts, the project checks, the four commands of
-the plan card and the checks of `docs/adr/README.md`. The spec was read against `develop` at `104c693`, which has
-`tasks/wire-contract-v1/lifecycle.md` and the contract that M0-12 changed. (Commit `4e190d2` named an older commit
-here by mistake; a check now compares the two files with those of the commit that is named.) The branch itself still
-starts at `7bdd08f` and has neither, so the orchestrating session has to bring `develop` in. A trial merge in the
-session's scratch directory had no conflict, and the three scripts pass on its result. Not verified: the statements in
-section 11 of the spec, among them a power loss during a backup, and anything on macOS. The fixes of the verification
-have not been read by a second person or agent.
+2026-12-26, 22:52 PST, on the files of this branch: the four check scripts, the checks of `docs/adr/README.md` and the
+links. The project checks and the four commands of the plan card last ran on `2c7a4e1`, in the final verification. The
+scripts compared the spec with the contract and `lifecycle.md` of `develop` at `d9ffdbe`. `develop` also holds
+`routes.md` and `stream.md` now; of these two the sections on checks, answers, reads, single routes, hand-over and
+published changes were read for the closing round. Since `104c693`, the commit named here before, `lifecycle.md` has not
+changed, and the contract has changed in the descriptions of two members, one paragraph and one example, none of which
+touches a column. The branch still starts at `7bdd08f`; `develop` was not merged into it, and no file is changed on both
+sides. Not verified: the statements in section 11 of the spec, among them a power loss during a backup, and anything on
+macOS. The changes of the closing round have not been read by a second person or agent.
 
 ## Open decisions
 
@@ -330,5 +378,6 @@ For the owner at gate M0-18:
 
 ## Next action
 
-A verification of the fixes, and the merge of `develop` into this branch. After that gate M0-18, where a person answers
-the two "Needs decision" points.
+The orchestrating session reads the diff of the closing round, runs the checks again and merges the branch into
+`develop`. After that gate M0-18, where a person confirms the recovery plan of section 8 and answers the other "Needs
+decision" point.
