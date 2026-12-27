@@ -145,7 +145,10 @@ The scan decides per directory. When one file there that is no test imports `int
 are no tests, because Go accepts a plain `"gh"` for a `proc.Tool` also in a file without the import. A directory below
 the runner is another package and is looked at. The scan reports:
 
-- the name `GitHubCLI` and the literal `"gh"`
+- the constant `GitHubCLI` of `internal/proc`, whatever the import is called there, and the literal `"gh"`. A field, a
+  method or a constant of another package with the same name is not reported: for git the name is `Git`, and the wire
+  contract has a member that is called so. Beside a dot import a key with this name is reported, because it can be the
+  key of a map.
 - the type `proc.Tool` in every place, whichever tool it is for: a parameter, a result, a field, a variable, a list,
   another name for it, a conversion. A package without the import can give `"gh"` to such a parameter or field, and a
   conversion takes any text. Only the conversion of a literal, such as `proc.Tool("git")`, is left out.
