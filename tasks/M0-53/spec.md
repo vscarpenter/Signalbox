@@ -71,7 +71,7 @@ example a schema format that does not exist). Every other error, such as a lock 
 | `quick_check` fails while a `-wal` with content is there | Refused. `signalbox.db` and `-wal` are byte-identical afterwards. `-shm` is an index of the `-wal` without data of its own; the first connection of any start builds it again, so its bytes can differ. |
 | `quick_check` fails and there is no `-wal` | Refused. The read-only connection can leave a `-shm` and a `-wal` of 0 bytes (section 3.4 of the area spec). |
 | A process was killed while a new or a restored file changed to WAL mode | Without step 2 the read-only connection would fail with code 776 at every start. With it the database opens and has what was committed. |
-| The journal belongs to another file | SQLite writes the old pages into the database before the check. The check finds the damage of a journal that the daemon left. It does not find all: a journal that another program left in a large write can hold every page of its own database, and then `Open` succeeds with the rows of that one. [`todo.md`](todo.md#checked-by-hand) has the counts. The backup stays good. The steps of a restore prevent this (section 8.3 of the area spec). |
+| The journal belongs to another file | SQLite writes the old pages into the database before the check. The check finds the damage in some cases and not in all. Two that it cannot find: a journal of another program that holds every page of its own database, whose rows are there then, and the journal of a first start in a new directory, which says that the database was empty and makes it so. [`todo.md`](todo.md#checked-by-hand) has the counts. The backup stays good. The steps of a restore prevent this (section 8.3 of the area spec). |
 | The journal is cut, or is no journal | SQLite puts back what it can read of it, if anything. If the database is damaged after that, it is refused. |
 | A journal with content is beside a missing database | Refused, and nothing changes. The spec of M0-24 let SQLite delete it. If the database was only moved, its unfinished write is undone once it is back. The daemon itself never leaves this: it makes `signalbox.db` before SQLite makes a journal. |
 | A journal with content is beside a database of 0 bytes | Opened like a new one. A kill of the daemon's first start leaves this, and a refusal would lock it out. |
@@ -119,7 +119,7 @@ The numbers are those of the whole in the spec of M0-24. Tests are in `internal/
   `should_name_the_newest_finished_backup_when_the_database_is_damaged`,
   `should_not_say_that_there_is_no_backup_when_the_backups_cannot_be_listed`.
 - 19a. The message says that nothing has changed only if that is so, and names every file that has. The bytes before and
-  after are compared for a journal that is whole, cut, of another file, and of 1 byte, beside a damaged database, with and
+  after are compared for a journal of another file, a cut one, and one of 1 byte, beside a damaged database, with and
   without a good `-wal`: `should_say_what_has_changed_when_there_was_a_journal`. The same for a database that cannot be
   checked: `should_not_say_that_nothing_has_changed_when_the_check_fails_after_a_journal`.
 - 19b. Damage that SQLite reports as an error after an undone write is a `*DamagedError` too:
