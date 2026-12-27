@@ -567,8 +567,8 @@ value.
 
 A text without a match costs one pass, a text with a match at least two (section 9.3). Measured again for the 16 rows
 (M0-50), as processor time on the same machine, on one line of code repeated, with the match at one place and the words of
-every pattern in the text, so that the first saving below does not help (run). Other programs used the machine too, and the
-same text took up to a third longer from one run to the next.
+every pattern in the text, so that the first saving below does not help (run). With all cores of the machine busy the same text
+took up to twice as long (run).
 
 | Text | Passes | 131072 bytes | 512 KiB | 1 MiB |
 |---|---|---|---|---|
@@ -849,7 +849,8 @@ multiplied), while the first exchange of a gated call is answered at once (M2-48
 through the walker about 0.4 s without a match, 0.5 s with a match of the first 14 rows and one of the last two, 0.9 s when
 the passes ran out and 2.5 to 2.8 s for the slowest text found (M0-50, processor time, run). By the numbers of section 9.2 it
 is about 3.1 s at most: 2.7 s for five passes, and 0.4 s to read the rest of the payload. The card of M2-44 starts with 2 s
-for the first answer, which is less. M2-39 sets that number, and it has to leave room for the slowest case.
+for the first answer, which is less, and a busy machine can take twice as long. M2-39 sets that number, and it has to leave
+room for the slowest case.
 
 For an input with at most 131072 bytes of string values the copy is the one that a walker without the bound would write (run).
 In a longer one, what stands behind the bound is not seen: neither a match that ends there, nor a text there that would use up
