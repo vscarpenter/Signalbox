@@ -593,9 +593,7 @@ server: {
 
 - Both find the daemon through the data directory: `--data-dir`, else `SIGNALBOX_HOME`, else `~/.signalbox`. The address
   comes from the runtime file in it. There is no address flag, and no environment variable or default port is tried: an
-  address means nothing to the socket that M2-04 brings. So they read the runtime file itself and do not call the
-  address resolver of M0-23. A set `SIGNALBOX_ADDR` has no effect on them, well formed or not
-  (`tasks/store-schema-v1/spec.md`, section 2.5).
+  address means nothing to the socket that M2-04 brings (`tasks/store-schema-v1/spec.md`, section 2.5).
 - No runtime file, or no connection at its address, is the failure "daemon not running": exit 1, nothing on standard output,
   and a message that names the data directory and `signalbox serve`. The commands create nothing.
 - `repo` without `add` or `list`, and `repo add` without a path, are usage errors. The line of `repo list` is fixed in
@@ -859,7 +857,7 @@ Each criterion is checked by the task in the last column, with the test or the c
 | 6 | That the label `macos-26` works for this repository. The readme of the runner images lists it (read on 2026-12-26). | M2-65 |
 | 7 | `make test` on macOS, with its make and its C compiler | M2-65 |
 | 8 | `npm ci --ignore-scripts` and `npm audit signatures` on the real packages | M0-36 |
-| 9 | That the integration tier passes on git 2.45.0, the oldest version the sheet accepts | M0-19, with the one run of [6.4](#64-what-a-local-run-proves) |
+| 9 | That the integration tier passes on git 2.45.0, the oldest version the sheet accepts. Verified on 2026-12-27 for the tests that existed then | M0-19, with the one run of [6.4](#64-what-a-local-run-proves) |
 
 ## 18. Decisions and what changes otherwise
 

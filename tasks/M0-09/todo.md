@@ -154,7 +154,8 @@ From the cards of the covered tasks. The spec is the contract, so these tasks fo
 - M0-35: the line on a missing UI begins with `signalbox serve: `, like every message of the command layer.
 - M0-41: `make web` comes before the web coverage step, so that the job and `make ci` have one order.
 - M1-17, M1-44: the resolver of M0-23 falls back to `127.0.0.1:4310`. The two commands accept only an address that came
-  from the runtime file.
+  from the runtime file. Answered on 2026-12-27: the owner struck `SIGNALBOX_ADDR`, the session dropped the resolver with
+  it, and `ReadRuntime` is the only source.
 
 The first reads and the red run came before the first version of this file; no document existed yet.
 

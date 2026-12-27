@@ -12,8 +12,9 @@ area specs under the owner's standing approval of 2026-12-26, not in the owner's
 approves: `develop` at `0800fa5`, where `1282665` is the last commit that changed one of them. This task takes sections
 2.1 to 2.4 and rows 1 and 2 of section 3.4 of [`tasks/store-schema-v1/spec.md`](../store-schema-v1/spec.md).
 
-Split: the address resolver of section 2.5 was built here in `d0cfd1e` and then taken off the branch. It moves to a
-follow-up task, which the orchestrating session numbers and which merges before M0-35. "Deviations" says why.
+Split: the address resolver of section 2.5 was built here in `d0cfd1e` and then taken off the branch, for a follow-up
+task. "Deviations" says why. On 2026-12-27 the owner struck the variable `SIGNALBOX_ADDR`, and the session dropped the
+resolver with it, so that task is not done; see "Open decisions".
 
 ## Goal
 
@@ -281,9 +282,8 @@ root.
 
 ## Follow-ups
 
-- The follow-up task for the resolver: the function of section 2.5 of the area spec with `SIGNALBOX_ADDR`, the default
-  address and the source; its tests; and `homeguard`, which has to clear `SIGNALBOX_ADDR` once something reads it.
-  `checkAddress`, `ErrBadAddress` and `ReadRuntime` are here for it to use.
+- Struck: the follow-up task M0-47 for the resolver with `SIGNALBOX_ADDR`; see "Open decisions". Its number is not used
+  again.
 - M1-17, M1-44: `ReadRuntime` trusts the directory it is given. `SIGNALBOX_HOME` or `--data-dir` can name a directory of
   another user, whose `runtime.json` then says where the command connects. The daemon refuses such a directory. Whether
   the commands should is for their specs; from M2-04 on the owner check of the socket covers it.
@@ -353,11 +353,13 @@ deleted 385 files of 500 and `d0b51e8` none. A trial merge onto `develop` at `3d
 - The recovery plan of the store (section 8.5 of the store spec) is not confirmed by a person. Until it is, nobody
   proposes a merge of store code into `main`.
 - Point 46 of [`tasks/cross-review-2/todo.md`](../cross-review-2/todo.md), whether `SIGNALBOX_ADDR` and the function with
-  the four sources are built at all: it goes with the follow-up task. The owner has not struck them.
+  the four sources are built at all. Answered: they are not. On 2026-12-27 the orchestrating session asked "should I drop
+  `SIGNALBOX_ADDR` from version 1?", in one sentence with the question about git 2.45.0 (`tasks/M0-19/todo.md`), and the
+  owner answered "Yes". That the function goes with the variable is the session's reading: the question named the variable
+  alone, and the other choice of YF-2 in the same file strikes both.
 - The six points of [`spec.md`](spec.md#beyond-the-area-spec) that the area spec does not have, such as the refusal of a
   path that begins with `~`. Nobody has confirmed them.
 
 ## Next action
 
-The orchestrating session merges the branch into `develop`. M0-47, the resolver of the listen address, and M0-24 are the
-next tasks that build on it.
+None here: the branch is merged into `develop`. M0-24 builds on it.

@@ -32,7 +32,7 @@ daemon can show it again after a restart. Task cards named here are in `tasks/v1
 
 | Task | Takes from here |
 |---|---|
-| M0-23 | Directory, modes, lock, runtime file, address resolution: sections 2.1 to 2.5 |
+| M0-23 | Directory, modes, lock, runtime file and its reader: sections 2.1 to 2.4. Section 2.5 is for M1-17 and M1-44 |
 | M0-24 | The two handles, pragmas, start-up checks: section 3 |
 | M0-25 | Migration rules, backup, version refusal: sections 4.1 and 4.2 |
 | M0-31 | Migration 0001 (section 5.3), the scoped store API and the patch per source (section 7) |
@@ -164,22 +164,14 @@ alone, never by the pid in `runtime.json`.
 
 ### 2.5 Address resolution
 
-One function in `internal/datadir` returns the address and the source that supplied it. The first source that has a
-value wins.
+`repo` and `status` read `address` from the `runtime.json` of the data directory, and no other source. There is no flag,
+no environment variable and no default address for them. With another source they could report a running daemon as not
+running, or talk to whatever program happens to listen on a well-known port.
 
-| Order | Source | Used by |
-|---|---|---|
-| 1 | A value the caller passes (a flag) | No V1 command has an address flag. |
-| 2 | `SIGNALBOX_ADDR`, as `host:port` | An empty value counts as not set. A value that is not `host:port` is an error, not a reason to go on. |
-| 3 | `address` of `runtime.json` | `repo` and `status` read this source and no other, as below. |
-| 4 | `127.0.0.1:4310` | - |
+Until 2026-12-27 this section also had a function that chose between a flag, the variable `SIGNALBOX_ADDR`, the runtime
+file and `127.0.0.1:4310`. No command of V1 called it. The owner struck the variable, and the function went with it.
 
-`repo` and `status` do not call this function. They read `runtime.json` alone, so a set `SIGNALBOX_ADDR` has no effect
-on them, well formed or not. Through the function a set variable would hide the runtime file, and the commands would
-report a running daemon as not running. No command of V1 uses rows 1, 2 and 4.
-
-From M2-04 on the CLI and the hook use the socket in the data directory, and the fourth row goes: a command must not
-talk to whatever program happens to listen on a well-known port.
+From M2-04 on the CLI and the hook use the socket in the data directory.
 
 ### 2.6 Simulate mode
 
@@ -1467,7 +1459,7 @@ In memory only, and not on the wire either:
 
 | Package | Holds | May be imported by |
 |---|---|---|
-| `internal/datadir` | Directory, lock, runtime file, address resolver | `internal/cli`, `internal/client`, `serve` |
+| `internal/datadir` | Directory, lock, runtime file | `internal/cli`, `internal/client`, `serve` |
 | `internal/store` | `Open`, `Close`, the migration runner, scoped queries, `Audit()` | Any package that reads |
 | `internal/store/storewrite` | Upserts and other writes. Every function takes a write transaction. | `internal/ingest` only |
 | `internal/store/readmodel` | Composes cards and other read-model types (M1-08) | Any package that reads |
@@ -1773,7 +1765,7 @@ document, or changes it at M0-18.
 | Busy timeout 5000 ms; four reader connections | 3.1, 3.2 | This document | Numbers |
 | WAL is tested on `wal-check.db`, before the database is opened | 3.3 | This document. The cards put a scratch table into the check and leave its place open. | A table in the database of the user, and a statement that removes it at every start |
 | Version and `quick_check` are read on a read-only connection | 3.3 | This document | After a crash a refused start would still copy the log into the main file. |
-| The names `signalbox.db`, `signalbox.lock`, `runtime.json`, `signalbox.log`, `signalbox.sock`, `wal-check.db`, `SIGNALBOX_ADDR` and the members of `runtime.json` | 2.2, 2.4, 2.5 | This document. The plan asks it for names. | Names. No command of V1 reads `SIGNALBOX_ADDR` (section 2.5). If the owner strikes it, M0-23 builds the reader of `runtime.json` and no address resolver. |
+| The names `signalbox.db`, `signalbox.lock`, `runtime.json`, `signalbox.log`, `signalbox.sock`, `wal-check.db` and the members of `runtime.json` | 2.2, 2.4 | This document. The plan asks it for names. | Names. |
 | Backup names carry milliseconds and are never removed by the daemon | 4.2 | This document | A limit on their number deletes user data by itself. |
 | A copy gets the name of a backup only after a check and a sync; the daemon removes unfinished copies | 4.2 | This document, from its review | An interrupted copy looks like the newest backup. |
 | A missing database is a first start, also when `backups/` has files | 8.1 | This document. The plan names five start-up failures, and this is none of them. | M0-24 refuses instead, and a person who wants to start over has to move `backups/` away. |
