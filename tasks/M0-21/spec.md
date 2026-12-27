@@ -92,7 +92,8 @@ Types that are exported and not on the wire are on a list in the test, each with
 
 One file per sample: `internal/domain/testdata/golden/<TypeName>.<sample>.json`, indented by two spaces, with a newline
 at the end. ADR-0004 fixes no other layout. The test writes them only with `go test ./internal/domain/ -update`. Sample
-values use fixed ids and times. A text in a sample shows a form and is not a ruling on wording.
+values use fixed ids and times. A text in a sample shows a form and is not a ruling on wording. `docs/testing.md` says
+how to run and to change them.
 
 Two groups of enum values cannot be in a fixture yet. The test lists them with the reason, and fails when an entry of
 the list is in a fixture after all:
@@ -130,7 +131,8 @@ production code of the task passes 400 lines, and in any case written in this or
 | A fixture that is missing, or differs by one byte | The test fails, names the file and leaves it as it is. |
 | A fixture without a sample, as after a type was removed | The test fails and names the file. `-update` does not delete it. |
 | An exported type, an enum constant or a nullable field without its entry or sample | The test fails and names it. |
-| A sample name used twice for one type | Does not compile: the samples of a type are a map literal. |
+| A sample name used twice for one type | Not possible: the samples of a type are a map, and a key that stands twice in its literal does not compile. |
+| Encoding a `StreamEvent` itself | An error, because it has no exported field. Only its data is JSON. |
 
 Rollback: revert the commits. Nothing outside the package uses the new types yet.
 
@@ -170,10 +172,10 @@ that then runs on the real package.
 | 6 | The constants of each enum in the source are its values in the registry, in the same order. No exported constant lacks a type. | `should_list_every_enum_value_when_registry_is_enumerated` |
 | 7 | The fixtures show every nullable field as null and set, and every enum value but the two listed groups. | `should_fail_when_a_nullable_field_or_enum_value_has_no_fixture_showing_it` |
 | 8 | Every field of a wire struct has a camelCase `json` name and no option. | `should_fail_when_a_wire_field_has_no_json_name_or_uses_an_omit_option` |
-| 9 | Without `-update` a difference is an error that names the file, and the file keeps its bytes. With it the file is written. | `should_fail_and_leave_the_file_unchanged_when_output_differs_and_update_is_not_set`, `should_write_the_file_when_update_is_set` |
+| 9 | Without `-update` a difference is an error that names the file, and the file keeps its bytes. With it the file is written. | `should_fail_and_leave_the_file_unchanged_when_output_differs_and_update_is_not_set`, `should_fail_and_write_nothing_when_the_file_is_missing_and_update_is_not_set`, `should_pass_when_the_file_holds_the_output`, `should_write_the_file_when_update_is_set` |
 | 10 | A file in the golden directory that belongs to no sample is an error that names it. | `should_fail_when_a_golden_file_matches_no_registered_sample` |
 | 11 | A `Date` that is not a real day in the one form is refused; a real one comes back as it was. | `should_reject_date_when_text_is_not_a_real_day_in_the_one_form`, `should_return_the_same_text_when_date_is_a_real_day` |
-| 12 | An event has the name that `stream.md` 3.1 gives to its data. | `should_name_the_event_after_its_data_when_a_stream_event_is_made` |
+| 12 | An event has the name that `stream.md` 3.1 gives to its data, and is no JSON value itself. | `should_name_the_event_after_its_data_when_a_stream_event_is_made`, `should_refuse_to_encode_when_the_event_itself_is_marshalled` |
 | 13 | The answer for a payload that is too large decodes as `ErrorEnvelope`. | `should_give_code_and_message_when_an_error_with_extra_members_is_read_as_the_envelope` |
 | 14 | An enum value that this version does not know survives a round trip. | `should_keep_the_value_when_an_enum_value_is_unknown` |
 | 15 | Every member name, its order and nullability, and every enum value equal the approved tables. | A script outside the repository compares the fixtures and the constants with the Markdown tables; the run is recorded in `todo.md`. |
