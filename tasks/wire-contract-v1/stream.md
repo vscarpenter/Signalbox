@@ -110,6 +110,11 @@ the stream of every open page at the moment the operator stops the fleet.
 A committed write publishes the changed entity first and each affected card once at the end. Each is read after the commit
 (M1-49). **Default.** The timeline events written with it go between the two. The writer names the affected tasks; it never publishes by itself (M0-32).
 
+**Default.** A `task` event is published only for a card that the task list holds before the change or after it (`lifecycle.md`
+section 9.2). So the last change of a card that drops out of the list is still published, and so is a card that comes back into
+the list. A card that the list has left out and still leaves out gets no event. Where a row below says "every task", it means
+every such task.
+
 | Stored change | Published, in this order | From |
 |---|---|---|
 | A repository is registered | `repo`, then `repo_health`, because the snapshot has a health entity for every repository | M1-17, M1-09 |
@@ -303,6 +308,7 @@ for one `GET /api/v1/metrics` after each snapshot only if this document leaves t
 | A change of `waiterAttached` alone is published, as the escalation without its card | 3.2 | This document. M2-08 publishes a change of `resolvable` only. | Without it an open page shows a waiter that is gone, or none where one waits. With it an open hook gate costs two events in each wait window. |
 | A new `lastCheckedAt` waits for the next event of the card | 3.2 | M2-51 publishes the card only when the value of the badge changes; the wording for the time is this document's. | An event for each gated tool call. |
 | Timeline events go out before the cards of the same write | 3.2 | This document. M1-49 fixes only the changed row before the cards. | Nothing for a client: it keys every entity by id. |
+| A `task` event only for a card that the list holds before or after the change | 3.2 | This document. `lifecycle.md` section 9.2 says which cards the list leaves out and does not speak of events. | Without it every change of a card that the list leaves out brings the card back on an open page until its next snapshot, and a freeze publishes an event for each stored card, however old, against the buffer of section 2.5. |
 | No removal event; a purge ends the streams | 3.3 | This document. M2-62 asks whether this file defines removals. | Without the end of the streams a purged card stays on an open page until its next reconnect. |
 | Back-off from 1 s, doubled, at most 30 s | 4.2 | This document. M0-38 asks for a cap and names no number. | Another start value moves the moment a page reads "offline". |
 

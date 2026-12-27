@@ -307,7 +307,8 @@ Nothing here blocks this task. Each item is a rule of these documents that the c
 
 2026-12-26 22:22 PST: the three documents and the corrections exist on `docs/spec-wire-routes`. The 14 findings of the review,
 the 5 findings of the verification and the 5 points of the final verification are fixed. The runs on `a4e1f6f` and on these notes
-are the fixer's own; nobody else has read the commits of round 3 yet. Nothing is pushed or merged.
+were the fixer's own. The orchestrating session then read the three commits of round 3 against the five points and ran every
+check again, with the same results, and added the rule of open decision 4. Nothing is pushed.
 
 ## Open decisions
 
@@ -318,18 +319,20 @@ For the owner at gate M0-18:
    required checks, the thresholds for stale and offline, and removing a repository.
 3. The status of ADR-0005.
 
-For the orchestrating session, before M1-49 starts:
+Settled by the orchestrating session after round 3, as a default for the gate:
 
-4. Which cards does a change of a whole repository publish? `stream.md` section 3.2 publishes `task` for every task of a
-   repository after a change of its policy, and for every task in the scope of a repo or fleet hold. Read as written, that
-   includes the cards that the list leaves out. A client adds a card it does not know (section 4.1), so such a card comes back
-   on an open page until the next snapshot. No card row is deleted except by a purge, so the number of these events also grows
-   with the age of the database, against a buffer of 1024 events (section 2.5). Needs decision: whether the two rows mean the
-   listed cards only.
+4. Which cards does a change publish? `stream.md` section 3.2 published `task` for every task of a repository after a change of
+   its policy, and for every task in the scope of a repo or fleet hold. Read as written, that included the cards that the list
+   leaves out, and the same held for any single change of such a card, for example a new HEAD of the default branch. A client
+   adds a card it does not know (section 4.1), so such a card came back on an open page. Section 3.2 now has the rule, marked
+   as a default: a `task` event only for a card that the list holds before the change or after it. Section 6 has its row.
+   Follow-up for M1-49 and M0-32: the publisher has to know whether a card was listed before the write.
 
 For later specs: `routes.md` section 10 lists what M0-14, M0-13, M2-01 and M2-39 have to settle, `SCOPE_FROZEN` among them.
 
 ## Next action
 
-The orchestrating session reads the diff `6a3e8b5..HEAD`, runs the checks again and merges the branch into `develop`. After that
+The orchestrating session read the diff `6a3e8b5..61a7de0` against the five points of the final verification, found each
+closed, ran the checks again and added the rule of open decision 4 in a commit of its own. That last commit was read by
+nobody else: the review of all area specs before gate M0-18 covers it. Next: merge the branch into `develop`. After that
 M0-14 can build on the documents, and gate M0-18 decides.
