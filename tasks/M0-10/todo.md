@@ -197,7 +197,7 @@ None exist to run. This worktree has no `go.mod`, no Go code, no `Makefile`, no 
 
 ## Review
 
-An independent reviewer examined commit `b3cff5f` and reported 14 findings: 3 blocking, 10 important and 1 nit. Each was checked against the files, the plan and, where possible, a run on this machine before anything was changed. Thirteen are corrected in `tasks/wire-contract-v1/spec.md` by commit `d050d18`. One is declined as a change of shape and recorded as a default for the owner. The two decision records are unchanged.
+An independent reviewer examined commit `b3cff5f` and reported 14 findings: 3 blocking, 10 important and 1 nit. Each was checked against the files, the plan and, where possible, a run on this machine before anything was changed. Thirteen are corrected in `tasks/wire-contract-v1/spec.md` by commit `d050d18`. One is declined as a change of shape and recorded as a default for the owner. The two decision records are unchanged. Commit `d1a8606` closes three gaps that a second pass over the corrections found ("Second pass" below).
 
 | Finding | Severity | Action | Evidence |
 |---|---|---|---|
@@ -261,14 +261,14 @@ So the two forms the plan names, `--name-only -z` and `-r -M --numstat -z`, prin
 
 ### Green run after the review
 
-Recorded on 2026-12-26 on the files of commit `d050d18`. SHA-256 values begin `64ce8289` (`spec.md`), `09bfba0d` (ADR-0004) and `e8b5698c` (ADR-0016); the two records are unchanged.
+Recorded on 2026-12-26 on the files of commit `d1a8606`. SHA-256 values begin `3ae4fe5c` (`spec.md`), `09bfba0d` (ADR-0004) and `e8b5698c` (ADR-0016); the two records are unchanged. The same five rows were run before on the files of `d050d18` (`spec.md` then began `64ce8289`), with the same results.
 
 | Check | Command | Result |
 |---|---|---|
 | The 29 checks | `python3 -I check_spec.py <worktree>` | exit 0, `29 of 29 checks pass; 67 types, 423 fields, 47 enums, 108 spec fields` |
 | Run G, one defect per case in a copy of the documents | `python3 -I mutation_run.py <worktree> <empty scratch directory>` | exit 0, `39 of 39 defects detected; 29 of 29 checks shown to fail` |
 | The commands of spec section 2.7, one by one | `python3 -I run_spec_commands.py <worktree>` | `8 of 8 commands exit 0` |
-| The four checks of `docs/adr/README.md` | `python3 -I adr_readme_checks.py <worktree> <main checkout> <empty scratch directory>` | `4 of 4 README checks print nothing`, with `develop` at `3bc7f12` |
+| The four checks of `docs/adr/README.md` | `python3 -I adr_readme_checks.py <worktree> <main checkout> <empty scratch directory>` | `4 of 4 README checks print nothing`, with `develop` at `08d08f7` |
 | Generated parts are current | `python3 -I finalize.py <worktree>` twice, with `sha256sum` after each run | the second run rewrote the same text: the checksums are equal |
 
 Run G has the 25 cases of run E and 14 new ones, at least one for each new check and one for the stricter rule: for example a whole object listed as derived, an acknowledged state that no row holds, a badge no card can have, two display rows that add to the same coverage count, an option effect without an action, a request without a stated answer, a non-nullable file status and an amendment that no longer cites its line.
@@ -277,13 +277,23 @@ Two earlier runs of the README checks in this session ended with `3 of 4 README 
 
 Counts after the review: `spec.md` has 2,760 lines, 67 types, 423 fields, 47 enums, 25 proposed amendments, 28 defaults, 9 unverified statements and 16 examples. One field was added (`MetricMoney.source`) and one removed (`EscalationWaitResponse.hookOutput`). Three enum members were added (`unpushed_commits`, `uncommitted_changes`, `answered_in_terminal`).
 
+### Second pass
+
+After `d050d18` the corrected text was read once more against the enums and against its own interim rules. Three statements were loose, and `d1a8606` corrects them. No check failed on them; the 29 checks and run G were run again afterwards (table above).
+
+| Found | Correction |
+|---|---|
+| The cost of a card is a sum over sessions, and the text gave no result for a session that reports tokens and never a cost. | `Cost.costMicroUsd` is null when a part of the sum is not known: a model without a price, as before, or such a session. `reason` says which. |
+| `CostSource` has the member `simulator`, and the rule for the weakest source named only the other two. | `Cost.source` and `MetricMoney.source` say that all spend has the source `simulator` in simulate mode. |
+| The runtime table of section 4.4 gave the badge `gate_offline` after a daemon start without the limit that section 7.3 sets. | It now says: once M2-51 derives the badge; before that the badge is `unverified` throughout. |
+
 ## Follow-ups
 
 No finding is deferred as a whole. Parts of the corrections belong to later tasks. Each is also in spec section 16 or 13.2.
 
 | Task | What it has to do | From |
 |---|---|---|
-| M0-11 (`routes.md`, `stream.md`) | Its card lists five corrections to this document. Four are made now: the repeated hook exchange, the grace period behind `resolvable`, `answered_in_terminal` and the two gate warnings. M0-11 verifies them instead of making them; its two `grep` checks pass on `d050d18`. The fifth is still to make: an audit value that carries a reason beside a known value. New for M0-11: the status code of an answer without a body. | R-3, R-9, R-13 |
+| M0-11 (`routes.md`, `stream.md`) | Its card lists five corrections to this document. Four are made now: the repeated hook exchange, the grace period behind `resolvable`, `answered_in_terminal` and the two gate warnings. M0-11 verifies them instead of making them; its two `grep` checks pass on the corrected document. The fifth is still to make: an audit value that carries a reason beside a known value. New for M0-11: the status code of an answer without a body. | R-3, R-9, R-13 |
 | M0-12 (`lifecycle.md`) | What a heartbeat does when it names a session that no upsert recorded. Whether `working` stays is no longer open. | R-4, R-14 |
 | M0-13 (store schema spec) | A key for spend events that keeps the sessions of one task apart, with the guard against a decrease inside one session. Columns for the stored members of section 4.4 and none for a derived or a runtime member. Whether `EnforcementEvidence.failMode` gets a column. | R-1, R-4 |
 | M0-15 (collectors spec) | The git command that yields a status for each changed file and the mapping to `FileStatus`. Which files have null counts. The days that `FleetMetrics.repoDays` holds. | R-10, R-11 |
@@ -302,7 +312,7 @@ No finding is deferred as a whole. Parts of the corrections belong to later task
 6. The spec is 2,760 lines. About 580 of them are the examples of section 15.
 7. Two review findings are corrected here although the plan's notes for implementers give the corrections to M0-11, "in a commit of their own": the gate warnings (R-3) and the hook wait, the grace period and `answered_in_terminal` (R-9). The review rated the first as blocking and called the others binding if M0-11 missed them, and the fixer's job is to correct a valid finding in this document. M0-11 now verifies these four points (Follow-ups).
 8. One review finding is declined as a change of shape (R-5). The document now states the behaviour and lists it as a default for the owner, which neither of the two changes the finding proposes does.
-9. The corrections go beyond the text of some findings where a fix opened a question next to it: the rule for a runner that starts its counters again (R-4), the badge of a hook session before M2-51 and of a simulated session (R-2), the order of two policy saves (R-7), and a table with the answer of every request, not only of the six the finding names (R-13).
+9. The corrections go beyond the text of some findings where a fix opened a question next to it: the rule for a runner that starts its counters again and the null cost of a sum with an unknown part (R-4), the badge of a hook session before M2-51 and of a simulated session (R-2), the order of two policy saves (R-7), and a table with the answer of every request, not only of the six the finding names (R-13).
 10. The check script has 29 checks and 39 defect cases. It is still in the scratch directory and not in the repository, as in deviation 3.
 
 ## Proposed lessons
@@ -311,7 +321,7 @@ None. `tasks/lessons.md` is not changed.
 
 ## Last verified state
 
-2026-12-26, after the review. `docs/spec-wire-entities` holds `b3cff5f` (the first version), `d050d18` (the corrections to `tasks/wire-contract-v1/spec.md`) and the commit that adds these notes. `spec.md` has 2,760 lines: 67 types, 423 fields, 47 enums, 25 proposed amendments, 28 defaults, 9 unverified statements and 16 examples. `docs/adr/0004-contract-source-of-truth.md` and `docs/adr/0016-wire-conventions.md` are as in `b3cff5f`. The green run under "Review" was taken on exactly these files: 29 of 29 checks pass, and each check fails on a defect aimed at it (39 of 39). Of the 14 review findings, 13 are corrected and 1 is declined with its evidence. Nothing is pushed, and no pull request is open.
+2026-12-26, after the review. `docs/spec-wire-entities` holds `b3cff5f` (the first version), `d050d18` and `d1a8606` (the corrections to `tasks/wire-contract-v1/spec.md`), and `286ea6b` with the commit after `d1a8606` (these notes). `spec.md` has 2,760 lines: 67 types, 423 fields, 47 enums, 25 proposed amendments, 28 defaults, 9 unverified statements and 16 examples. `docs/adr/0004-contract-source-of-truth.md` and `docs/adr/0016-wire-conventions.md` are as in `b3cff5f`. The green run under "Review" was taken on exactly these files: 29 of 29 checks pass, and each check fails on a defect aimed at it (39 of 39). Of the 14 review findings, 13 are corrected and 1 is declined with its evidence. Nothing is pushed, and no pull request is open.
 
 Not verified: the facts of the review about Claude Code and GitHub, as before; what git prints on a release other than 2.56.1; and whether the later tasks named under "Follow-ups" take up their parts.
 
@@ -340,4 +350,4 @@ For the plan:
 
 ## Next action
 
-A second look by the reviewer at `d050d18` and at the declined finding R-5. After that M0-11 (`routes.md`, `stream.md`) and M0-12 (`lifecycle.md`) build on this document, and the owner approves or changes the area spec at gate M0-18, with the open decisions above.
+A second look by the reviewer at `d050d18` and `d1a8606`, and at the declined finding R-5. After that M0-11 (`routes.md`, `stream.md`) and M0-12 (`lifecycle.md`) build on this document, and the owner approves or changes the area spec at gate M0-18, with the open decisions above.
