@@ -33,6 +33,7 @@ hook and installer specs (M2-39, M2-40) rest on observed Claude Code behaviour.
 - [x] Project checks; self-review; staged diff inspected; commit
 - [x] Independent review; findings R-1 to R-9 fixed, see Review
 - [x] Verification of `e49f728`; findings V-1 to V-5 fixed, see Review
+- [x] Final verification of `5cf0a5f`; its five points closed, see After the final verification
 
 ## Acceptance criteria
 
@@ -45,7 +46,8 @@ hook and installer specs (M2-39, M2-40) rest on observed Claude Code behaviour.
    points at this checkout except to build the recorder.
 5. The fixture repository, the settings files and the recording directory lie outside this checkout. The person checks
    the recording directory with `git -C <directory> rev-parse --is-inside-work-tree`, which must fail.
-6. The fixture settings example is valid JSON.
+6. The fixture settings example is valid JSON. The card also wants a mark on every flag and field that the review does not
+   quote. The document does not use that mark; see Deviations.
 7. The spend cap step names an amount, says when to stop, and relies on no enforcement by the CLI.
 8. Every statement about Claude Code cites a finding id or a documentation page with its section and the date read, or
    is marked as a question that the spike answers.
@@ -174,12 +176,47 @@ All on 2026-12-26, in this worktree, by the author of the change, and again afte
 - `grep -nE 'claude (-p|--settings|--setting-sources|--version)'`: ten hits. Each is a command or a note for the person.
 - `grep -n '~/.claude'`: no hit.
 - The link loop of M0-02 with `docs/manual/` as the base: prints nothing.
-- 91 cited sections: each is a heading of its page as downloaded on 2026-12-26. This shows that the sections exist. It does
+- 92 cited sections: each is a heading of its page as downloaded on 2026-12-26. This shows that the sections exist. It does
   not show that every statement has a source, or that a section says what it is cited for. A script checked the second point
   for the sources that V-1 and V-2 added or changed. The first rests on reading the text, by the verifier and by the fixer.
 - The run of all `sh` blocks with the stand-in, again after the fixes: 61 sessions, `SPIKE_ROOT` gone, the evidence in place.
 - `gofmt -l cmd internal tools`: nothing. `go vet ./...`, `go build ./...`, `go test -race -count=1 ./...`,
   `CGO_ENABLED=0 go build -o /dev/null ./cmd/signalbox`, `make fmt-check`, `make recorder`: pass. No Go file changed.
+
+## After the final verification
+
+The final verification of `5cf0a5f` on 2026-12-26 passed, with five NIT points. Each was confirmed first. Points 1 and 2 have a
+script, `points.py`, in the scratch directory; it is not committed. It takes the snippets out of the document and runs them
+with a stand-in for `claude` that only logs its arguments.
+
+    $ python3 -I points.py <5cf0a5f>      # before the changes
+    13 failed                             # exit 1, 26 checks
+    $ python3 -I points.py <worktree>     # after the changes
+    0 failed                              # exit 0, 27 checks, one more for the new block
+
+1. Preparation step 9, item 2: "remove its line" broke `record.json` when the event was the last entry. A block below the list
+   now takes the entry out with `jq`, and `jq '.hooks | length'` checks the file.
+   - Red: without the line of `Notification`, `jq: parse error: Expected another key-value pair at line 16, column 3`, and all
+     15 copies of step 6 are empty. Without any one of the other thirteen lines, 13.
+   - Green: 13 for each of the fourteen events, and no copy is empty. Pasted with the placeholder `EVENT`, the block takes
+     nothing out and prints 14.
+2. `s1-worktree` and `s2-removed` start `claude` directly. Both lines now have the `--debug-file` of `session`, with its guard.
+   - Red: with `SIGNALBOX_RECORD_DIR` unset or empty the stand-in started, in `s1-worktree` without a debug log and in
+     `s2-removed` with `/debug.log`.
+   - Green: it does not start, and bash says `run scenario first`. With the variable set, the log is `debug-<time>.log` in the
+     scenario directory. Both hold in a script and in an interactive bash.
+   - The latency figures of S5 now include `s1-worktree`, whose hooks are the recorder too.
+3. S1 step 13: the message id on several lines cites finding V1-08, and the subagent file cites the Claude directory page,
+   "Cleaned up automatically". Both say so. V1-08 was read on the branch `chore/track-agent-setup`, the only one that has the
+   review.
+4. S2 step 3: "Accept the trust dialog if it appears". It may not: the trust of a worktree is stored for the main checkout
+   (permissions page, "Project allow rules and workspace trust"), and S1 step 5 accepted it in the linked worktree.
+5. These notes: criterion 6 and a new entry under Deviations. The point said that every flag cites a page. Four do not, and the
+   entry names them.
+
+Run again after the changes: `check.py` 170 checks (one more block), `review_checks.py` 21 and `verify_checks.py` 71, all with 0
+failed; the run of all `sh` blocks with the stand-in, 61 sessions, all with a debug log; the greps and the link loop of Checks.
+No Go file changed, so the Go checks were not run again.
 
 ## Requirements and where they are met
 
@@ -208,19 +245,25 @@ All on 2026-12-26, in this worktree, by the author of the change, and again afte
 
 ## Deviations
 
-- Size: the card expects about 400 lines, and the document has 1,414 lines. It holds the full commands, the helper functions
+- Size: the card expects about 400 lines, and the document has 1,426 lines. It holds the full commands, the helper functions
   and one row for each of the 39 questions. No split point was named, so it stays one file.
 - The run is much longer than the "about an hour" that the plan gives gate M0-42.
 - The checklist copies transcripts from the paths that the recordings name. Those files lie in Claude Code's own
   directory. The step reads them there and changes nothing. The card asks for the four kinds of transcript, and also
   wants no step that reads that directory; the document never names the directory.
+- The card wants a flag or field that the review does not quote marked "unverified: copy it from the hooks reference and
+  save that page with the evidence". The document does not use that mark. It names a page and section next to the text about
+  `statusLine`, `--strict-mcp-config`, `--debug-file`, `--mcp-config` and `--allowedTools` (Preparation steps 4 and 6). The
+  flags `--permission-mode`, `--output-format`, `--resume` and `--model` stand in commands without a source of their own. All
+  eight flags are in the CLI reference, "CLI flags", as downloaded on 2026-12-26. Step 8 saves the hooks reference only.
 - Waking an idle session with `asyncRewake` is documented. S4-Q5 still asks it, for the text and the events of the wake.
 
 ## Resuming From Here
 
-- Last verified state: 2026-12-26, branch `docs/claude-spike-checklist`, on top of `3bc7f12`. The checks above ran on the
-  text with the fixes of the verification (V-1 to V-5), which are the third commit of this branch. Nothing is pushed.
+- Last verified state: 2026-12-26, 21:55 PST, branch `docs/claude-spike-checklist`, on top of `3bc7f12`. The checks named in
+  "After the final verification" ran on the text of the fourth commit of this branch. These notes are the fifth. Nothing is
+  pushed.
 - Open decisions, none of which blocks this task:
   - The spend cap, by the owner, before gate M0-42.
   - Whether the person runs all of S1 at the gate, or first the spikes that can change the design (S2, S3 and S4).
-- Next action: the verification of the fixes V-1 to V-5 and the merge into `develop`.
+- Next action: the merge into `develop`.
