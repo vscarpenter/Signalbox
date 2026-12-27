@@ -133,7 +133,7 @@ The numbers are those of the whole in the spec of M0-24. Tests are in `internal/
   `should_tell_damage_from_a_lock_and_a_missing_file_when_sqlite_answers_with_an_error`,
   `should_return_the_error_of_the_context_when_it_ends_during_the_check`
 - At `453cd4b` the Go files equal those of `d4cb787`, the last commit of `feat/store-open` with the whole. After it only the
-  tests and `internal/store/damage.go`, `checks.go` and `store.go` change, for the findings of the verification.
+  tests, `internal/store/damage.go` and a comment in `store.go` change, for the findings of the verification.
 - Check by hand: both blocks of section 8.3 of the area spec, as they are in the text, in `sh`, `bash` and an Almquist shell,
   with a space in the path. A good backup comes back with every row. For a bad one no file is moved, except for a damaged
   page in the block without `sqlite3`. A second round with the older backup works.
