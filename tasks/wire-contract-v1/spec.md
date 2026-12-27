@@ -41,7 +41,7 @@ Each type has one table with these columns:
 | Spec 3 | `kept`: same member name, JSON type and nullability as in Spec 3. `changed`: renamed, moved, retyped or nullability changed. `new`: not in Spec 3. Section 10 gives the reason for every Spec 3 field. |
 | Meaning | What the value is, its unit, its limit and its default. |
 
-Counts: 108 spec section 3 fields (49 kept, 55 changed, 4 dropped); 67 v1 types with 423 fields (311 new); 47 enums.
+Counts: 108 spec section 3 fields (49 kept, 55 changed, 4 dropped); 67 v1 types with 424 fields (312 new); 47 enums.
 
 A statement marked **unverified** was not checked in this task. Section 14 lists each one with the spike or
 task that settles it. A value marked **default** was chosen by this document or by the plan and waits for the
@@ -476,11 +476,12 @@ The tables name members, not whole objects: `Control`, `FreezeState`, `Enforceme
 | `Enforcement.badge`, `Enforcement.lastCheckedAt` | The mode, and the evidence of the live sessions, which is runtime state (M2-51). |
 | `TaskCard.capabilities` | The live sessions and the capability matrix (M2-17). |
 | `TaskCard.blastRadius` | The collected diff and the repository's protected globs (section 9.3). |
+| `TaskCard.inTaskList` | The list rule of `lifecycle.md` section 9.2, read on the daemon's clock. |
 | `CheckProof.matchesHead` | `commitSha` equals the task's `headSha`. |
 | `Escalation.gate` | The merge gate, evaluated on the checks and on the pinned commit (M2-12). |
 | `Escalation.resolvable`, `Escalation.allowedActions`, `Escalation.unresolvableReason`, `Escalation.resolutionChannel` | The resolution matrix, and the waiter registry, which is runtime state (M2-08). |
 | `RepoHealth.localOnly` | `github.state` is not `ok`. |
-| Every `FleetMetrics` figure | Recorded merges and spend events (M1-29). |
+| Every `FleetMetrics` figure | Recorded merges, spend events, the daily budgets of the repositories and the resolved merge reviews. Whether a merge figure is known follows from the GitHub identity of the repository, the state of its GitHub collector and the period that its merge listing covers (M1-29, M2-13). |
 
 These members are stored, although they sit beside derived ones. Each records something that happened, and
 the rows in force do not give it:
@@ -577,7 +578,7 @@ Each field of each type table appears in exactly one cell.
 | `AuditValue` | - | - | all | - | - | - |
 | `RepoHealth` | - | - | `git`, `github` | `repoId`, `localOnly`, `updatedAt` | - | - |
 | `CollectorHealth` | - | - | all | - | - | - |
-| `TaskCard` | `budgetCapMicroUsd` | `harness`, `title`, `currentStep`, `lastAction` | `branch`, `worktreePath`, `headSha`, `diffStat`, `pullRequest` | `id`, `repoId`, `source`, `stage`, `turnState`, `healthState`, `healthFlags`, `enforcement`, `capabilities`, `lastActionAt`, `lastHeartbeatAt`, `startedAt`, `completedAt`, `blastRadius`, `openEscalationIds`, `effectiveCapMicroUsd`, `claimedPaths`, `conflictingTaskIds` | - | `agent`, `sessions`, `control`, `checks`, `cost` |
+| `TaskCard` | `budgetCapMicroUsd` | `harness`, `title`, `currentStep`, `lastAction` | `branch`, `worktreePath`, `headSha`, `diffStat`, `pullRequest` | `id`, `repoId`, `source`, `stage`, `turnState`, `healthState`, `healthFlags`, `enforcement`, `capabilities`, `lastActionAt`, `lastHeartbeatAt`, `startedAt`, `completedAt`, `blastRadius`, `openEscalationIds`, `effectiveCapMicroUsd`, `claimedPaths`, `conflictingTaskIds`, `inTaskList` | - | `agent`, `sessions`, `control`, `checks`, `cost` |
 | `AgentIdentity` | - | `agentId`, `agentRole` | `gitAuthorName`, `gitAuthorEmail`, `githubActor`, `isPersonalAccount` | `tokenScopeSummary` | - | - |
 | `Session` | - | `harness`, `harnessSessionId`, `agentId`, `agentType`, `cwd`, `permissionMode`, `model` | - | `id`, `taskId`, `repoId`, `source`, `parentSessionId`, `turnState`, `startedAt`, `lastEventAt`, `endedAt` | - | `evidence` |
 | `EnforcementEvidence` | - | `hookVersion`, `cliVersion`, `failMode` | - | `lastHookEventAt`, `lastGateEventAt`, `gateRoundTripSeen` | - | - |
@@ -708,7 +709,10 @@ Returned by the meta route without a credential, and sent with every snapshot.
 The five figures of the header strip (L388) and the per-repository rows of the Guardrails view (L436). The
 formulas are in the collectors spec (M0-15); this table fixes the shape. A figure is never a bare number: it
 says whether it is known, and a money figure also says where its cost comes from (`MetricMoney.source`), so
-that a client can show an estimate as estimated (D-15).
+that a client can show an estimate as estimated (D-15). The metrics route takes a `repoId`
+(`routes.md` section 3.3). With it, every figure is computed over that repository alone, and `repoDays`
+holds its rows only (M1-29). The snapshot and the `metrics` event always carry the figures over all
+repositories.
 
 | Field | Type | Null | Owner | Spec 3 | Meaning |
 |---|---|---|---|---|---|
@@ -872,7 +876,7 @@ event, so a failing collector does not rewrite the repository.
 | `repoId` | `RepoID` | no | server | new | The repository. |
 | `git` | `CollectorHealth` | no | collector | new | The git collector. |
 | `github` | `CollectorHealth` | no | collector | new | The GitHub collector. `unavailable` for a repository without a GitHub identity. |
-| `localOnly` | `boolean` | no | server | new | Derived: true when `github.state` is not `ok`. Remote checks then show as `missing`, never as `pass`. |
+| `localOnly` | `boolean` | no | server | new | Derived: true when `github.state` is not `ok`. Remote checks then show as `missing`, never as `pass`: the GitHub collector stores them so (M1-24). That is a change of the checks, so the cards are published (`stream.md` section 3.2). No member of a card is derived from `localOnly`. |
 | `updatedAt` | `Timestamp` | no | server | new | When this entity last changed. |
 
 #### CollectorHealth
@@ -920,12 +924,13 @@ registered repository, worktree and branch (D-06; `lifecycle.md`).
 | `diffStat` | `DiffStat` | no | collector | kept | Statistics of the change against the base. |
 | `blastRadius` | `BlastRadius` | yes | server | changed | Derived from the diff (section 9.3). Null while `diffStat.basis` is `unknown`. |
 | `openEscalationIds` | `EscalationID[]` | no | server | changed | The open escalations of the task, oldest first. Replaces `activeEscalationId`. |
-| `pullRequest` | `PullRequest` | yes | collector | new | The open or last pull request of the branch. Null when none is known or the repository is local-only. |
+| `pullRequest` | `PullRequest` | yes | collector | new | The open or last pull request of the branch. Null when none is known, as for a repository without a GitHub identity. **Default.** While the GitHub collector fails, the card keeps the last pull request it read (M1-23), and a client marks it as last known while `RepoHealth.localOnly` of its repository is true. |
 | `cost` | `Cost` | no | nested | new | Tokens and cost of the task, added up over its sessions, with their provenance. |
 | `budgetCapMicroUsd` | `MicroUSD` | yes | operator | changed | The cap of this task. Null means the repository's task budget applies. |
 | `effectiveCapMicroUsd` | `MicroUSD` | yes | server | new | Derived (section 4.4). Null means no cap applies. |
 | `claimedPaths` | `string[]` | no | server | kept | Always empty in V1: explicit claims arrive in M3-02. |
 | `conflictingTaskIds` | `TaskID[]` | no | server | kept | Derived: tasks of the same repository that changed a path this task also changed. Ordered by id. |
+| `inTaskList` | `boolean` | no | server | new | Derived: true while the snapshot and the task list hold the card (`lifecycle.md` section 9.2), so every card of `Snapshot.tasks` and `TaskList.tasks` has true. False stands only in a `task` event and in an answer that carries one card: the card has left the list, or it was read by its id while the list leaves it out. A client removes a card with false from its store (`stream.md` section 4.1). The member is a **default** of this document. |
 
 #### AgentIdentity
 
@@ -1413,7 +1418,7 @@ holds no copy of the rule.
 | Field | Type | Null | Owner | Spec 3 | Meaning |
 |---|---|---|---|---|---|
 | `id` | `EventID` | no | server | kept | Made by the server. |
-| `scope` | `Scope` | no | server | new | `task`, `repo` or `fleet`. A fleet freeze is one event of scope `fleet`. |
+| `scope` | `Scope` | no | server | new | `task`, `repo` or `fleet`. A hold of scope `repo` or `fleet` records one event of scope `task` for each covered task that is not finished, and so does its release (M2-14). It records no event of its own scope. No V1 task records an event of scope `fleet`; the value is kept for a later one. |
 | `repoId` | `RepoID` | yes | server | changed | Null for scope `fleet`. |
 | `taskId` | `TaskID` | yes | server | changed | Null for scope `repo` and `fleet`. |
 | `type` | `TimelineEventType` | no | server | kept | The enum gains `escalation_expired`. |
@@ -1467,17 +1472,17 @@ runner owns.
 | `worktreePath` | `string` | yes | ingest | new | The runner's working directory. Required when `taskId` is null. It is a lookup key among the enumerated worktrees of registered repositories, never a place to run git (section 3.9). A path in no registered repository is refused with the code that tells the caller to register it. |
 | `harness` | `string` | no | ingest | new | The runner's harness name (section 3.2). A reserved value is refused: `claude-code`, `simulator` or `unmanaged`. The refusal of the first two is a **default** of this document: the plan names no rule, and the resolution matrix reads the harness (M2-08). |
 | `harnessSessionId` | `string` | yes | ingest | new | The runner's session id. Null means that the client key names the session: one session per client key. A runner that starts counting its spend again from 0 sends a new value here first (see `HeartbeatRequest`). |
-| `agentId` | `string` | yes | ingest | new | Null leaves the stored value. |
-| `agentRole` | `string` | yes | ingest | new | Null leaves the stored value. |
+| `agentId` | `string` | yes | ingest | new | Null leaves the value that the same client key declared before. It never takes over what another runner declared: the card shows the identity of one session (`lifecycle.md` SE-5). |
+| `agentRole` | `string` | yes | ingest | new | Null leaves the value that the same client key declared before. It never takes over what another runner declared: the card shows the identity of one session (`lifecycle.md` SE-5). |
 | `title` | `string` | yes | ingest | new | Null leaves the stored value or the default. |
 | `stage` | `ReportedStage` | yes | ingest | new | A report to the lifecycle reducer, not an assignment. Null reports nothing. `lifecycle.md` says what each report does in each stage. |
 | `enforcementMode` | `EnforcementMode` | yes | ingest | new | What the runner declares it supports. Only null and `advisory_only` are accepted. `webhook` and `process_signal` are reserved, and `enforced_hook` is never self-declared: each is a validation error (M2-06; review V1-11). |
 
-Guarded members of `TaskUpsertRequest` (27; each is a validation error that names it): `id`, `repoId`,
+Guarded members of `TaskUpsertRequest` (28; each is a validation error that names it): `id`, `repoId`,
 `source`, `branch`, `headSha`, `agent`, `sessions`, `turnState`, `control`, `healthState`, `healthFlags`,
 `enforcement`, `capabilities`, `lastActionAt`, `lastHeartbeatAt`, `startedAt`, `completedAt`, `checks`,
 `diffStat`, `blastRadius`, `openEscalationIds`, `pullRequest`, `cost`, `budgetCapMicroUsd`,
-`effectiveCapMicroUsd`, `claimedPaths`, `conflictingTaskIds`.
+`effectiveCapMicroUsd`, `claimedPaths`, `conflictingTaskIds`, `inTaskList`.
 
 The list is every member of `TaskCard` that `ingest` does not own and that this type lacks. `currentStep` and
 `lastAction` are `ingest` fields of the heartbeat; in an upsert they are unknown members, counted and without
@@ -1510,11 +1515,11 @@ that reports less than the same session reported before is refused as a whole.
 | `tokens` | `TokenCounts` | yes | ingest | new | Token counts of the session, cumulative since it started. Null reports none. A class lower than the newest value of the same session is a validation error; equal values are accepted. |
 | `costMicroUsd` | `MicroUSD` | yes | ingest | new | Cost of the session, cumulative since it started. Null reports none. Lower than the newest value of the same session is a validation error. Stored as a spend event with provenance `runner_reported`. |
 
-Guarded members of `HeartbeatRequest` (29; each is a validation error that names it): `id`, `repoId`,
+Guarded members of `HeartbeatRequest` (30; each is a validation error that names it): `id`, `repoId`,
 `source`, `branch`, `worktreePath`, `headSha`, `agent`, `sessions`, `stage`, `turnState`, `control`,
 `healthState`, `healthFlags`, `enforcement`, `capabilities`, `lastActionAt`, `lastHeartbeatAt`, `startedAt`,
 `completedAt`, `checks`, `diffStat`, `blastRadius`, `openEscalationIds`, `pullRequest`, `cost`,
-`budgetCapMicroUsd`, `effectiveCapMicroUsd`, `claimedPaths`, `conflictingTaskIds`.
+`budgetCapMicroUsd`, `effectiveCapMicroUsd`, `claimedPaths`, `conflictingTaskIds`, `inTaskList`.
 
 The rule is the same as for the upsert. `headSha` is in the list: the heartbeat of Spec 3 carried it (L338),
 and in v1 only the daemon reads HEAD (section 5.2, rule 3). Review V3-16 would still let a runner report it
@@ -1539,14 +1544,15 @@ for display; leaving it out is a **default** of this document (section 13).
 
 #### EscalationOpenRequest
 
-Opens an escalation, or returns the one already open for the same key. The server sets urgency, risk level and
-blast radius (section 9); the request has no member for them.
+Opens an escalation, or returns the one that exists for the same key, whatever its status is now (`routes.md`
+section 3.4). The server sets urgency, risk level and blast radius (section 9); the request has no member for
+them.
 
 | Field | Type | Null | Owner | Spec 3 | Meaning |
 |---|---|---|---|---|---|
 | `clientKey` | `string` | yes | ingest | new | Idempotency key of the open (section 3.2). Required unless both `harnessSessionId` and `toolCallId` are given; the pair is then the key. |
-| `harnessSessionId` | `string` | yes | ingest | new | The session that asks. |
-| `toolCallId` | `string` | yes | ingest | new | The tool call the ask is about. |
+| `harnessSessionId` | `string` | yes | ingest | new | The session that asks. Required when `toolCallId` is given, also beside a `clientKey`: a tool call is known only within its session. Missing is then a validation error that names `harnessSessionId`. This rule is a **default** of this document (section 13.2). |
+| `toolCallId` | `string` | yes | ingest | new | The tool call the ask is about. It needs a `harnessSessionId`. |
 | `taskId` | `TaskID` | yes | ingest | new | The task. Null opens an escalation of scope `repo`. |
 | `repoId` | `RepoID` | yes | ingest | new | Required when `taskId` is null. Otherwise null or the task's repository. |
 | `kind` | `EscalationKind` | no | ingest | new | `merge_review` is refused: the daemon opens merge reviews (D-13). |
@@ -2050,7 +2056,7 @@ and for every member name v1 renames.
 | A-14 | L187 to L197 | `CheckProof`: add `source`, `taskId` and `matchesHead`; `url` nullable; `required` derived by the server. Behaviour: a proof that a runner reports is labelled as such and does not satisfy the merge gate. | V3-15, D-14 |
 | A-15 | L199 to L205 | `EscalationOption`: add `effect` and `budgetCapMicroUsd`; `payload` and `style` nullable; `style` is a hint; at most five options. Behaviour: choosing an option resolves the escalation with the action of the option, which the escalation must allow (section 8.3). | V2-20, V3-17, V3-22 |
 | A-16 | L207 to L227 | `Escalation`: add `reason`, `scope`, `origin`, `links`, `request`, `toolCallPin`, `gate`, `gateDeadlineAt`, `waiterAttached`, `resolvable`, `allowedActions`, `unresolvableReason`, `resolutionChannel`, `expiryOutcome` and `expiredAt`; `taskId`, `suggestedReply`, `resolvedAt` and `resolution` nullable; drop the status `overridden`; `urgency`, `blastRadius` and `expectedHeadSha` set by the server; hard limits on text (L214). The resolution gains `optionId`, `reviewedHeadSha` and `deliveredAt`, its `note` is nullable, and its `actor` is set by the server. Behaviour: L218 requires `expectedHeadSha` for every permission; in v1 a permission is pinned to its tool call, and carries a commit only when the call publishes HEAD (D-13). The merge gate reports its blockers and warnings by kind, with `unpushed_commits` and `uncommitted_changes` as warnings. An expired escalation names its outcome, with `answered_in_terminal` for a prompt answered in the terminal first. | V1-01, V1-09, V2-08, V2-20, V3-02, V3-22, V3-25, D-13 |
-| A-17 | L229 to L259 | `AgentTaskCard` becomes `TaskCard`, a read model no request can send. Changes: A-04, A-05, A-09 and A-12; `branch`, `currentStep`, `lastAction`, `lastActionAt`, `lastHeartbeatAt` and `blastRadius` nullable; `source`, `sessions`, `turnState`, `capabilities` and `effectiveCapMicroUsd` added; `activeEscalationId` becomes `openEscalationIds`; `prUrl` and `prNumber` become `pullRequest`; `tokensIn`, `tokensOut` and `costUsd` become `cost` with four token classes and a source; `budgetCapUsd` becomes `budgetCapMicroUsd`; `completedAt` nullable. Behaviour: `claimedPaths` is always empty in V1, where L257 has explicit or inferred globs; explicit claims arrive with M3-02, and `conflictingTaskIds` is derived from the changed paths. `cost` is the sum over the sessions of the task. | V2-10, V2-11, V2-14, V1-08, V3-01 |
+| A-17 | L229 to L259 | `AgentTaskCard` becomes `TaskCard`, a read model no request can send. Changes: A-04, A-05, A-09 and A-12; `branch`, `currentStep`, `lastAction`, `lastActionAt`, `lastHeartbeatAt` and `blastRadius` nullable; `source`, `sessions`, `turnState`, `capabilities`, `effectiveCapMicroUsd` and `inTaskList` added; `activeEscalationId` becomes `openEscalationIds`; `prUrl` and `prNumber` become `pullRequest`; `tokensIn`, `tokensOut` and `costUsd` become `cost` with four token classes and a source; `budgetCapUsd` becomes `budgetCapMicroUsd`; `completedAt` nullable. Behaviour: `claimedPaths` is always empty in V1, where L257 has explicit or inferred globs; explicit claims arrive with M3-02, and `conflictingTaskIds` is derived from the changed paths. `cost` is the sum over the sessions of the task. | V2-10, V2-11, V2-14, V1-08, V3-01 |
 | A-18 | L261 to L271 | `SwarmControlAction` is replaced by two request types: resolve an escalation (option id or action, note, reviewed commit) and apply or release a hold (intent, scope `task`, `repo` or `fleet`, typed target, note, seen sequence). The server sets actor and time. Behaviour: `kill` is accepted for scope `task` only, where L265 allows it for every scope and L268 speaks of a fleet kill; V1 has no kill of a repository or of the fleet (D-12). `resume` releases one hold, named by its id, and a task runs again when no hold covers it. A note is required for `override`, for a built-in `reply`, and for a pause of scope `repo` or `fleet`; L268 names `override` and the fleet pause and kill only. A request whose `seenSequence` is stale is refused. | V2-04, V2-18, V3-13, D-12 |
 | A-19 | L273 to L290 | `TimelineEvent`: add `scope`; `repoId` and `taskId` nullable; `metadata` replaced by the typed `escalationId`; add the type `escalation_expired`. | V2-11 |
 | A-20 | L140 to L291 | Add the types of this contract that Spec 3 lacks: `Session`, `EnforcementEvidence`, `ServerMeta`, `FreezeState`, `Hold`, `ControlCommand`, `Capability`, `FleetMetrics`, `RepoDayMetrics`, `RepoHealth`, `TaskDiff`, `FilePatch` and the request and response types of section 8. | V2-01, V2-10, V2-11 |
@@ -2126,6 +2132,8 @@ changes it there.
 | The four identity values the daemon reads stay inside `agent`, so a card without a session does not show them | 7.3 | The card of M1-26 keeps them there and wants no new wire field after the freeze; the board of M1-36 shows no login marker on a card with a null agent. Review V3-20 puts the warning on the repository. | Moving `gitAuthorName`, `gitAuthorEmail`, `githubActor` and `isPersonalAccount` to the card, or the last two to `PullRequest`, shows them for an unmanaged worktree. That changes `AgentIdentity`, `TaskCard`, section 10.1, the card of M1-26 and the null-agent tests of M1-08 and M1-36, and it is breaking after the freeze. |
 | A hook session whose evidence nobody derives yet has the badge `unverified`; a simulated session counts as the kind of session it stands for | 7.3 | This document. M2-17 and M2-51 give the rules of a live daemon; neither names the time before M2-51 or a simulated session. | Another interim badge changes fixtures and the unit tests of M2-51. No shape changes. |
 | The cost of a card is the sum over its sessions of what each spent while it was attached to the card; `Cost.source` and `MetricMoney.source` name the weakest source that contributes | 7.3 | This document. The plan lets counters start again with a new session (M1-07) and leaves the key of a spend event to the store spec (M0-13). | With counters per task, a second or a restarted runner session on a card is refused; `TaskUpsertResponse` would then have to return the stored totals. |
+| `TaskCard.inTaskList` says whether the snapshot and the task list hold the card; the change that takes a card out of the list is sent with the value false | 7.3 | This document, from its review. `lifecycle.md` section 9.2 leaves cards out, and `stream.md` section 3.2 sends no event for a card that stays out. | Without the member an open page keeps a card that left the list and gets no further event for it. A removal event in its place is a new event name whose data is no whole entity (ADR-0005). |
+| While the GitHub collector fails, a card keeps the last pull request it read, and a client marks it from `RepoHealth.localOnly` | 7.3 | The card of M1-23 keeps the attached facts when `gh` is unavailable, and the store spec leaves a value that a source could not read as it was. L351 speaks of checks only. | With null in local-only mode the member is derived: a change of `localOnly` publishes every card of the repository, and a card in review loses its link at each failed poll. |
 | `sensitivePathsTouched` lists at most 50 paths | 7.5 | This document | A number. |
 | An unknown risk is a null blast radius on the card; `riskLevel` is never null | 7.5 | This document. The card of M1-01 words it as a nullable risk level with a reason. | With a nullable `riskLevel`, the type of an escalation allows a null level too, and the approval path of D-13 has to handle it. |
 | An escalation has at most 5 links and carries the tool input as JSON text | 7.6 | This document. The cap of five options is from the review and M2-07. | Another cap is a number. An input as a JSON value needs an untyped member, which the generator of ADR-0004 refuses. |
@@ -2135,6 +2143,7 @@ changes it there.
 | One check report carries 1 to 50 checks | 8.1 | This document | A number. |
 | The heartbeat has no `headSha` | 8.1 | This document. It is stricter than review V3-16, which keeps a runner-reported value for display. | Keeping it adds a nullable member to `HeartbeatRequest` and a display-only field to the card, which is additive before or after the freeze. |
 | No request type for tool-failure summaries | 8.1 | This document. Review V2-01 lists the ingest path; no plan task builds it. A Claude Code failure reaches the daemon through the hook exchange, and a runner reports a loop as a `blocked` escalation with reason `stuck_loop`. | A request type and a route are added, which is additive. |
+| An escalation open that names a tool call names its session too: a `toolCallId` without a `harnessSessionId` is refused | 8.1 | This document. The store spec (M0-13) keeps a tool call only with its session, and the plan names the pair as the key (M2-07). | If null means the session that the runner's client key named last, as in a heartbeat, the open is stored with a session that the runner did not name. |
 | `RepoPolicyRequest` carries the complete editable set and has no member for `dailyBudget` or `requiredChecks` | 8.3 | M2-21 and M2-35 name the editable values; section 3.6 leaves no way to say "unchanged" | A partial update needs a wrapper around each member. Editing `requiredChecks` or the daily budget needs a member here before the freeze, or a request type of its own later. |
 | In the two replace-all requests an absent member is refused, and two saves apply in the order they arrive, without a precondition | 8.3 | This document. M2-35 sends untouched values as the store holds them at Save; the plan has no rule for an absent member or for two editors. | With a precondition, a stale form gets a conflict answer instead of overwriting. That needs a revision of the policy in `Repo` and the value the form saw in `RepoPolicyRequest`: additive before the freeze, breaking after it. |
 | `advanceMs` accepts 1 to 86400000 | 8.4 | This document | A number. |
@@ -2414,7 +2423,8 @@ risk level is `high` by the rule of section 9.3.
   "budgetCapMicroUsd": null,
   "effectiveCapMicroUsd": 5000000,
   "claimedPaths": [],
-  "conflictingTaskIds": []
+  "conflictingTaskIds": [],
+  "inTaskList": true
 }
 ```
 

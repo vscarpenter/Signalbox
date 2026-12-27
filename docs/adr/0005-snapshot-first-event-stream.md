@@ -29,7 +29,7 @@ work from it.
    replaces its store with it.
 2. The server subscribes first and builds the snapshot afterwards, so no change falls between the two.
 3. After the snapshot, each event has a name and carries one whole entity as it is stored after the commit. The client
-   replaces the entity with that id. There are no patches.
+   replaces the entity with that id, or removes a card that says that the task list leaves it out. There are no patches.
 4. There is no resume. The server sends no event id, keeps no history and ignores `Last-Event-ID`. A client that
    connects again gets a new snapshot.
 5. A `keep_alive` event with the server time goes out every 15 s, also while other events flow.
@@ -54,8 +54,8 @@ measures the daemon at that size.
 
 - Timeline events that were stored while a client was away are not in the snapshot. An open timeline reads its first
   page again after each snapshot.
-- A deleted entity has no event of its own. In V1 only a purge (M2-62) deletes cards, and it ends the streams, so each
-  client starts from a snapshot without them.
+- There is no removal event. A card that leaves the task list is sent once more and says so, and the client removes
+  it. Only a purge (M2-62) deletes cards; it ends the streams, so each client starts from a new snapshot.
 - The buffer must hold the burst of a freeze over the whole fleet, or the stop control would disconnect every page.
 - When a page cannot connect, it shows its last state as stale. It cannot tell whether a freeze is still in force, and
   it says so.

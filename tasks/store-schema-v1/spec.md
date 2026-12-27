@@ -46,7 +46,8 @@ daemon can show it again after a restart. Task cards named here are in `tasks/v1
 | M1-48 | The column groups of a task and of a session: section 7.4 |
 | M2-62 | Retention, backup and purge: sections 4.2 to 4.4 |
 
-Two more tasks take one thing each: M1-11 the name of the log file (section 2.2), M2-63 the messages of section 3.4.
+Three more tasks take one thing each: M1-11 the name of the log file (section 2.2), M2-63 the messages of section 3.4,
+and M1-49 steps 4 and 6 of the write path (section 7.3).
 
 ### 1.3 Acceptance criteria
 
@@ -630,8 +631,11 @@ CREATE UNIQUE INDEX tasks_card_key ON tasks (repo_id, worktree_path, ifnull(bran
   leaves one card and the upsert two, and the index refuses an update to a pair that another card has.
 - **`pair_listed`** is 1 while the last complete worktree list holds the pair of the card ("listed", section 1.7 of
   `lifecycle.md`). `worktree_removed` is sent when it goes to 0 and `worktree_returned` when it goes back to 1.
-- **`pr_state`** is `open`, `merged` or `closed`, as the last poll found the pull request of the card. The poller sends
-  an event when it finds another state or another pull request. `lifecycle.md` calls it `pull_request_state`.
+- **`pr_state`** is `open`, `merged` or `closed`, as the last poll found the pull request of the card. The poller
+  compares the next poll with it and with `pr_number`, so that a merge, a close, a reopening and a pull request that is
+  new to the card are each sent once, also after a restart. `pull_request_opened` for a card that is not finished does
+  not depend on it: that event is sent while the stored stage is `queued` or `working` (section 6.1 of
+  `lifecycle.md`). `lifecycle.md` calls the column `pull_request_state`.
 - Each of these two columns is written in the transaction that applies its event. So a restart neither loses the event
   nor sends it twice.
 - **Values an insert has to give.** Each `audit_*` column starts as unknown: value null, source `not_checked`, no
@@ -668,6 +672,8 @@ CREATE TABLE sessions (
   parent_session_id   TEXT,                                -- no foreign key, see section 5.2
   agent_id            TEXT,                                -- the harness's subagent id
   agent_type          TEXT,
+  declared_agent_id   TEXT,                                -- declared by the runner of the session
+  declared_agent_role TEXT,                                -- declared by the runner of the session
   transcript_path     TEXT,                                -- not on the wire
   cwd                 TEXT,
   permission_mode     TEXT,
@@ -873,6 +879,15 @@ END;
   the same one, also on one card. So a runner session is known by its client key and its id. A client key has exactly
   one card (section 3.2 of `lifecycle.md`), so such a session never moves. A simulated session has a client key if it
   stands for the session of a runner.
+- **Declared identity** (SE-5, section 4.1 of `lifecycle.md`). `declared_agent_id` and `declared_agent_role` hold what
+  the runner of the session declared as `agentId` and `agentRole`. A hook session has none. `agent_id` is another
+  value: the subagent id of the harness. A null in an upsert leaves the stored value, and a new session of a client
+  key starts with the values of the session that the key named before. So a runner keeps its id over a restart and
+  never takes over the id of another runner. The card shows the harness, the agent id and the agent role of one
+  session, the one that SE-5 picks, and the read model takes all three from that row. `harness`, `agent_id` and
+  `agent_role` of `tasks` hold the last agent report. The skeleton of M0 shows them, because it has no sessions. A
+  card whose sessions have all moved away shows them too: only a hook session moves, so they are the values of the
+  last one (SE-5).
 - **Turn.** `turn_prompt_id` is the prompt of the current or last turn; an end that names another one is late (section
   7.1 of `lifecycle.md`). `turn_changed_at` is the time of the last change of `turn_state`, and null until the session
   has had a turn. The awaiting-input item counts its 60 seconds from it, because `last_event_at` moves with events that
@@ -880,7 +895,9 @@ END;
 - **Escalation keys.** One row exists for each `(session_id, tool_call_id)`, and one for each `client_key` of a card
   (or of the repository when there is no card). A retry finds the row in any status, so a retry that arrives late gets
   the resolution and does not ask the person again (M2-07). The wire member `toolCallPin` is set only if `input_hash`
-  is: a runner's open can store the pair as its key without being pinned.
+  is: a runner's open can store the pair as its key without being pinned. A tool call id is stored only with its
+  session. The contract refuses an open that names a tool call and no session (section 8.1 of the wire contract), so
+  the check on `tool_call_id` refuses no valid request.
 - **`permission_mode`** of an escalation is the mode of the session when it asked. The contract has the mode on
   `Session` only, where it changes with every event. M1-01 is to add the member (section 12).
 - **Tool outcome.** `tool_outcome` says how the call ended that the gate released: `succeeded`, `failed` or
@@ -888,8 +905,9 @@ END;
   it writes `not_reported` for each released call of the session that has none, also after a restart. Null means that
   nothing is known yet.
 - **Conflict set.** `conflict_task_ids` is what a `lock_conflict` event recorded, as history. M1-21 compares the next
-  pass with the newest one of the task, so a restart records nothing twice. It is not the list on the card, which is
-  computed.
+  pass with the newest one of the task, so a restart records nothing twice. It holds the cards and not the shared
+  paths: a pass in which only the paths changed records no event (section 10 of `lifecycle.md`). It is not the list on
+  the card, which is computed.
 - **`changed_paths.path`** holds the bytes that git printed. Run for this document: the driver stores and returns a
   path that is not valid UTF-8 without a change. How such a path appears on the wire and in the JSON columns is for
   M0-15 to say (section 5.6).
@@ -899,8 +917,9 @@ refuse an update, a delete and an insert with an id that exists. The third one h
 `recursive_triggers`: run for this document, `INSERT OR REPLACE` failed with the pragma on and with it off. The pragma
 stays required, because it is what makes the delete trigger see a replace.
 
-**A refusal whose target does not exist** is an answer like any other: M2-10 stores the key, the answer and the audit
-row. A foreign key cannot hold the id that was asked for, so the row says what is known:
+**A refusal whose target does not exist** is an answer like any other, as long as the request names something that
+has the form of an id: M2-10 stores the audit row and, where the request has a key, the key with the answer. A foreign
+key cannot hold the id that was asked for, so the row says what is known:
 
 | The request names | `scope` | Ids |
 |---|---|---|
@@ -910,8 +929,9 @@ row. A foreign key cannot hold the id that was asked for, so the row says what i
 | Something that does not have the form of an id | null | All null; the text is in `request` |
 
 Every other row has a scope, and a repository unless the scope is `fleet`; the checks refuse the rest. In the first
-three cases `idempotency_keys.repo_id` is null as well. A purge does not find these rows. They hold no collected data,
-and the key goes after 24 hours.
+three cases `idempotency_keys.repo_id` is null as well. An acknowledgement of a command or of a hold has no key
+(section 8.1 of the wire contract), so its refusal has no key row, and no other request names a command. A purge does
+not find these rows. They hold no collected data, and the key goes after 24 hours.
 
 The fourth case is the exception: no key row is stored. The request checks refuse a malformed id before the action
 runs (section 2.2 of `tasks/wire-contract-v1/routes.md`), and such a refusal is never stored under its key (section 2.4
@@ -1177,13 +1197,18 @@ CREATE INDEX ingest_credentials_by_repo ON ingest_credentials (repo_id, task_id)
   of new holds. So every start raises the counter to the clock, in Unix milliseconds, before the listener opens
   (third query below). A hold change adds one, so the counter stays behind the clock unless there are more than a
   thousand changes a second. The next start is therefore above every value given out before. A clock that was set back
-  changes nothing: the counter never falls. `Control.sequence` and `FreezeState.sequence` take a value only at a hold
-  change, so a restart alone does not make an operator's view stale.
+  changes nothing: the counter never falls. `FreezeState.sequence` takes a value only at a hold change.
+  `Control.sequence` takes one at a hold change that affects its task, and when a card is created while a repo or
+  fleet hold covers it: the insert then sets `control_sequence` to the value of the counter and
+  `control_requested_at` to the time of creation, in one transaction with the command that M2-14 queues for the new
+  card (section 7.4 of the wire contract). A restart alone changes neither, so it does not make an operator's view
+  stale.
 - **Released holds** keep their row. "In force" means `released_at IS NULL`.
 - **Acknowledgement of a standing hold.** A hold can still cover a task when its command has expired. `hold_acks`
   records the acknowledgement by hold and task. The same transaction sets the `control_*` columns of the task, which
-  the card shows. An acknowledgement of a command writes both as well, so a later question "who confirmed this freeze"
-  has one answer.
+  the card shows. An acknowledgement of a command that names a hold writes both as well, so a later question
+  "who confirmed this freeze" has one answer. An acknowledgement of a `resume` without a hold, which follows the last
+  release, writes the `control_*` columns alone: there is no hold to record it for.
 - **Commands** carry the value of the counter as their sequence. A fleet hold gives every covered task a row with the
   same sequence, so the sequence is unique for a task and not for the table.
 - **Merges** have a null task when no known worktree had the branch.
@@ -1314,6 +1339,9 @@ migrations. V1 does not create them, and M1-07 tests that they are absent.
 pass and after a purge, it is `repos.registered_at`. `Cost` is computed over the spend rows of the card (section 5.5):
 the cost and the token classes are sums of increments, `updatedAt` is the time of the newest row, and `source` is the
 weakest one among them. A blast radius is stored for an escalation only: it is what the person saw when deciding.
+`TaskCard.harness`, `AgentIdentity.agentId` and `AgentIdentity.agentRole` are an exception to the table. While a card
+has an attached session they are read from the session that SE-5 picks: `harness`, `declared_agent_id` and
+`declared_agent_role` of `sessions` (section 5.4). The columns of `tasks` are read only for a card without one.
 
 ### 6.2 Not stored
 
@@ -1324,7 +1352,7 @@ that look for a column for each stored member take this section as their list of
 
 | Class | Members | Why |
 |---|---|---|
-| Derived, by the read model (M1-08) and the policy packages | `TaskCard.turnState`, `TaskCard.healthState`, `TaskCard.capabilities`, `TaskCard.blastRadius`, `TaskCard.openEscalationIds`, `TaskCard.effectiveCapMicroUsd`, `TaskCard.conflictingTaskIds`, `Control.desired`, `Control.holds`, `Control.advisoryText`, `Control.heldLabel`, `FreezeState.fleetFrozen`, `FreezeState.holds`, `Enforcement.mode`, `Enforcement.badge`, `Enforcement.lastCheckedAt`, `CheckProof.matchesHead`, `RepoHealth.localOnly`, `Escalation.gate`, `Escalation.resolvable`, `Escalation.allowedActions`, `Escalation.unresolvableReason`, `Escalation.resolutionChannel` | A stored copy could differ from the rows it comes from. The stage `needs_you` is in this class too: the check on `tasks.stage` refuses it. |
+| Derived, by the read model (M1-08) and the policy packages | `TaskCard.turnState`, `TaskCard.healthState`, `TaskCard.capabilities`, `TaskCard.blastRadius`, `TaskCard.openEscalationIds`, `TaskCard.effectiveCapMicroUsd`, `TaskCard.conflictingTaskIds`, `TaskCard.inTaskList`, `Control.desired`, `Control.holds`, `Control.advisoryText`, `Control.heldLabel`, `FreezeState.fleetFrozen`, `FreezeState.holds`, `Enforcement.mode`, `Enforcement.badge`, `Enforcement.lastCheckedAt`, `CheckProof.matchesHead`, `RepoHealth.localOnly`, `Escalation.gate`, `Escalation.resolvable`, `Escalation.allowedActions`, `Escalation.unresolvableReason`, `Escalation.resolutionChannel` | A stored copy could differ from the rows it comes from. The stage `needs_you` is in this class too: the check on `tasks.stage` refuses it. |
 | Runtime state | `Escalation.waiterAttached`, `EnforcementEvidence.lastHookEventAt`, `EnforcementEvidence.lastGateEventAt`, `EnforcementEvidence.gateRoundTripSeen`, `EnforcementEvidence.failMode` | True only for the running daemon. |
 | Constant in V1 | `RepoPolicy.dailyBudgetEnforced` (false), `RepoPolicy.identityPolicy` (`warn`), `AgentIdentity.tokenScopeSummary` (null), `TaskCard.claimedPaths` (empty) | A column arrives with the feature that sets it. |
 
@@ -1350,9 +1378,10 @@ In memory only, and not on the wire either:
 | `repos.git_common_dir`, `repos.source` | Identity of a repository (M1-17) |
 | `repos.stale_after_ms`, `offline_after_ms`, `merges_covered_from`, `merges_covered_to` | M2-18; M1-26 and M1-29 |
 | `tasks.pair_listed` (`pair_listed` in section 14 of `lifecycle.md`) | M1-18: one `worktree_removed` and one `worktree_returned`, also after a restart |
-| `tasks.pr_state` (`pull_request_state` there) | M1-23: one event for each change of the pull request |
+| `tasks.pr_state` (`pull_request_state` there) | M1-23: a merge, a close and a reopening are each sent once. `pull_request_opened` for a card that is not finished follows the stored stage instead (section 6.1 of `lifecycle.md`) |
 | `tasks.skeleton_cost_micro_usd` | M0-31 and M0-39, until M1-09 (section 5.3) |
 | `sessions.client_key` | M2-06: the key of a runner session |
+| `sessions.declared_agent_id`, `declared_agent_role` | M1-08: what the card shows as `agentId` and `agentRole` (section 6.1). `Session` has no member for them |
 | `sessions.turn_prompt_id` (`turn_prompt_id` there), `turn_changed_at` (`turn_changed_at` there) | M1-12 and M1-48: late events; M2-18: the 60 seconds of the awaiting-input item |
 | `sessions.reported_stage` (`reported_stage` there) | M1-12, M2-06: what a heartbeat does to the turn |
 | `sessions.counted_*` | The increments of `spend_events` (section 5.5) |
@@ -1401,9 +1430,21 @@ publish on the stream:
 
 1. Take the ordering mutex.
 2. Open an immediate transaction on the writer.
-3. Run the function of the caller with a write handle. It returns the events to publish.
-4. Commit. On an error or a panic roll back, publish nothing and return the error.
-5. Publish the events, then release the mutex. So the stream has the order of the commits.
+3. Run the function of the caller with a write handle. It names the entities it changed and the tasks that the write
+   affects. It builds no card and publishes nothing.
+4. Read on the reader which of the affected cards the task list holds. The write is not committed and no other write
+   can run, so the reader still sees the store as it was before the write (section 3.1).
+5. Commit. On an error or a panic roll back, publish nothing and return the error.
+6. Read the changed entities and each affected card after the commit. Leave out the cards that section 3.2 of
+   `stream.md` leaves out, publish in the order of that section, then release the mutex. So the stream has the order
+   of the commits.
+
+Until M1-49 builds steps 4 and 6, the function of the caller returns the events to publish, built from the stored
+rows, and step 6 publishes them as they are (M0-32).
+
+The end of a listing period (section 3.2 of `stream.md`) has no write. It takes the same function with a caller
+that changes nothing and names the card. Step 4 then finds the card outside the list already, because the list rule
+reads the clock. So the caller says that the list held the card until now, and step 6 publishes it once.
 
 These write through it: the ingest methods (M0-32, M1-09, M1-48), the audit store (M1-10), registration (M1-17),
 operator logins (M1-26), `internal/escalation` (M2-08), `actions.Execute` (M2-10), `internal/holds` (M2-14, M2-16),
@@ -1431,7 +1472,7 @@ exception.
 | Lifecycle | `stage`, `completed_at` | `ApplyLifecycle` (M1-48) and nothing else |
 | Health | `health_flags`, as flags to add and flags to remove | M1-48, for M2-18 to M2-20 |
 | Gate cross-check | `changed_outside_gate`, `outside_gate_paths` | M2-52 |
-| Control | All `control_*` columns | M2-14, M2-16, M2-49 |
+| Control | All `control_*` columns | M2-14, M2-16, M2-49. When a card is created under a repo or fleet hold, M2-14 writes them with the insert, `control_sequence` and `control_requested_at` included (section 5.5). |
 | Operator | `budget_cap_micro_usd` | M2-21 |
 
 The simulator stands in for the agent and for the collectors, so its patches have the columns of both.
@@ -1464,13 +1505,15 @@ because the listing starts again. No collector pass writes `display_name` or pol
 | Insert only | `id`, `source`, `harness`, `harness_session_id`, `client_key`, `agent_id`, `parent_session_id`, `started_at` | M1-09 |
 | Attachment | `task_id`, `repo_id` | M2-45, on every hook event; M1-18, when a worktree changes its branch (TI-6). A session of a runner never moves. |
 | Session report | `cwd`, `agent_type`, `transcript_path`, `permission_mode`, `model`, `hook_version`, `cli_version`. The server sets `last_event_at` with it. | M2-06, M2-45, M2-46 |
-| Runner report | `reported_stage` | M2-06, when an upsert names a stage |
+| Runner report | `reported_stage`, `declared_agent_id`, `declared_agent_role` | M2-06, each when an upsert names it. The insert of a new session of a client key copies the two declared values from the session that the key named before. M1-09 sets them at the insert when its caller gives them, as the simulator does (M1-30). |
 | Lifecycle | `turn_state`, `turn_prompt_id`, `turn_changed_at`, `ended_at` | `ApplyLifecycle` (M1-48) and nothing else |
 | Counted spend | `counted_*` | The trigger `spend_events_count` (section 5.5), and no Go code |
 
 A row of any other table has one writer, which replaces every column but the key and the time of creation. Three kinds
-of rows have steps of their own, and each step writes only its columns: an escalation (opening, resolving, expiring,
-delivery, tool outcome), a hold (release) and a command (acknowledgement).
+of rows have steps of their own, and each step writes only its columns: an escalation (opening, moving the pin of an
+open merge review, resolving, expiring, delivery, tool outcome), a hold (release) and a command (acknowledgement).
+Moving the pin writes `expected_head_sha`: for a new pull request head (M2-13), and for a new local HEAD in a
+repository without GitHub (section 3.4 of `routes.md`).
 
 ## 8. Recovery plan
 
@@ -1668,6 +1711,7 @@ document, or changes it at M0-18.
 | `hold_acks` and `control_state` as tables of their own | 5.5 | This document. The plan asks for a place and names none. | Two more kinds of keys in `settings`, without a guard |
 | `failMode` is not stored | 6.2 | The contract and the card of M2-51 | A column in `sessions`, and a move in section 4.4 of the contract |
 | Thresholds are settings that no command changes | 5.7 | The card of M2-18 | A route and a form |
+| What a runner declares as its agent id and role is stored for each session, and the card shows the harness, id and role of the session that SE-5 picks | 5.4, 6.1 | SE-5 of `lifecycle.md`, and D-06 as the card of M1-08 has it: the latest attached session supplies the agent. The two columns are from this document. | With the last report on the card alone, SE-5 has to say that id and role are those of the last upsert. A card can then show the id of a runner that has ended beside the harness of a live one. |
 
 ### 9.3 Needs decision
 
@@ -1713,18 +1757,22 @@ met by sections 3.2 and 5; the list of tables there grows by the ones V2-12 foun
 | M0-35, M2-63 | Section 3.4 has ten failures, not five. |
 | M0-31 | `tasks` has `pair_listed` and `pr_state` for M1-18 and M1-23 (section 5.3). |
 | M0-31, M0-32, M1-09 | The heartbeat writes `skeleton_cost_micro_usd` until M1-09 appends spend events and stops. |
-| M1-06 | `sessions` has the client key, two columns for the turn, the reported stage, and five columns for the counted spend (section 5.4). The key of a runner session is its client key and its id, not the card. |
+| M1-06 | `sessions` has the client key, two columns for what a runner declared as its agent id and role, two columns for the turn, the reported stage, and five columns for the counted spend (section 5.4). The key of a runner session is its client key and its id, not the card. |
 | M1-07 | `spend_events` has five increments. Three triggers check a row, and a fourth writes the counted values to `sessions` (section 5.5). A spend row needs a session that is on its card, so the tests have to insert one first. The key of `ingest_credentials` is the client key alone; the card says task and client key. The table list has `hold_acks` and `control_state` in addition to the card. `control_commands` has intent, stop meaning and hold in place of "type, payload and delivery columns", because the contract has no payload. Its sequence comes from the control counter, not from the insert. |
 | M1-08, M1-48 | The turn state is a column of `sessions`. The turn state of a card is derived. |
 | M1-08 | The cost and the tokens of a card are the sums of the increments of its own spend rows, also when no session is on the card any more: the first query of section 5.5. |
+| M1-08 | The harness, the agent id and the agent role of a card come from the session that SE-5 picks, and from the columns of `tasks` only when no session is attached (sections 5.4 and 6.1). |
 | M1-08 | `should_compute_conflict_list_without_storing_it` scans the schema for a column with conflict ids. It has to leave out `timeline_events.conflict_task_ids`, which is recorded history (section 5.4), and no other column. |
+| M1-09, M1-30 | `UpsertSession` takes the declared agent id and role of a session, and the simulator gives them for its sessions. Without them a simulated card with a session shows no agent id (sections 5.4 and 7.4). |
 | M1-10, M2-10, M2-15 | The row of a refusal whose target does not exist: section 5.4. `Append` takes a missing scope or repository only with the outcome `refused`. |
 | M1-17 | What a repeated `repo add` writes: section 7.4. If the new origin is another GitHub repository, the merges of the former one stay, and a pull request number can occur in both; the task spec has to say what happens then. |
 | M1-18 | A card whose key changes is updated by its id, never by an upsert (section 7.4). `pair_listed` is written with the event it stands for. |
 | M1-23 | `pr_state` is written with the event it stands for (section 5.3). |
 | M1-29, M0-15 | Spend of a day and a repository is a sum of increments (section 5.5). It belongs to the card and the repository the session was on, not to those it is on now. |
 | M2-14, M2-16 | The start raises the control counter (section 5.5). The cursor of a poll is a value of that counter. |
+| M2-14 | The step that queues the command of a card created under a repo or fleet hold also sets `control_sequence` to the value of the counter and `control_requested_at` to the time of creation, in the transaction of the insert (section 5.5). |
 | M2-01, M2-06 | A client key belongs to one card: it is the primary key of `ingest_credentials`. The session that a heartbeat names is looked up by client key and session id, which is what refuses an unknown one (SE-8). |
+| M2-06 | An upsert writes `agentId` and `agentRole` to the session it names. A new session of a client key starts with the values of the session before it (section 5.4). |
 | M2-18 | The 60 seconds of the awaiting-input item count from `sessions.turn_changed_at`. |
 | M2-18, M2-19, M2-20 | Flags are added and removed, never written as a whole list (section 7.4). |
 | M2-20 | The budget breaker reads what the card cost: the sum of the increments of the spend rows with its `task_id` (first query of section 5.5). The card of M2-20 says "the latest cumulative row", which is the total of one session on all its cards. |

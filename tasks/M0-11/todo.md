@@ -315,8 +315,9 @@ check again, with the same results, and added the rule of open decision 4. Nothi
 For the owner at gate M0-18:
 
 1. The defaults in section 9 of `routes.md` and section 6 of `stream.md`.
-2. The four settings that no v1 route changes (`routes.md` section 8): the operator's GitHub logins, the repository's own
-   required checks, the thresholds for stale and offline, and removing a repository.
+2. The seven settings that no v1 route changes (`routes.md` section 8): the operator's GitHub logins, the repository's own
+   required checks, its daily budget, the thresholds for stale and offline, the window of the enforcement badge, the display
+   name of a repository, and removing a repository.
 3. The status of ADR-0005.
 
 Settled by the orchestrating session after round 3, as a default for the gate:
