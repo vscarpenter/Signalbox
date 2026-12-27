@@ -39,6 +39,8 @@ func BenchmarkLargeRepository(b *testing.B) {
 	measure("names_when_the_shadow_directory_is_new", shadowDirectory, func(c *collector, w *worktree) {
 		c.check(os.RemoveAll(c.shadow(w)))
 		clear(c.loaded)
+		w.copied = nil
+		openShadow(c, w)
 		names(c, w)
 	})
 	measure("names_when_head_moved", shadowDirectory, func(c *collector, w *worktree) {
