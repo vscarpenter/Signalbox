@@ -769,7 +769,7 @@ It is GNU Make. It is on this sheet so that the owner sees it; question 6 in sec
 | `gcc` | Any that `go test -race` accepts | Unverified which is the oldest | M0-19, on the runner |
 | `node` | `^22.12.0 \|\| ^24.0.0 \|\| >=26.0.0` | [Section 11](#11-node-and-npm-policy) | `engine-strict`, at every install |
 | `npm` | 11.10.0 or newer to create or change the lockfile | `min-release-age` first appears in npm 11.10.0, per npm's changelog | M0-36 records `npm --version` |
-| `git` | Unverified | The minimum belongs to ADR-0014 (M0-15) | M1-13 |
+| `git` | 2.45.0 or newer | The collectors pass `--no-lazy-fetch` on every call (task M1-16). The release notes of git 2.45.0 introduce that option, and git ends with status 129 on a global option it does not know (run on 2.56.1). ADR-0014 (M0-15) records the reason. Corrected on 2026-12-26, after the review of the plan. | M1-16 reads `git version` at start-up. M1-13 ran its fixtures on 2.56.1; a run on 2.45.0 itself waits for CI (M0-19). |
 | `gh` | Unverified | Optional at run time | M1-22 |
 | `make` | Unverified | 4.4.1 is what was checked | M0-45 |
 
@@ -997,7 +997,7 @@ that is needed.
 | 8 | The macOS browser archives, and the licences inside them | M0-40, when first run on macOS |
 | 9 | Whether Playwright's ffmpeg build enables any GPL part of FFmpeg | Not planned. The program is never linked or redistributed. |
 | 10 | The contents of the `ubuntu-24.04` runner image, and which Go patch release CI runs | M0-09 and M0-19 |
-| 11 | The oldest `git`, `gh`, `gcc` and `make` that work | M0-15 (ADR-0014), M1-22, M0-19, M0-45 |
+| 11 | The oldest `gh`, `gcc` and `make` that work. For `git` the floor is 2.45.0 ([10.3](#103-accepted-versions)); that the collectors and the fixtures run on 2.45.0 itself is unverified | M1-22, M0-19, M0-45; for `git`, M0-19 |
 | 12 | Any browser other than Chromium 161, and the floor versions of section 12 | No task in the plan |
 | 13 | Packages that tools other than Vite bundle into their own files | Not planned |
 | 14 | The "workflow lockfile" that finding V2-30 mentions | Not planned; full SHAs are used |
