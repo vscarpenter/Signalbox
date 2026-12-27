@@ -55,7 +55,8 @@ Beside those of M1-22:
 | A check run without the member `status`, `conclusion` or `startedAt`, or a commit status without `state` | Unreadable. The names of the members were written by hand (U-4), and a wrong one would otherwise read as `unknown` for ever. |
 | `status`, `conclusion` or `state` is an empty text | Given as it is. Section 7.1 of the area spec makes a state that is not in its table `unknown`, which never passes. |
 | `conclusion` or `startedAt` is null | Accepted, as empty and as the zero time: a run that goes on has no conclusion, and one that has not started has no start. `status` and `state` are never null at GitHub, so null there is unreadable. |
-| The link, the workflow or the end of a check is missing | Accepted, as empty. None of them decides anything about the check. |
+| The link, the workflow or the end of a check is missing | Accepted, as empty. None of them decides the state of the check. |
+| The start of a commit status is missing or null | Accepted, as the zero time. Section 7.2 of the area spec looks for the newest start of a name, so M1-24 has to expect it. |
 | H5 answers with another number, higher or lower, with another state than `OPEN`, `CLOSED` and `MERGED`, or with a state that does not match `mergedAt` | Unreadable |
 | A number that is no positive integer | As an argument the compiler refuses a text, and the method refuses 0 and below. In an answer it makes the answer unreadable. |
 | A list is as long as its limit | Not said here. The caller compares the length. |

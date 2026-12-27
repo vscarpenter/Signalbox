@@ -101,7 +101,8 @@ Not checked: macOS beyond `go vet`, a release of Go other than 1.27.5, and a rea
 - M1-24: check names, states and links are as GitHub sent them. `Status` and `State` can be empty, and so can
   `Conclusion` while a run goes on. `StartedAt` is the zero time for a run that has not started. The names of the members
   of a check were written by hand and never compared with a real answer: with a wrong one of the four that are asked for,
-  every list with a check is unreadable; with a wrong one of the others the link, the workflow or the end is empty.
+  every list with a check is unreadable; with a wrong one of the others the link, the workflow or the end is empty,
+  and a commit status has no start, which section 7.2 of the area spec needs to find the newest one of a name.
 - M1-47: compare with a real `gh` the names of the members in `statusCheckRollup`: `status`, `conclusion`, `startedAt`,
   `completedAt`, `detailsUrl` and `workflowName` of a check run, `state`, `startedAt` and `targetUrl` of a commit status.
   They were never compared.
