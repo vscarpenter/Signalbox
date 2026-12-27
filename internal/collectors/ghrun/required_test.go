@@ -100,8 +100,8 @@ func TestRequiredChecks(t *testing.T) {
 		"should_return_each_by_its_number_when_there_are_several": {
 			required(pullWith(contexts("false", lintNode)), pullWith("null")), map[int]RequiredChecks{7: lint, 8: none},
 		},
-		"should_return_no_check_when_there_is_no_commit": {
-			required(noCommit), map[int]RequiredChecks{7: none},
+		"should_leave_out_a_pull_request_when_it_has_no_commit": {
+			required(noCommit, pullWith(contexts("false", lintNode))), map[int]RequiredChecks{8: lint},
 		},
 		"should_return_no_check_when_the_list_is_empty": {
 			required(pullWith(contexts("false"))), map[int]RequiredChecks{7: none},
@@ -159,6 +159,9 @@ func TestRequiredChecks(t *testing.T) {
 			required(good, `{"headRefOid":"`+head+`","commits":{"nodes":null}}`),
 			required(good, `{"headRefOid":"`+head+`","commits":{"nodes":[null]}}`),
 			required(good, `{"headRefOid":"`+head+`","commits":{"nodes":[{"commit":null}]}}`),
+			required(good, strings.Replace(pullWith("null"), `"nodes":[`,
+				`"nodes":[{"commit":{"statusCheckRollup":`+contexts("false", lintNode)+`}},`, 1)),
+			required(good, strings.Replace(good, `"nodes":[`, `"nodes":[{"commit":{"statusCheckRollup":null}},`, 1)),
 			required(good, pullWith(contexts("null", lintNode))),
 			required(good, pullWith(`{"contexts":{"pageInfo":{"hasNextPage":false},"nodes":null}}`)),
 			required(good, pullWith(contexts("false", "null"))),
@@ -200,6 +203,45 @@ func TestRequiredChecks(t *testing.T) {
 			t.Errorf("arguments = %q, want a query and a variable for two pull requests", got)
 		}
 	})
+}
+
+// Only an answer without any sign of a failure can say that there is no check. A
+// pull request with checks stays in every answer.
+func TestNoCheckOfAFailedCall(t *testing.T) {
+	lint := RequiredChecks{HeadCommit: head, Checks: []RequiredCheck{{"lint", true}}}
+	none := RequiredChecks{HeadCommit: head}
+	output := required(pullWith("null"), pullWith(contexts("false")), pullWith(contexts("false", lintNode)))
+	const complaint = "gh: something went wrong\n"
+	for name, tt := range map[string]struct {
+		status   string
+		exitCode int
+		stderr   string
+		believed bool
+	}{
+		"should_return_no_check_when_nothing_failed":                                               {"HTTP/2.0 200 OK", 0, "", true},
+		"should_return_no_check_when_the_host_speaks_an_older_protocol":                            {"HTTP/1.1 200 OK", 0, "", true},
+		"should_leave_out_a_pull_request_without_checks_when_the_status_is_403":                    {"HTTP/2.0 403 Forbidden", 1, "gh: API rate limit exceeded\n", false},
+		"should_leave_out_a_pull_request_without_checks_when_the_status_is_502":                    {"HTTP/2.0 502 Bad Gateway", 1, complaint, false},
+		"should_leave_out_a_pull_request_without_checks_when_gh_ended_well_and_the_status_is_403":  {"HTTP/2.0 403 Forbidden", 0, "", false},
+		"should_leave_out_a_pull_request_without_checks_when_the_status_says_that_a_part_is_there": {"HTTP/2.0 206 Partial Content", 0, "", false},
+		"should_leave_out_a_pull_request_without_checks_when_the_status_line_has_no_status":        {"HTTP/2.0", 0, "", false},
+		"should_leave_out_a_pull_request_without_checks_when_the_status_line_is_another_line":      {"Answer: 200 OK", 0, "", false},
+		"should_leave_out_a_pull_request_without_checks_when_gh_ended_with_a_failure":              {"HTTP/2.0 200 OK", 1, complaint, false},
+		"should_leave_out_a_pull_request_without_checks_when_a_signal_ended_gh":                    {"HTTP/2.0 200 OK", -1, "", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := printing(fakegh.Answer{
+				Stdout: strings.Replace(output, "HTTP/2.0 200 OK", tt.status, 1), Stderr: tt.stderr, ExitCode: tt.exitCode,
+			})
+			want := RequiredAnswer{Pulls: map[int]RequiredChecks{9: lint}}
+			if tt.believed {
+				want.Pulls[7], want.Pulls[8] = none, none
+			}
+			if got, err := r.RequiredChecks(t.Context(), identity(t), []int{7, 8, 9}); err != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("answer = %+v, %v; want %+v", got, err, want)
+			}
+		})
+	}
 }
 
 func TestRetryAfter(t *testing.T) {
