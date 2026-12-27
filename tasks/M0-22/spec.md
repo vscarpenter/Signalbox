@@ -9,7 +9,8 @@ differ. Decision record: [ADR-0004](../../docs/adr/0004-contract-source-of-truth
 Gate: "Gate M0-18 record" in [`tasks/v1-plan/todo.md`](../v1-plan/todo.md) approves the area specs as they are on
 `develop` at `0800fa5`, under the owner's standing approval and not in the owner's own words.
 
-Approval: standing approval from the owner of 2026-12-26 (plan section 1); reviewed independently together with the change.
+Approval: standing approval from the owner of 2026-12-26 (plan section 1); reviewed independently together with the
+change.
 
 ## Goal
 
@@ -96,6 +97,7 @@ Generation stops with an error that names the type, and the field where there is
 | Other case | Behavior |
 |---|---|
 | A type name that is also a global of the browser, such as `Date` | Not refused: the file would compile, because a module's own declaration wins. The registry has one such name today, `Date`, and a primitive is never declared. |
+| Two members of a struct with one JSON name, or a field that is not exported and has a `json` tag | Not checked here. `encoding/json/v2` refuses to encode such a struct, so the golden test of `internal/domain` fails. |
 | `-check` with a file that is missing | An error that names the file, not a difference. |
 | The committed file is shorter or longer than the output, lacks the last newline or has `\r\n` line ends | A difference; the message shows the line in quotes, or says that there is no such line. |
 | `-out` on a path that cannot be replaced, such as a directory | An error. The temporary file is removed. |
@@ -163,5 +165,5 @@ make vet
 
 The check of `git status` holds on a committed tree.
 
-Unverified until M0-36: that TypeScript 7.1.2 accepts the file. TypeScript is not installed for this task. If M0-36 finds
-an error, the generator is changed on a branch of its own, never `api.ts` by hand.
+Unverified until M0-36: that TypeScript 7.1.2 accepts the file. TypeScript is not installed for this task. If M0-36
+finds an error, the generator is changed on a branch of its own, never `api.ts` by hand.
