@@ -78,14 +78,16 @@ The rules are those of section 6.1 of the area spec. How the package keeps them:
 |---|---|
 | `gh` goes away between the lookup and the start of a probe | Absent |
 | The state `timeout` of the probe | A failed call. `errors.Is` finds `context.DeadlineExceeded` in it, as in a timeout of the call itself. |
-| Another state, no JSON, no active account among those of the host | A failed or unreadable call, never "unauthenticated" |
+| Another state, no JSON, `hosts` null, no active account among those of the host | A failed or unreadable call, never "unauthenticated" |
 | A `gh` too old for `--no-refresh`, `--active` or `--json=hosts` | It ends with a non-zero code and a message without JSON. The probe is a failed call with that exit code, neither absent nor unauthenticated. The kind does not say that the cause is the age. |
 | A command fails because of a rate limit | The kind "rate limited", for M1-25 |
 | `statusCheckRollup` is null or empty | An empty list of checks |
 | A pull request in one of the lists lacks a member, or has a number below 1, a head that is no object id, no branch or no creation time | The whole answer is unreadable: a shorter list would look whole. |
-| H5 answers with another number | Unreadable |
+| A member that was asked for is null | Unreadable, except for the owner of the head, the author, the merging login, `mergedAt` and `closedAt` of H5, and the checks: there null says that GitHub knows none. |
+| A check of another type, or without a name | Unreadable: the check that is left out could be the failed one. |
+| H5 answers with another number, another state than `OPEN`, `CLOSED` and `MERGED`, or a state that does not match `mergedAt` | Unreadable |
 | H6: one pull request is null, or has more than 100 checks | It is missing from the result, and its last known set holds. The others are returned: one large pull request would otherwise hide the required checks of every other. |
-| H6: the repository is null, or a member is missing | Unreadable |
+| H6: the repository is null, or a member is missing or null where the query cannot give null | Unreadable |
 | H6: no commit, or no check on it | An empty list |
 | `Retry-After` beside a failure of H6 | Returned with the error. A value that is no whole number of seconds counts as none. |
 | More numbers than `RequiredQueryPulls`, or none | Refused |
