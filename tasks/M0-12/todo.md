@@ -136,6 +136,19 @@ Green run, 2026-12-26 21:20 PST, on the corrected text:
 
 Not covered: most checks for R-2, R-3, R-5 to R-9, R-11 and R-13 look for the rule in the text. They do not prove that the rule is right.
 
+## After the final verification
+
+An independent verifier examined the branch at `93135da`. Verdict: pass, with four points of severity NIT. All four are valid and corrected in `0383af1`.
+
+| Point | Change |
+|---|---|
+| 1. The first stage of a card that the collector does not make was not stated | `lifecycle.md` 3.1: every new card starts at `working`, and a stage that a runner reports is applied after that. TI-3 and row 6 of 3.2 refer to it. The plan gives this stage only to an unmanaged worktree, so it is a default and has a row in section 12. |
+| 2. Three choices were missing from the list for the owner | Section 12 has a row for each. `pull_request_opened` on a finished card and `runner_failed` on a card in review are two new rows of the table in 6.3, under its default mark. SE-8 has a mark in 4.1. No cell of the grid changed. |
+| 3. Example E-13 said that the old card is `working` again | The old card keeps its id. It is `working` again only if it was canceled; a card in review stays in review. |
+| 4. Two loose phrases about a detached HEAD in `spec.md` | `title` (7.3) and the row `AgentTaskCard.branch` (10.1) now speak of a card without a branch, or keyed by its path. The parts written by a script are untouched. |
+
+Checks on the corrected text, 2026-12-26 21:53 PST: `check_lifecycle.py` 15 of 15, `check_review.py` 14 of 14, the 29 checks of M0-10 pass, 36 of 36 planted defects are caught, and the checks of `docs/adr/README.md` print nothing. No check looks for the four corrections themselves; I compared them with the grid, SE-7 and E-12 by reading. `lifecycle.md` now has 742 lines.
+
 ## Follow-ups for other tasks
 
 `lifecycle.md` section 14 lists what other tasks take from it. These entries change what a card or a draft says today:
@@ -150,7 +163,7 @@ Not covered: most checks for R-2, R-3, R-5 to R-9, R-11 and R-13 look for the ru
 
 ## Last verified state
 
-2026-12-26 21:20 PST. The corrections of the review are committed on `docs/spec-identity-lifecycle`, and all checks listed under Review pass on that text. A verification of the corrections by somebody else has not happened yet.
+2026-12-26 21:53 PST. The final verification passed at `93135da`. Its four points are corrected on `docs/spec-identity-lifecycle`, and the checks listed under After the final verification pass on that text. Nobody else has examined these four corrections yet.
 
 ## Open decisions
 
