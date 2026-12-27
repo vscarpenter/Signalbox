@@ -71,7 +71,7 @@ func (r *Runner) Probe(ctx context.Context, repo Identity) (Status, error) {
 	var active account
 	// Without --no-refresh gh can renew the operator's credential.
 	args := []string{"auth", "status", "--active", "--no-refresh", "--hostname=" + repo.host, "--json=hosts"}
-	err = r.call(ctx, method, repo, args, func(answer []byte) (err error) {
+	err = r.call(ctx, method, repo, args, func(answer []byte, _ int) (err error) {
 		active, err = activeAccount(answer, repo.host)
 		return err
 	})
@@ -145,7 +145,7 @@ type Budget struct {
 func (r *Runner) Budget(ctx context.Context, repo Identity) (Budget, error) {
 	var budget Budget
 	args := []string{"api", "rate_limit", "--hostname=" + repo.host}
-	err := r.call(ctx, "api rate_limit", repo, args, func(answer []byte) error {
+	err := r.call(ctx, "api rate_limit", repo, args, func(answer []byte, _ int) error {
 		var limits struct {
 			Resources struct {
 				GraphQL struct {

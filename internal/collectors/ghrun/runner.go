@@ -57,7 +57,7 @@ func New(pool proc.Pool, options Options) *Runner {
 //
 // The answer decides and not the exit code: gh can end with a failure and have
 // printed a whole answer.
-func (r *Runner) call(ctx context.Context, method string, repo Identity, args []string, read func([]byte) error) error {
+func (r *Runner) call(ctx context.Context, method string, repo Identity, args []string, read func([]byte, int) error) error {
 	fail := func(kind Kind, cause error) error { return &Error{Method: method, Kind: kind, cause: cause} }
 	path, _ := r.path.Load().(string)
 	switch {
@@ -75,7 +75,7 @@ func (r *Runner) call(ctx context.Context, method string, repo Identity, args []
 		return fail(KindFailed, err)
 	}
 
-	problem := read(result.Stdout)
+	problem := read(result.Stdout, 0)
 	switch {
 	case problem == nil:
 		return nil
