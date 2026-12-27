@@ -25,7 +25,7 @@ const waitDelay = 2 * time.Second
 
 // Run starts the program of spec, waits for it and returns what it printed.
 // The error is an *Error. The process group of the child is killed before Run
-// returns, also when the child has ended by itself.
+// returns, also when the child has ended by itself. finish has the exception.
 func Run(ctx context.Context, spec Spec) (Result, error) {
 	if err := spec.check(); err != nil {
 		return Result{}, err
@@ -34,23 +34,8 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 	defer cancel()
 
 	cmd := newCommand(ctx, spec)
-	// Done once: by the kill of the child, or below when its end was seen. So no
-	// kill can come so late that the id already belongs to another process.
-	var end sync.Once
-	killed := false
-	cmd.Cancel = func() error {
-		err := os.ErrProcessDone
-		end.Do(func() {
-			err = cmd.Process.Kill()
-			killed = err == nil
-			// The group too, and not only below: a process of it that traces the
-			// child holds back the report of its end.
-			if killed {
-				killGroup(cmd.Process.Pid)
-			}
-		})
-		return err
-	}
+	c := child{cmd: cmd}
+	cmd.Cancel = c.kill
 	stdout, stderr, err := start(cmd)
 	if err != nil {
 		return Result{}, spec.startError(ctx, err)
@@ -59,13 +44,7 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 	reading.Go(func() { stdout.read(spec.MaxStdout, cancel) })
 	reading.Go(func() { stderr.read(spec.MaxStderr, cancel) })
 
-	// The group is killed between the end of the child and Cmd.Wait, which
-	// collects it. After that, an empty group's id can be given out again. If
-	// awaitEnd fails, the id may be somebody else's, and the group is left alone.
-	if awaitEnd(cmd.Process.Pid) == nil {
-		end.Do(func() {})
-		killGroup(cmd.Process.Pid)
-	}
+	c.finish()
 	err = cmd.Wait()
 	stdout.endWithin(waitDelay)
 	stderr.endWithin(waitDelay)
@@ -78,7 +57,7 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 	switch {
 	case result.Truncated:
 		return result, spec.failure(KindTruncated, nil)
-	case killed:
+	case c.killed:
 		return result, spec.stopped(ctx)
 	}
 	return result, spec.endError(err, errors.Join(stdout.err, stderr.err))
@@ -92,10 +71,6 @@ func newCommand(ctx context.Context, spec Spec) *exec.Cmd {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	return cmd
 }
-
-// killGroup kills every process of the group that the child with this process
-// id leads. It is a variable so that a test can look at the moment of the kill.
-var killGroup = func(id int) { _ = syscall.Kill(-id, syscall.SIGKILL) }
 
 // start starts cmd with a pipe for each output.
 func start(cmd *exec.Cmd) (stdout, stderr *output, err error) {

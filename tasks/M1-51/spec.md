@@ -20,8 +20,9 @@ After M1-14, which describes a call and refuses a bad one, this makes the wrappe
 ## Scope
 
 - `run.go`, `wait.go`, `pool.go` and `backoff.go` with their tests, brought back by the revert of `951b308` on the branch of
-  M1-14. Three things change after the revert, all from the verification: the group is killed at the deadline too, two
-  comments, and three tests.
+  M1-14.
+- What the verification asked for after that: the group is killed at the deadline too, but never once `waitid` has failed;
+  comments; five tests. The kills move from `Run` to `child.go`.
 - `testdata/sigpipe`, the test program for the SIGPIPE action.
 
 Out of scope: section 6 of the spec of M1-14, but for its first row, which is this task.

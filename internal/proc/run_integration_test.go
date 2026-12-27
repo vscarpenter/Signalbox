@@ -105,6 +105,53 @@ func TestTimeout(t *testing.T) {
 	}
 }
 
+// In these cases the id of the child may already name somebody else's group.
+func TestGroupIsLeftAlone(t *testing.T) {
+	kill, await := killGroup, endOfChild
+	t.Cleanup(func() { killGroup, endOfChild = kill, await })
+	kills := 0
+	killGroup = func(int) { kills++ }
+
+	t.Run("should_kill_only_the_child_when_waitid_has_failed", func(t *testing.T) {
+		endOfChild = func(int) error { return syscall.ECHILD }
+		family := newFamily(t)
+		c := startChild(t, "connect", family.address(), "child")
+		family.await(t, "child")
+		c.finish()
+		if err := c.kill(); err != nil || !c.killed || kills != 0 {
+			t.Errorf("error %v, killed %v, %d kills of the group; want the child killed and no group", err, c.killed, kills)
+		}
+		if err := c.cmd.Wait(); err == nil {
+			t.Error("the child ended by itself, want it killed")
+		}
+	})
+	t.Run("should_kill_nothing_when_the_child_is_already_collected", func(t *testing.T) {
+		kills = 0
+		c := startChild(t, "write", "stdout", "5")
+		if err := c.cmd.Wait(); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.kill(); !errors.Is(err, os.ErrProcessDone) || c.killed || kills != 0 {
+			t.Errorf("error %v, killed %v, %d kills of the group; want %v and no kill", err, c.killed, kills, os.ErrProcessDone)
+		}
+	})
+}
+
+// startChild starts the helper as Run does, and leaves the rest to the test.
+func startChild(t *testing.T, args ...string) *child {
+	t.Helper()
+	cmd := newCommand(t.Context(), helperSpec(t, args...))
+	stdout, stderr, err := start(cmd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		stdout.pipe.Close()
+		stderr.pipe.Close()
+	})
+	return &child{cmd: cmd}
+}
+
 func TestCollecting(t *testing.T) {
 	kill := killGroup
 	t.Cleanup(func() { killGroup = kill })

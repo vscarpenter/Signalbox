@@ -17,9 +17,9 @@ clean before the first edit.
 
 ## Size
 
-`run.go` (195 lines by `wc -l`), `wait.go` (49), `pool.go` (70) and `backoff.go` (31), together 345 lines of
+`run.go` (170 lines by `wc -l`), `child.go` (61), `wait.go` (49), `pool.go` (70) and `backoff.go` (31), together 381 lines of
   production Go. `run_test.go`, `pool_test.go`, `backoff_test.go`, `run_integration_test.go`,
-  `helper_integration_test.go` and `pool_integration_test.go`, together 1,081 lines of tests. A test program of 43 lines
+  `helper_integration_test.go` and `pool_integration_test.go`, together 1,128 lines of tests. A test program of 43 lines
   under `testdata/sigpipe`.
 
 ## On this branch
@@ -182,6 +182,18 @@ Verdict: pass, with five minor points. All are taken up here:
 After the fixes: `go test -race -count=3 -tags=integration ./internal/proc/`, `make fmt-check`, `make test`, `make test-nocgo`
 and the vet for macOS exit 0.
 
+The same agent then verified these fixes at `76df93a` and `44f98cb`. Verdict: fail, with one important and two minor points:
+
+| Finding | Action | Evidence |
+|---|---|---|
+| V-6, important: the new kill at the deadline can hit somebody else's group if `waitid` has failed. `Run` is in `Cmd.Wait` then, which can collect the child between the kill of the child and that of the group. No supported system is known on which `waitid` fails while the child is ours. With a forced failure, 5 of 352,077 bystanders were hit. | fixed: once `waitid` has failed, the group is left alone. The kills are in `child.go` now, because `Run` had 57 lines; the move alone kept all tests green. | Red after the move: `error <nil>, killed true, 1 kills of the group; want the child killed and no group` in `should_kill_only_the_child_when_waitid_has_failed`. Green with the guard. |
+| V-7: a process that left the group and traces the child still blocks the call | named as a known limit in section 10 of the spec of M1-14 | read |
+| V-8: the list of rows that changed after the review was not complete | completed there | read |
+
+`should_kill_nothing_when_the_child_is_already_collected` closes a gap that the same report names: no test noticed a kill of
+the group after a failed kill of the child. In a copy, seven rules of `child.go` were broken one at a time, and a test failed
+each time.
+
 ## Deviations
 
 - `exec.Cmd.WaitDelay` is not used, although the card and finding V2-24 name it. The wait of 2 s is a read deadline on the
@@ -203,7 +215,8 @@ and the vet for macOS exit 0.
 
 ## Last verified state
 
-The commit that takes up the points of the verification: the checks named there, run by the orchestrating session.
+The commit that takes up V-6 to V-8: the tests of `internal/proc` with the race detector three times, `make fmt-check`,
+`make test`, `make test-nocgo` and the vet for macOS exit 0, run by the orchestrating session.
 
 ## Open decisions
 
