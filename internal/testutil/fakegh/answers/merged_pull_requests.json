@@ -1,0 +1,30 @@
+[
+  {
+    "number": 11,
+    "url": "https://github.com/example-owner/example-repo/pull/11",
+    "headRefName": "fix/lamp",
+    "headRefOid": "1111111111111111111111111111111111111111",
+    "headRepositoryOwner": {"id": "O_example1", "login": "example-owner"},
+    "isCrossRepository": false,
+    "isDraft": false,
+    "author": {"id": "", "is_bot": true, "login": "app/example-bot", "name": ""},
+    "createdAt": "2026-12-25T09:00:00Z",
+    "updatedAt": "2026-12-26T08:30:00Z",
+    "mergedAt": "2026-12-26T08:00:00Z",
+    "mergedBy": {"id": "U_example1", "is_bot": false, "login": "example-operator", "name": "Example Operator"}
+  },
+  {
+    "number": 9,
+    "url": "https://github.com/example-owner/example-repo/pull/9",
+    "headRefName": "chore/lamp",
+    "headRefOid": "0909090909090909090909090909090909090909",
+    "headRepositoryOwner": null,
+    "isCrossRepository": true,
+    "isDraft": false,
+    "author": {"id": "U_example2", "is_bot": false, "login": "example-guest", "name": "Example Guest"},
+    "createdAt": "2026-12-24T09:00:00Z",
+    "updatedAt": "2026-12-25T18:00:00Z",
+    "mergedAt": "2026-12-25T18:00:00Z",
+    "mergedBy": null
+  }
+]

@@ -1,0 +1,66 @@
+[
+  {
+    "number": 12,
+    "url": "https://github.com/example-owner/example-repo/pull/12",
+    "headRefName": "feat/lamp",
+    "headRefOid": "1212121212121212121212121212121212121212",
+    "headRepositoryOwner": {"id": "O_example1", "login": "example-owner"},
+    "isCrossRepository": false,
+    "isDraft": false,
+    "author": {"id": "U_example1", "is_bot": false, "login": "example-operator", "name": "Example Operator"},
+    "createdAt": "2026-12-26T09:00:00Z",
+    "statusCheckRollup": [
+      {
+        "__typename": "CheckRun",
+        "name": "unit-tests",
+        "workflowName": "CI",
+        "status": "COMPLETED",
+        "conclusion": "SUCCESS",
+        "startedAt": "2026-12-26T09:01:00Z",
+        "completedAt": "2026-12-26T09:05:30Z",
+        "detailsUrl": "https://github.com/example-owner/example-repo/actions/runs/1/job/2"
+      },
+      {
+        "__typename": "CheckRun",
+        "name": "lint",
+        "workflowName": "CI",
+        "status": "IN_PROGRESS",
+        "conclusion": "",
+        "startedAt": "2026-12-26T09:01:00Z",
+        "completedAt": "0001-01-01T00:00:00Z",
+        "detailsUrl": "https://github.com/example-owner/example-repo/actions/runs/1/job/3"
+      },
+      {
+        "__typename": "StatusContext",
+        "context": "deploy/preview",
+        "state": "PENDING",
+        "startedAt": "2026-12-26T09:02:00Z",
+        "targetUrl": "https://deploy.example.com/12"
+      }
+    ]
+  },
+  {
+    "number": 13,
+    "url": "https://github.com/example-owner/example-repo/pull/13",
+    "headRefName": "docs/lamp",
+    "headRefOid": "1313131313131313131313131313131313131313",
+    "headRepositoryOwner": {"id": "O_example1", "login": "example-owner"},
+    "isCrossRepository": false,
+    "isDraft": true,
+    "author": {"id": "", "is_bot": true, "login": "app/example-bot", "name": ""},
+    "createdAt": "2026-12-26T10:00:00Z",
+    "statusCheckRollup": []
+  },
+  {
+    "number": 14,
+    "url": "https://github.com/example-owner/example-repo/pull/14",
+    "headRefName": "feat/lamp",
+    "headRefOid": "1414141414141414141414141414141414141414",
+    "headRepositoryOwner": {"id": "U_example2", "login": "example-guest"},
+    "isCrossRepository": true,
+    "isDraft": false,
+    "author": {"id": "U_example2", "is_bot": false, "login": "example-guest", "name": "Example Guest"},
+    "createdAt": "2026-12-26T11:00:00Z",
+    "statusCheckRollup": null
+  }
+]

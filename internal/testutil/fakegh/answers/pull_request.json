@@ -1,0 +1,27 @@
+{
+  "number": 12,
+  "url": "https://github.com/example-owner/example-repo/pull/12",
+  "state": "CLOSED",
+  "isDraft": false,
+  "headRefName": "feat/lamp",
+  "headRefOid": "1212121212121212121212121212121212121212",
+  "headRepositoryOwner": {"id": "O_example1", "login": "example-owner"},
+  "isCrossRepository": false,
+  "author": {"id": "U_example1", "is_bot": false, "login": "example-operator", "name": "Example Operator"},
+  "createdAt": "2026-12-26T09:00:00Z",
+  "mergedAt": null,
+  "mergedBy": null,
+  "closedAt": "2026-12-26T12:00:00Z",
+  "statusCheckRollup": [
+    {
+      "__typename": "CheckRun",
+      "name": "unit-tests",
+      "workflowName": "CI",
+      "status": "COMPLETED",
+      "conclusion": "FAILURE",
+      "startedAt": "2026-12-26T09:01:00Z",
+      "completedAt": "2026-12-26T09:05:30Z",
+      "detailsUrl": "https://github.com/example-owner/example-repo/actions/runs/1/job/2"
+    }
+  ]
+}
