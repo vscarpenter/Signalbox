@@ -23,6 +23,10 @@ const (
 	childLeavesLog = "leave-log" // write rows, and wait to be killed
 	childLocks     = "lock"      // try to get the write lock once
 
+	// childLeavesJournal waits to be killed in the middle of a transaction that
+	// uses a rollback journal and has written to the database file.
+	childLeavesJournal = "leave-journal"
+
 	// leftRows is how many rows the table "rows" has after childLeavesLog.
 	leftRows = "301"
 )
@@ -86,6 +90,16 @@ func runChild(t *testing.T, task, dir string) {
 			"PRAGMA wal_checkpoint(TRUNCATE)", // they go into the database file
 			insertRow("only in the log"),
 		} {
+			if _, err := db.Exec(statement); err != nil {
+				t.Fatal(err)
+			}
+		}
+	case childLeavesJournal:
+		path := filepath.Join(dir, "signalbox.db")
+		writeFile(t, path, "")
+		db := rawDB(t, path, "journal_mode(DELETE)", "cache_size(1)")
+		for _, statement := range []string{createRows, "BEGIN", "INSERT INTO rows WITH RECURSIVE n (i) AS" +
+			" (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300) SELECT i || printf('%0200d', 0) FROM n"} {
 			if _, err := db.Exec(statement); err != nil {
 				t.Fatal(err)
 			}

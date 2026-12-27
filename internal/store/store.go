@@ -77,6 +77,9 @@ func (env environment) open(ctx context.Context, dir string) (*Store, error) {
 	if err := checkPrivate(dir, env.uid); err != nil {
 		return nil, err
 	}
+	if err := checkContent(ctx, path); err != nil {
+		return nil, err
+	}
 	if err := createDatabase(ctx, path, env.uid); err != nil {
 		return nil, err
 	}
