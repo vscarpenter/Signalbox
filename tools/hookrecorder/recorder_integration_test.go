@@ -129,6 +129,19 @@ func TestRecording(t *testing.T) {
 			})
 		}
 	})
+	t.Run("should_mark_the_payload_truncated_when_it_is_one_byte_longer_than_the_cap", func(t *testing.T) {
+		for size, want := range map[int]bool{maxPayload: false, maxPayload + 1: true} {
+			dir := t.TempDir()
+			stdin := &endCounter{Reader: strings.NewReader(strings.Repeat("x", size))}
+
+			run(nil, recordInto(dir), stdin, io.Discard, clock.NewManual(testTime))
+
+			wantFields(t, readSidecar(t, dir), map[string]any{"payload_bytes": float64(size), "truncated": want})
+			if stdin.ends != 1 {
+				t.Errorf("%d bytes: stdin was read to its end %d times, want 1", size, stdin.ends)
+			}
+		}
+	})
 }
 
 func TestRecordedFiles(t *testing.T) {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"io"
 	"io/fs"
 	"path/filepath"
 	"strings"
@@ -55,6 +56,39 @@ func TestRunWithoutRecordDir(t *testing.T) {
 	}
 }
 
+// endCounter counts how often a read reports the end of the input. A terminal
+// waits for the person at each of these reads. The field is an io.Reader, so
+// that io.Copy finds no WriteTo and has to call Read.
+type endCounter struct {
+	io.Reader
+	ends int
+}
+
+func (r *endCounter) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if err == io.EOF {
+		r.ends++
+	}
+	return n, err
+}
+
+func TestReadPayload(t *testing.T) {
+	t.Run("should_read_stdin_to_its_end_once_when_the_payload_is_shorter_than_the_cap", func(t *testing.T) {
+		for _, want := range []string{"", `{"hook_event_name":"PreToolUse"}`} {
+			stdin := &endCounter{Reader: strings.NewReader(want)}
+
+			payload, size, err := readPayload(stdin)
+
+			if string(payload) != want || size != int64(len(want)) || err != nil {
+				t.Errorf("readPayload = %q, %d, %v, want %q, %d and no error", payload, size, err, want, len(want))
+			}
+			if stdin.ends != 1 {
+				t.Errorf("payload %q: stdin was read to its end %d times, want 1", want, stdin.ends)
+			}
+		}
+	})
+}
+
 func TestFileStem(t *testing.T) {
 	t.Run("should_name_the_utc_time_the_event_and_the_number_when_the_time_has_another_zone", func(t *testing.T) {
 		if got, want := fileStem(testTime, "PreToolUse", 12), testStamp+"-PreToolUse-12"; got != want {
@@ -80,6 +114,12 @@ func TestFileStem(t *testing.T) {
 			if dir := filepath.Dir(filepath.Join("/records", got+".json")); dir != "/records" {
 				t.Errorf("event %q puts the file in %s", event, dir)
 			}
+		}
+	})
+	t.Run("should_keep_the_event_name_when_64_characters_that_are_dropped_come_first", func(t *testing.T) {
+		event := strings.Repeat("/", 64) + "PreToolUse"
+		if got, want := fileStem(testTime, event, 1), testStamp+"-PreToolUse-1"; got != want {
+			t.Errorf("fileStem(%q) = %q, want %q", event, got, want)
 		}
 	})
 }

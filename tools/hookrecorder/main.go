@@ -10,16 +10,16 @@
 //
 // The tool does nothing when the variable is unset. The directory has to
 // exist, and one inside a git work tree is refused, because a raw payload can
-// hold secrets. A payload without a sidecar is what a failed recording left.
+// hold secrets. A failed recording can leave a payload, even a complete one,
+// whose sidecar is missing, empty or does not parse: do not use such a payload.
 //
 // A payload is cut after 32 MiB. What is left is normally not valid JSON, so
 // the event is the first argument, or "unknown". A cut payload gets no reply.
 //
 // The tool prints nothing and exits 0, whatever goes wrong: that leaves the
 // call to Claude Code's own permission flow. The one exception is a prepared
-// reply for the event of the payload, in the JSON file that
-// SIGNALBOX_RECORD_REPLY names, a regular file of at most 1 MiB. All three
-// fields are required:
+// reply for the event of the payload, in the JSON file SIGNALBOX_RECORD_REPLY
+// names, a regular file of at most 1 MiB. All three fields are required:
 //
 //	{"event": "PreToolUse", "stdout": "text", "exit_code": 2}
 package main
@@ -95,15 +95,15 @@ func record(args []string, environ environment, stdin io.Reader, clk clock.Clock
 	})
 }
 
-// readPayload reads stdin to the end. It returns the first maxPayload bytes
-// and the size of the whole payload.
+// readPayload returns the first maxPayload bytes of stdin and its full size. It
+// stops at the first end-of-input, because on a terminal the next read waits.
 func readPayload(stdin io.Reader) (payload []byte, size int64, err error) {
 	payload, err = io.ReadAll(io.LimitReader(stdin, maxPayload))
-	if err != nil {
-		return nil, 0, err
+	if err != nil || len(payload) < maxPayload {
+		return payload, int64(len(payload)), err
 	}
 	rest, err := io.Copy(io.Discard, stdin)
-	return payload, int64(len(payload)) + rest, err
+	return payload, maxPayload + rest, err
 }
 
 // unknownEvent stands in for an event name that is missing or cannot be used
