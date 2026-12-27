@@ -2,7 +2,7 @@
 
 Status: drafted on 2026-12-26. Progress is tracked in `tasks/v1-plan/todo.md`, not in this file. Source documents: `signalbox-spec.md` (516 lines), the verified spec review (106 findings: 14 blocking, 85 important, 7 minor), and the requirement inventory (508 requirements). The review is in `tasks/v1-plan/spec-review.md`. The index and state file is `tasks/v1-plan/todo.md`.
 
-The plan has 180 tasks in four milestones: M0 (46), M1 (49), M2 (71) and M3 (14 epics). M0 to M2 are planned in full. M3 entries are epics that are split before they start.
+The plan has 181 tasks in four milestones: M0 (46), M1 (50), M2 (71) and M3 (14 epics). M0 to M2 are planned in full. M3 entries are epics that are split before they start.
 
 ## 1. How to use this plan
 
@@ -82,11 +82,11 @@ Section 2 lists 16 decisions. Each has a recommended default, and the plan is wr
 | Conflict | Winner | Why |
 |---|---|---|
 | Start now, against walking skeleton first | Start now | The skeleton needs SQLite and npm packages, which need approval. So M0 opens with sixteen dependency-free tasks, which include the spec drafts. The skeleton is the M0 exit, not its first task. |
-| Gates as late as possible, against retire risk early | Retire risk early, for one gate | The Claude Code spike gate (M0-42) sits in M0 because its results can change the M2 design and it costs a person about an hour. It still blocks nothing before M2-39. Every other gate sits where its first dependent needs it. |
+| Gates as late as possible, against retire risk early | Retire risk early, for one gate | The Claude Code spike gate (M0-42) sits in M0 because its results can change the M2 design. It costs a person clearly more than an hour (61 sessions). It still blocks nothing before M2-39. Every other gate sits where its first dependent needs it. |
 | Contract first, against skeleton first | Both, in two steps | The contract is written on paper first (M0-10 to M0-12). M0 codes only the subset the skeleton needs. The full contract is frozen at M1-05, before the lanes fan out. |
 | Security from the first endpoint, against the thinnest skeleton | Security | Data-directory modes, redaction and the request checks are in M0 and add six tasks to the skeleton (finding V1-22). |
 | Honest scope, against spec fidelity | Honest scope | Twelve spec features move to M3 and several spec statements are reworded, because the review showed V1 cannot back them (decision D-04 and section 9). |
-| One concern per task, against few tasks | One concern | The plan has 166 tasks before M3. The 400-line limit and test-first rule made larger tasks unsafe to review. |
+| One concern per task, against few tasks | One concern | The plan has 167 tasks before M3. The 400-line limit and test-first rule made larger tasks unsafe to review. |
 
 ## 2. Decisions for the owner
 
@@ -98,7 +98,7 @@ The 56 review findings that flag an owner decision are grouped into 16 decisions
 | D-02 | Track the agent rules in git now, and add a Stop hook? | (a) Track now, no Stop hook. (b) Track now and add a bounded Stop hook. (c) Leave untracked and use one checkout only. | (a) | Answered at M0-16. The rules are tracked since commit `79d014f`, which opened the parallel lanes. Named in M0-16. | V4-12 |
 | D-03 | Which toolchain and third-party set? | (a) Go 1.27, one Go module (`modernc.org/sqlite`), npm with a lockfile, 14 npm packages (`@types/node` is not one of them; question 8 of the dependency sheet asks the owner), no router or state library, Biome, `gofmt` and `go vet`, Vitest in a Node environment plus Playwright on Chromium, a release-age window of 7 days for npm packages, unlicensed and built from source. (b) Add a Go linter suite. (c) Add chi and Zustand as the spec suggests. (d) Add jsdom component tests. | (a) | Answered at M0-17. Assumed by M0-01, M0-45, M0-08, M0-09, M0-13, M0-17, M0-19, M0-20, M0-22, M0-24, M0-26, M0-36, M0-38, M0-40, M0-41, M0-44, M1-45, M2-65, M3-04. | V2-29, V2-30, V2-31, V4-08, V4-03 |
 | D-04 | What does V1 leave out? | (a) Defer the twelve items in section 9 to M3; keep merged count and time to merge, a Raw Transcript tab that is an empty state, and a small policy form in M2. (b) Keep the full spec scope. (c) Also cut the metrics strip and the policy form. | (a) | Answered at M0-18. Assumed by M0-14, M0-18, M0-35, M1-07, M1-25, M1-29, M1-32, M1-40 to M1-43, M2-06, M2-16, M2-17, M2-21, M2-25, M2-35, M3-05, M3-07, M3-08, M3-12, M3-14. | V4-17, V4-15, V4-16, V1-12, V1-20, V2-15, V3-30 |
-| D-05 | Build shape, simulator isolation and accessibility bar? | (a) Embed file in `web/` with a tracked placeholder and a built-in "UI not built" page; the simulator runs in-process on its own throwaway database and never touches the default data directory or real ingestion; WCAG 2.2 AA with automated scans and a manual screen-reader checklist. (b) Build-tag stub for the embed. (c) Simulator shares the real database. | (a) | Answered at M0-18. Assumed by M0-09, M0-13, M0-18, M0-23, M0-25, M0-34, M0-35, M0-37, M1-30 to M1-32, M1-45, M1-47, M2-22, M2-62, M2-63, M2-69. | V2-27, V3-21, V3-28, V4-04 |
+| D-05 | Build shape, simulator isolation and accessibility bar? | (a) Embed file in `web/` with a tracked placeholder and a built-in "UI not built" page; the simulator runs in-process on its own throwaway database and never touches the default data directory or real ingestion; WCAG 2.2 AA with automated scans and a manual screen-reader checklist. (b) Build-tag stub for the embed. (c) Simulator shares the real database. | (a) | Answered at M0-18. Assumed by M0-09, M0-13, M0-18, M0-23, M0-25, M0-34, M0-35, M0-37, M1-30 to M1-32, M1-50, M1-45, M1-47, M2-22, M2-62, M2-63, M2-69. | V2-27, V3-21, V3-28, V4-04 |
 | D-06 | What is a task card, and what is a repository? | (a) One card per registered repo, worktree and branch; collectors create it and sessions attach; a default-branch worktree shows only with a session; `/clear` continues the card; opaque repo id from the canonical git common directory; hook events from unregistered repos are ignored with one hint; `init-claude --repo` registers the repo. (b) One card per session. (c) Register any repo a hook reports. | (a) | Answered at M0-18. Assumed by M0-10, M0-12, M0-18, M0-21, M0-31, M1-01, M1-06, M1-08, M1-48, M1-17, M1-18, M2-06, M2-45. | V2-10, V2-13 |
 | D-07 | Lifecycle and attention rules? | (a) `needs_you` means at least one open escalation; an idle card shows at once and an awaiting-input item after about 60 s; done is "pull request merged" or "operator marks done"; failed and canceled sit in Done with a badge; unmanaged worktrees appear read-only; Inbox order is urgency, blocking impact, longest wait, in two sections of one list; overlaps warn only and count uncommitted edits; identity policy is `warn`. (b) The spec's rule that every Stop moves a card to Needs You. (c) Overlaps block. | (a) | Answered at M0-18. Assumed by M0-12, M0-18, M1-01, M1-08, M1-12, M1-48, M1-49, M1-18, M1-21, M1-23, M1-26, M1-36, M2-18, M2-27, M2-46, M2-71, M3-02. | V3-01, V3-26, V3-07, V3-20 |
 | D-08 | How does the daemon run git safely in a user's repository? | (A) A shadow git directory per worktree, if spike M1-15 proves it. (D) Names-only plumbing in place: cheaper, but no uncommitted line counts or patches. (B) Generated configuration overrides. (C) Trust the repository. | (A), with (D) as the fallback | Answered at M0-18. Assumed by M0-15, M0-18, M1-14 to M1-16, M1-19, M1-28. | V3-04 |
@@ -171,7 +171,7 @@ Each line is a choice the plan rests on, with the findings that justify it. The 
 | Claude Code | A thin hook that forwards the payload and prints the daemon's answer. A per-event output contract table is the test oracle; its event table sorts events into gating, hold and observe. Fixtures are recorded by a person, never written by hand. The hook has one exit point and a fail mode that is readable without the daemon. | V1-03, V1-16, V1-13, V1-14, V1-02, V4-01 |
 | Cost | A `CostSource` interface with a provenance label on every figure. V1 ships a transcript estimate. | V1-08, V1-17 |
 | Simulator | In-process, through the real ingest and control services, on its own database, seeded and clock-driven. | V3-21 |
-| Frontend | React with a hand-written normalised store, a hand-written router, one exhaustive status table, and text nodes for all agent-supplied text. No state, router, diff or list library. A connection state machine and a keyboard manager are pure state machines with unit tests. Times come from the server clock. | V3-29, V3-27, V3-30, V3-24, V3-23, V3-32, V3-33, V4-08 |
+| Frontend | React with a hand-written normalised store, a hand-written router, one exhaustive status table, and text nodes for all agent-supplied text. No state, router, diff or list library. A connection state machine and a keyboard manager are pure state machines with unit tests. Times come from the server clock. Views read state only through the store hook, so the control "Pause live updates" that ADR-0025 requires (built by M1-50) covers all of them. | V3-29, V3-27, V3-30, V3-24, V3-23, V3-32, V3-33, V4-08 |
 | Tests | Three tiers, an injected clock, hermetic git and `gh` fixtures, and an acceptance table checked in CI. | V4-06, V4-02, V4-03 |
 
 ### Decision-record backlog
@@ -276,8 +276,14 @@ All commands run from the repository root. Each target exists from the task name
 | `make test` | `go vet`, then unit and integration tiers under `-race` | M0-45 |
 | `make test-nocgo` | `CGO_ENABLED=0 go test -tags=integration ./...` (both tiers with cgo off) | M0-45; the tag since M0-03 |
 | `make gen`, `make gen-check` | Regenerate the TypeScript types and route document; fail on drift | M0-22 |
+| `make mod-check` | `go mod verify`, then `go mod tidy -diff`, both with `GOFLAGS=-mod=readonly` | M0-19 |
+| `make adr-check` | The four checks of `docs/adr/README.md` | M0-19 |
+| `make web-install` | `npm ci --ignore-scripts` in `web/`, only when the lockfile is newer than the last install | M0-36 |
 | `make web`, `make lint`, `make typecheck`, `make web-test` | Vite build, Biome, `tsc --noEmit`, Vitest | M0-36 |
 | `make e2e` | Build the binary with the UI, then Playwright on Chromium in simulate mode | M0-40 |
+| `make e2e-browser` | Install the pinned Chromium for Playwright on a developer machine | M0-40 |
+| `make web-audit` | `npm audit --audit-level=high`, then `npm audit signatures`, in `web/` | M0-41 |
+| `make cover`, `make web-cover` | The coverage gates of 80 percent, for Go and for web logic | M0-41 |
 | `make ci` | Everything CI runs, in the same order | M0-19, extended by M0-41 |
 | `make recorder` | Build the development-only hook recorder | M0-06 |
 | `make release-check` | Cross-builds and static-link checks | M2-65 |
@@ -401,7 +407,7 @@ The task list is in `todo.md`, and the detail is on the task cards.
 
 **Manual steps.** All by the owner: the worktree check of M0-16, the open questions and rows of M0-17, the recovery plan of M0-18, M0-43, and the Claude Code spikes in M0-42. M0-42 is scheduled here and may finish during M1; it blocks only M2-39 onward.
 
-### M1 · Contract freeze, collectors and the read-only control plane (49 tasks)
+### M1 · Contract freeze, collectors and the read-only control plane (50 tasks)
 
 **Goal.** Freeze contract v1, then deliver the spec's Milestone 1 honestly: git and GitHub collectors that never run repository-configured programs, the full simulator scenario set, and the read-only Board, Drawer, metrics strip and Guardrails view.
 
@@ -457,7 +463,7 @@ The heaviest dependency chain in each milestone is below. It is computed from th
 - **M1:** M1-01 → M1-02 → M1-03 → M1-04 → M1-05 → M1-06 → M1-07 → M1-08 → M1-09 → M1-48 → M1-18 → M1-19 → M1-21 → M1-30 → M1-31 → M1-46 → **M1-47**. The contract freeze (M1-05) is on this path: the store, read API, simulator and UI lanes wait for it. The GitHub chain (M1-18 → M1-23 → M1-29) joins at M1-30 with the same weight as M1-19 → M1-21. The UI chain (M1-32 → M1-36 → M1-38 → M1-39 → M1-40) joins at M1-45. The git chain (M1-13 and M1-14 → M1-15 → M1-16) joins at M1-17.
 - **M2:** M2-01 → **M2-02** → M2-04 → M2-03 → M2-05 → M2-06 → M2-07 → M2-08 → M2-11 → M2-15 → M2-19 → M2-48 → M2-49 → M2-51 → M2-58 → M2-66 → **M2-68**. The hook chain (M2-39 → M2-40 → **M2-41** → M2-42 → M2-43 → M2-45) joins at M2-48. The hold task (M2-10 → M2-14) joins at M2-15, and the poll and driver chain (M2-15 → M2-16 → M2-17) joins at M2-49.
 
-Across milestones the heaviest chain has 35 tasks. It runs from M0-02 to M0-18 as above, then M0-20 → M0-21 → M0-22 → M0-36 → M0-38 → M1-01, then the M1 chain to M1-08, then M1-17 → M1-44 → M2-04 and the M2 chain to M2-68. It passes through M0-36, so the date of the npm lockfile (section 4) is on it.
+Across milestones the heaviest chain has 35 tasks. It runs from M0-02 to M0-18 as above, then M0-20 → M0-21 → M0-22 → M0-36 → M0-38 → M1-01, then the M1 chain to M1-19, then M1-20 → M2-06 and the M2 chain to M2-68. It passes through M0-36, so the date of the npm lockfile (section 4) is on it.
 
 The spike gate M0-42 is off the critical path until M2-39. Running it during M0 or M1 keeps it off.
 
@@ -468,7 +474,7 @@ The spike gate M0-42 is off the critical path until M2-39. Running it during M0 
 | M0 before gate M0-18 | The start-now tasks, one linked worktree each, as far as their dependencies allow. |
 | M0 after gate M0-18 | Contract (M0-20 to M0-22). Store (M0-23 to M0-26, M0-31). Redaction (M0-27). CI (M0-19). Then the server tasks (M0-28 to M0-35), and web (M0-36 to M0-38) from 2026-12-31 on. |
 | M1 before the freeze (M1-05) | Only work that does not touch the contract: logging (M1-11), the git fixture helper (M1-13), the subprocess wrapper (M1-14), the git strategy spike (M1-15), the router shell (M1-33). |
-| M1 after the freeze | Lifecycle (M1-12). Store and ingest (M1-06 to M1-10, M1-48, M1-49). Git (M1-15 to M1-21). GitHub (M1-22 to M1-26). Read API (M1-27 to M1-29). Simulator (M1-30, M1-31). Web (M1-32 to M1-43). |
+| M1 after the freeze | Lifecycle (M1-12). Store and ingest (M1-06 to M1-10, M1-48, M1-49). Git (M1-15 to M1-21). GitHub (M1-22 to M1-26). Read API (M1-27 to M1-29). Simulator (M1-30, M1-31). Web (M1-32 to M1-43, M1-50). |
 | M2 after gate M2-02 | Control backend (M2-03 to M2-23, M2-69). Web (M2-24 to M2-35, M2-71). Hardening (M2-62 to M2-65). |
 | M2 after gate M2-41 | Hook (M2-42 to M2-54, M2-59, M2-70). Installer (M2-55 to M2-58). |
 
