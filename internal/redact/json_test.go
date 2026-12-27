@@ -166,6 +166,16 @@ func TestJSONTwice(t *testing.T) {
 	})
 }
 
+func TestUnmadeRedactorOfAWalk(t *testing.T) {
+	t.Run("should_panic_when_new_did_not_make_the_redactor_of_a_walk", func(t *testing.T) {
+		// Only the last document has a text that String is called for.
+		for _, document := range []string{"", "[1]", object(apiKey, "two words"), object("note", "ok")} {
+			checkUnmade(t, func(r *Redactor) { _, _, _ = r.JSON([]byte(document)) })
+			checkUnmade(t, func(r *Redactor) { _, _ = r.ToolInput([]byte(document)) })
+		}
+	})
+}
+
 func TestMalformedJSON(t *testing.T) {
 	secret := "ghp_" + chars(mixed, 36)
 	t.Run("should_return_error_and_no_output_when_json_is_malformed", func(t *testing.T) {

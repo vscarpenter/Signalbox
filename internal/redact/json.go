@@ -95,6 +95,7 @@ type level struct {
 // walk reads document to its end, also behind a limit, so that a malformed
 // document gives an error wherever it is malformed.
 func (r *Redactor) walk(document []byte, typed []string, unread, limit int) (*walker, error) {
+	r.check()
 	w := &walker{redactor: r, typed: typed, unread: unread, limit: limit, levels: make([]level, 1)}
 	// The second option makes U+FFFD of a byte that is not UTF-8, and of half a
 	// surrogate pair that is written as an escape.
@@ -162,6 +163,11 @@ func (w *walker) write(kind jsontext.Kind, raw []byte, isName bool) {
 		}
 	}
 	for _, r := range string(raw) {
+		// A name can be megabytes long. Behind the limit only the end of a
+		// marker matters, so that the copy is not cut inside it.
+		if len(w.out)-len(Marker) > w.limit {
+			return
+		}
 		w.out = appendRune(w.out, r)
 	}
 }

@@ -26,6 +26,31 @@ func checkText(t *testing.T, text, want string, counts map[Kind]int) {
 	}
 }
 
+// checkUnmade calls use with the two forms of a Redactor that New did not make.
+func checkUnmade(t *testing.T, use func(*Redactor)) {
+	t.Helper()
+	for name, unmade := range map[string]*Redactor{"zero": {}, "nil": nil} {
+		if message := panicOf(func() { use(unmade) }); !strings.Contains(message, "redact.New") {
+			t.Errorf("a %s Redactor: panic %q, want one that names redact.New", name, message)
+		}
+	}
+}
+
+// panicOf returns the text that f panics with, or nothing.
+func panicOf(f func()) (message string) {
+	defer func() { message, _ = recover().(string) }()
+	f()
+	return ""
+}
+
+func TestUnmadeRedactor(t *testing.T) {
+	t.Run("should_panic_when_new_did_not_make_the_redactor", func(t *testing.T) {
+		for _, text := range []string{"", "ok", "ghp_" + chars(mixed, 36)} {
+			checkUnmade(t, func(r *Redactor) { r.String(text) })
+		}
+	})
+}
+
 func TestPlainText(t *testing.T) {
 	t.Run("should_not_redact_when_text_only_resembles_a_prefix", func(t *testing.T) {
 		for _, c := range plainCases() {

@@ -66,6 +66,16 @@ func TestToolInputBound(t *testing.T) {
 		document := object("a", block, "b", text+key, "c", "ok")
 		want := `{"a":"` + Marker + `","b":"` + text[:len(text)+10-4096] + Marker + `"`
 		checkToolInput(t, document, want, true, map[Kind]int{KindPrivateKey: 1})
+
+		// A whole key block in front makes the filtered text shorter than the
+		// part that was read. The 4096 bytes count from the end of the filtered
+		// text.
+		text = text[:5000]
+		closed := openKeyBlock(10_000) + "\n" + strings.Split(keyBlock("", "\n"), "\n")[2]
+		block = openKeyBlock(maxRead - len(closed) - len(text) - 10)
+		document = object("a", block, "b", closed+text+key, "c", "ok")
+		want = `{"a":"` + Marker + `","b":"` + Marker + text[:len(text)+10-4096] + Marker + `"`
+		checkToolInput(t, document, want, true, map[Kind]int{KindPrivateKey: 2})
 	})
 	t.Run("should_replace_the_whole_part_when_the_bound_leaves_a_short_one", func(t *testing.T) {
 		document := object("a", openKeyBlock(maxRead-3), "b", "abcdef", "c", "ok")
@@ -84,6 +94,10 @@ func TestToolInputCut(t *testing.T) {
 		for _, inside := range []int{1, len(Marker) - 1} {
 			text := strings.Repeat(" ", maxWritten-len(front)-inside)
 			checkToolInput(t, object("a", text+key), front+text, true, map[Kind]int{KindSKKey: 1})
+
+			// A name is not filtered, but it can hold the marker itself.
+			name := strings.Repeat(" ", maxWritten-len(`{"`)-inside)
+			checkToolInput(t, object(name+Marker+" and more", "x"), `{"`+name, true, nil)
 		}
 		text := strings.Repeat(" ", maxWritten-len(front)-len(Marker))
 		checkToolInput(t, object("a", text+key), front+text+Marker, true, map[Kind]int{KindSKKey: 1})
@@ -97,6 +111,18 @@ func TestToolInputCut(t *testing.T) {
 	t.Run("should_be_cut_when_escapes_make_the_copy_longer", func(t *testing.T) {
 		document := front + strings.Repeat("\u202e", 13_000) + `"}`
 		checkToolInput(t, document, (front + strings.Repeat(`\u202e`, 13_000))[:maxWritten], true, nil)
+	})
+	t.Run("should_stop_writing_when_a_member_name_is_longer_than_the_copy", func(t *testing.T) {
+		document := `{"` + strings.Repeat("\u202e", 100_000) + `":"x"}`
+		w, err := redactor.walk([]byte(document), nil, maxRead, maxWritten)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The end of a marker and one escape may stand behind the limit.
+		if most := maxWritten + len(Marker) + len(`\u202e`); len(w.out) > most {
+			t.Errorf("%d bytes written, want at most %d", len(w.out), most)
+		}
+		checkToolInput(t, document, (`{"` + strings.Repeat(`\u202e`, 100_000))[:maxWritten], true, nil)
 	})
 	t.Run("should_split_no_character_when_the_limit_is_inside_it", func(t *testing.T) {
 		for _, c := range []struct {

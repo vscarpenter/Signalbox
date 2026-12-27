@@ -74,7 +74,8 @@ func (r *Report) merge(other Report) {
 }
 
 // A Redactor holds the compiled pattern list. It never changes, so any number
-// of goroutines may use one Redactor. Only New makes a usable one.
+// of goroutines may use one Redactor. Only New makes a usable one: every method
+// of another one panics.
 type Redactor struct {
 	rules []rule
 }
@@ -82,6 +83,15 @@ type Redactor struct {
 // New compiles the pattern list. A process needs one Redactor.
 func New() *Redactor {
 	return &Redactor{rules: newRules()}
+}
+
+// check panics if New did not make r. Without a pattern the filter would return
+// every secret with an empty report, and a caller that forgot to set a field
+// would store them. A panic shows at the first text, whatever the text is.
+func (r *Redactor) check() {
+	if r == nil || len(r.rules) == 0 {
+		panic("redact: this Redactor was not made by redact.New")
+	}
 }
 
 // String returns text with every secret replaced by the marker. Bytes that are
@@ -95,6 +105,7 @@ func New() *Redactor {
 // The filter is slow: 128 KiB can take seconds. A caller sets a limit on every
 // text that somebody else sends, before the filter.
 func (r *Redactor) String(text string) (string, Report) {
+	r.check()
 	text = strings.ToValidUTF8(text, "\uFFFD")
 	var report Report
 	rules := rulesFor(text, r.rules)
