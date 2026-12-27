@@ -52,7 +52,7 @@ Out of scope: the list with owners is in `spec.md`.
 - [x] Shutdown, request id, body limit: now with M0-51
 - [x] Every rule broken on purpose in a copy, and a test notices
 - [x] Independent review and its fixes
-- [ ] Move the shutdown, the request id and the body limit to M0-51; run everything on what is left
+- [x] Move the shutdown, the request id and the body limit to M0-51; run everything on what is left
 - [ ] Verification together with M0-51, by an agent that wrote no part of them
 - [ ] Merge into `develop`, directly followed by M0-51, then one push
 
@@ -140,7 +140,8 @@ unchanged control passed before and after each run.
 - By the fixer, on the whole: 19 changes to what the fixes added, and a test failed for each.
 - By the reviewer, on the whole: 32 changes, of which 12 went unnoticed. After the fixes 7 do. `tasks/M0-51/todo.md`
   has the last run and says why these 7 stay.
-- On this part alone: the last commit of this branch adds the result.
+- By the fixer, on this part alone (`bd46244`): those of the changes above that apply here, 86 of them. 82 fail a
+  test. 4 go unnoticed, and all 4 are among the 7.
 
 ## Review
 
@@ -172,9 +173,17 @@ test for the deadline now has both cases (M0-51).
 
 ## Checks
 
-On the whole, before the split, at `a831c37`: `gofmt -l internal` prints nothing, and `go vet -tags=integration
-./internal/api` and both tiers of `internal/api` under the race detector exit 0. The last commit of this branch adds the
-checks of this part alone.
+On this part alone, at `bd46244`, all exit 0: `go vet ./...`, `go build ./...`, `go test -race -count=1 ./...`, `go test
+-race -count=1 -tags=integration ./internal/api/...` and the same with `-count=40`, `CGO_ENABLED=0 go build -o /dev/null
+./cmd/signalbox`, `make fmt-check`, `make vet`, `make test`, `make test-nocgo`, `make mod-check`, `make adr-check`,
+`make ci`.
+
+These print nothing: `gofmt -l cmd internal tools`, `grep -rn 'http\.Error(' internal/api`, `grep -rn '4310'
+internal/api`, `go list -deps ./internal/api | grep -E 'internal/(store|stream)'`, `git diff --stat develop...HEAD --
+go.mod go.sum`, `git status --porcelain`.
+
+On the whole, before the split, at `a831c37`: both tiers of `internal/api` exit 0. `tasks/M0-51/todo.md` has the project
+checks of the whole.
 
 Not checked: macOS, and a release of Go other than 1.27.5. The answers of `net/http` in `spec.md` can change with a
 release. No browser and no real client has talked to the server yet.
@@ -183,7 +192,9 @@ release. No browser and no real client has talked to the server yet.
 
 - Size, and a split. The whole has 590 lines of production code by `wc -l`, over the limit of 400; the card estimates
   370. Its split point, the request id and the body limit, would leave too much in the first part, so the shutdown moved
-  as well. One commit takes the three out of the code and the tests, and M0-51 starts by reverting it.
+  as well. One commit takes the three out of the code and the tests, `bd46244`, and M0-51 starts by reverting it.
+- Size now, by `wc -l`: 360 lines of production code (`errors.go` 49, `listen.go` 45, `recovery.go` 75, `routes.go` 89,
+  `server.go` 102) and 930 lines of tests. M0-51 brings 230 lines of production code more.
 - No dependency was added.
 
 ## Notes for later tasks
@@ -203,8 +214,8 @@ release. No browser and no real client has talked to the server yet.
 - M1-11: `PanicReport` can hold secrets. `http.Server.ErrorLog` still writes to the standard logger, and `net/http`
   repeats there the value of a bad `Content-Length` that a handler sets. A panic of the reporter leaves no trace, so the
   logger has to catch its own.
-- M1-17: a registration needs a deadline of its own below 90 s, because the write deadline cuts the answer and leaves the
-  handler running. With G5 for all six candidates of the default branch the calls add up to 87 s.
+- M1-17: a registration needs a deadline of its own below 90 s, because the write deadline cuts the answer and leaves
+  the handler running. With G5 for all six candidates of the default branch the calls add up to 87 s.
 - M2-04: the socket needs a listener of its own; `Listen` takes loopback addresses only.
 - M2-62: a purge can take longer than the default write deadline of 90 s and may have to clear it.
 - M2-65, the first run on macOS (from general knowledge, not run): 127.0.0.2 gives `EADDRNOTAVAIL`, which the test
@@ -219,8 +230,9 @@ release. No browser and no real client has talked to the server yet.
 
 ## Last verified state
 
-`a831c37`, the whole before the split, as "Checks" says.
+`bd46244`, the removal. The fixer ran the checks and the trials above on it. The commit after it changes only this file.
+The review read the whole before its fixes. Nobody but the fixer has read the fixes and the split yet.
 
 ## Next action
 
-The removal commit, then the checks of this part alone, then the branch of M0-51.
+A verification of both parts by an agent that wrote no part of them. Then both merges into `develop` and one push.
