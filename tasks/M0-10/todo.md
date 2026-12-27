@@ -90,6 +90,9 @@ Not verified again: the facts of the review about Claude Code and GitHub. The br
 - [x] Run the checks and record the green run.
 - [x] Self-review against the acceptance criteria, then commit on `docs/spec-wire-entities`.
 - [x] Write `diff.patch` and `diffstat.txt` to the scratch directory (after the commit; the files are not in the repository).
+- [x] Review: check each of the 14 findings against the files and the plan, and reproduce what can be reproduced.
+- [x] Review: add eight checks and one stricter rule to the check script, and record the red run on the reviewed commit.
+- [x] Review: correct `spec.md`, record the green run, commit, and write `diff.patch` and `diffstat.txt` again.
 
 ## Acceptance criteria
 
@@ -173,6 +176,8 @@ The script changed between run D and the green run, and each change made it stri
 
 ## Green run
 
+This is the run on the first commit, `b3cff5f`. The run on the files as they are now is under "Review".
+
 Recorded on 2026-12-26 on the documents as committed. Their SHA-256 values at the time of the run begin `b1bd3952` (`spec.md`), `09bfba0d` (ADR-0004) and `e8b5698c` (ADR-0016). Run E under "Red run" was taken on the same files.
 
 | Check | Command | Result |
@@ -188,16 +193,117 @@ Three parts of `spec.md` are written by `finalize.py` from the type tables, so t
 
 ## Project checks
 
-None exist to run. This worktree has no `go.mod`, no Go code, no `Makefile`, no frontend manifest and no CI file, so `go test`, `go build`, lint and typecheck were not run and cannot be. The checks above are the checks of this task.
+None exist to run. This worktree has no `go.mod`, no Go code, no `Makefile`, no frontend manifest and no CI file, so `go test`, `go build`, lint and typecheck were not run and cannot be. The checks above are the checks of this task. The same holds after the review: the branch gained no code and no manifest.
+
+## Review
+
+An independent reviewer examined commit `b3cff5f` and reported 14 findings: 3 blocking, 10 important and 1 nit. Each was checked against the files, the plan and, where possible, a run on this machine before anything was changed. Thirteen are corrected in `tasks/wire-contract-v1/spec.md` by commit `d050d18`. One is declined as a change of shape and recorded as a default for the owner. The two decision records are unchanged.
+
+| Finding | Severity | Action | Evidence |
+|---|---|---|---|
+| R-1: section 4.4 called control, freeze state and enforcement derived and "not stored" | BLOCKING | Fixed | Confirmed in the text of `b3cff5f`: 4.4 listed `TaskCard.control`, `FreezeState` and `TaskCard.enforcement` as derived, while `Control.observed` has the owner `ingest` and M2-15 compares the sequence. Section 4.4 now has three tables that name members, not objects: derived, stored and runtime state. Stored: `observed`, `ackAt`, `ackVia`, `requestedAt`, both sequences, `FreezeState.updatedAt`, `changedOutsideGate`, `healthFlags` and the two versions of the evidence (M1-06 has columns for them). Runtime state: `waiterAttached` and the other four evidence members. Derived: `resolutionChannel` and `unresolvableReason`, among others. Section 4.2 lost its exception sentence. Check `layer-classes-name-members`. |
+| R-2: the mode and badge rules contradicted M2-51 and M2-17 | BLOCKING | Fixed | Confirmed from the text: a card without a session had mode `advisory_only` and therefore badge `advisory`, so `observed_only` could not occur, against `should_show_observed_only_when_only_the_collectors_see_the_card` (M2-51). `mode` is now `enforced_hook` while a live hook session is attached (M2-17). That is a stored fact, so the mode is the same before and after a restart. A table in section 7.3 gives mode and badge for a card with no live session, with runner sessions only, and with a hook session. The badge of a hook session before M2-51 exists, and how a simulated session counts, are a default (section 13.2). Check `enforcement-table-covers-modes-and-badges`. |
+| R-3: the merge gate could not carry the two worktree warnings | BLOCKING | Fixed | Confirmed: `GateBlockerKind` had five members, and M2-12 requires the warnings "unpushed commits" and "uncommitted changes" (`should_warn_when_worktree_has_unpushed_or_uncommitted_work`). Added `unpushed_commits` and `uncommitted_changes`, which occur only in `MergeGate.warnings`. `checkName` is null for the three kinds that concern no check. A-16 names the change. Check `review-shape-rulings-hold`. See deviation 7. |
+| R-4: counters per task locked out a second or restarted runner session | IMPORTANT | Fixed | Confirmed from the text: counters were "cumulative for the task", a lower value was a validation error, and no response returns the stored total. Counters are now cumulative per session (sections 3.4, 3.5, 5.2 and 8.1), and a decrease is refused only within one session. The card carries the sum over its sessions and names the weakest source (section 7.3; a default in 13.2). A runner that starts again from 0 names a new session first. Sections 3.4 and 16 say what the budget breaker compares. Check `review-text-rulings-hold`. |
+| R-5: identity values that the daemon reads are hidden while `agent` is null | IMPORTANT | Declined | The behaviour is as the finding says, and the plan specifies it. The card of M1-26 says: "These identity values are members of the agent identity on the card. A card without a session has a null agent (M1-18), so its values are stored now and shown once a session attaches (M2-45). Add no wire field for them after the freeze." M1-08 and M1-36 test the null agent (`should_compose_card_with_null_agent_when_task_has_no_session`, `should_show_unmanaged_and_no_login_marker_when_agent_is_null`). The personal-login result still reaches the UI for a repository through `RepoAudit.personalLoginMergesDetected` (M1-26, M1-43). Moving the fields would contradict these cards, so the shape is unchanged. What changed: section 7.3 states the consequence, section 13.2 lists it as a default with what a move would change, and A-12 names it. Open decision 3. |
+| R-6: resolving through an option left three rules open | IMPORTANT | Fixed | Confirmed from the text. Section 8.3 now has one rule for a built-in action and for an option: the action the resolution gets must be in `allowedActions` (M2-11). A table gives the three forms of the request with the note rule: a note is required for a built-in `override` or `reply`, and for a `reply` option without a payload. Section 7.6 has a table from each `OptionEffect` to the option the server writes and its action (a default, 13.2), and an option with an effect is shown without a verb. Check `option-effects-have-an-action`. |
+| R-7: a request with a missing member removed the cap | IMPORTANT | Fixed | Confirmed from sections 3.6, 3.7 and 8.3 of `b3cff5f`: an absent `taskBudgetMicroUsd` read as null, and "Null removes the cap". In `RepoPolicyRequest` and `TaskBudgetRequest` every member must now be present. An absent member or a null list is a validation error, and only an explicit null removes a cap. A new member of a replace-all request is a breaking change (section 3.8). Two saves apply in the order they arrive; a precondition is the alternative (13.2). Check `review-text-rulings-hold`. |
+| R-8: the "requested" rule marked every idle card as pending | IMPORTANT | Fixed | Confirmed with the `TaskCard` example of section 15: `desired` is `running` and `observed` is null, which the old sentence showed as "requested". Section 7.4 now has a table over `desired`, `Enforcement.mode` and `observed`. It says what the UI shows and which count of the freeze banner (M2-33) the card adds to. Check `control-display-covers-states`. |
+| R-9: hook waiting, `resolvable` and a terminal answer differed from the plan | IMPORTANT | Fixed | Confirmed against the plan: M2-48 answers the first exchange `pending` and holds a repeated one open, M2-08 has a grace period, and M2-59 names an answer in the terminal. `EscalationWaitResponse.hookOutput` is removed, `pending` means "send the same exchange again", `resolvable` is true while a waiter is attached or its grace period runs, and `ExpiryOutcome` has `answered_in_terminal`. New amendment A-25. `grep -n 'hookOutput' tasks/wire-contract-v1/spec.md` prints nothing. Checks `review-shape-rulings-hold` and `review-text-rulings-hold`. See deviation 7. |
+| R-10: `FleetMetrics` could not mark an estimate and held one day | IMPORTANT | Fixed | Confirmed: `MetricMoney` had an amount, a state and a reason, and `repoDays` held "the same window". Added `MetricMoney.source` (`CostSource`, nullable), which names the weakest source that contributes. `repoDays` has one row per repository and day, newest day first. The number of days is not fixed here, because the plan gives none: the collectors spec names the days (M0-15; spec section 16). Check `review-shape-rulings-hold`. |
+| R-11: `DiffFile` had no value for "unknown" | IMPORTANT | Fixed | Reproduced on git 2.56.1 (probe below): the commands the plan gives M1-19 print no status letter, an untracked file is in neither output, and `--numstat` prints `-` for both counts of a binary file. `DiffFile.status` is nullable. Null counts mean binary or not counted, with `binary` false in the second case. Section 7.5 has a table of the four cases, and sections 14 and 16 hand the command to M0-15. Check `review-shape-rulings-hold`. |
+| R-12: section 11 did not list every difference | IMPORTANT | Fixed | Confirmed. A-18 now has the kill restriction and the note rules, and A-17 has `claimedPaths`. The finding names L269; the product spec has the action union at L265 and the note comment at L268, and the amendment cites these. The comparison the finding asks for was made: the comment of every field and enum member of L97 to L296 against the Meaning column. It extended A-05, A-07, A-09, A-12, A-13, A-14, A-15, A-16 and A-22 and added A-25. The intro of section 11 no longer says "every difference"; it says how the list was made. Check `review-text-rulings-hold`. |
+| R-13: some inputs had no stated result and some requests no stated answer | IMPORTANT | Fixed | Reproduced by the stricter derivation check: `awaiting_input` had neither a trigger row for a runner nor a refusal. A runner that sends it is now refused (section 9.2). An upsert that names any of the three reserved harness values is refused (sections 3.2 and 8.1; a default). Section 8 has a table with the answer of every request: a type, or no body (a default). Checks `derivation-tables-use-and-cover-enums` and `every-request-states-its-answer`. |
+| R-14: five loose statements | NIT | Fixed | All five confirmed. (1) The plan names `working` (M2-06, M1-12), so it is no default: the note is corrected and its row of 13.2 removed. (2) Section 2.3 lists M1-48, M1-49, M2-54, M2-70 and M2-71, and a check compares the list with the plan. (3) The sentence on simulated ids says "with the same UUID" and that these are two ids. (4) `isPersonalAccount` follows the pull request author and the merging login (M1-26). (5) `Control.sequence` of a task created under a hold of scope `repo` or `fleet` is the value of the counter at its creation. Checks `covered-tasks-match-the-plan` and `review-text-rulings-hold`. |
+
+### Red run of the review checks
+
+Eight checks and one stricter rule were added to `check_spec.py` before `spec.md` was changed. The script has 29 checks now.
+
+| Check | What it requires |
+|---|---|
+| `layer-classes-name-members` | Section 4.4 has a derived, a stored and a runtime table that name members. No member is in two classes, a derived member has the owner `server` or `nested`, no derived entry holds a stored one, and the members the review named are in the class it named. |
+| `enforcement-table-covers-modes-and-badges` | The table of section 7.3 has one mode per row and uses all five badges and both modes that V1 emits. |
+| `control-display-covers-states` | The table of section 7.4 covers `running`, `paused` and `stopped` under both modes, and each of the three coverage counts is in exactly one row. |
+| `option-effects-have-an-action` | One row per `OptionEffect`; every row but `none` names one `OptionAction` and the task that carries it out. |
+| `every-request-states-its-answer` | Every request type of section 8 is in the answers table exactly once, every response type is named there, and an answer is a type or "No body". |
+| `covered-tasks-match-the-plan` | The tasks section 2.3 lists equal the tasks whose risk line in the plan names this spec. |
+| `review-shape-rulings-hold` | The three new enum members, `MetricMoney.source`, the nullable `DiffFile.status`, the `checkName` rule, and no `EscalationWaitResponse.hookOutput`. |
+| `review-text-rulings-hold` | 23 statements of the first version are gone, 12 statements are present, and six amendments cite the product spec lines they change. |
+| `derivation-tables-use-and-cover-enums` (stricter) | A reason without a trigger row for a runner must be refused by name or through its kind. |
+
+| Run | Command | Result |
+|---|---|---|
+| F, the reviewed commit | `git archive HEAD`, with `HEAD` at `b3cff5f`, piped to `tar -x -C <scratch>/red-tree-head`, then `python3 -I check_spec.py <scratch>/red-tree-head` | exit 1, `20 of 29 checks pass; 67 types, 423 fields, 47 enums, 108 spec fields` |
+
+Run F was taken twice with the same output: on the worktree before `spec.md` was changed, and on the export with the script as it is now. The 20 checks that pass are the 21 of the first version without the derivation check. Failing (9), each for the reason it was written for:
+
+- `derivation-tables-use-and-cover-enums`: `reason awaiting_input: a runner has no trigger row for it and the refusal sentence does not name it`.
+- `layer-classes-name-members`: no stored table and no runtime table; 15 members not in the class the review named, for example `Control.observed: must be in the stored table`.
+- `enforcement-table-covers-modes-and-badges`, `control-display-covers-states`, `option-effects-have-an-action`, `every-request-states-its-answer`: `no table with the header ...`.
+- `covered-tasks-match-the-plan`: M1-48, M1-49, M2-54, M2-70 and M2-71 work under this spec in the plan and were not listed.
+- `review-shape-rulings-hold`: `GateBlockerKind lacks unpushed_commits`, `GateBlockerKind lacks uncommitted_changes`, `ExpiryOutcome lacks answered_in_terminal`, `MetricMoney.source: missing`, `DiffFile.status: must be FileStatus with Null yes`, `EscalationWaitResponse.hookOutput: must be removed`.
+- `review-text-rulings-hold`: 23 statements still present, for example `still says: Spend is cumulative per task`, and the statements to add missing.
+
+### The git probe behind R-11
+
+Run on 2026-12-26 with git 2.56.1 in a scratch repository outside the worktree. The base commit holds `kept.txt`, `gone.txt` and `renamed-from.txt`. The head commit adds `added.txt` and the binary `blob.bin`, changes `kept.txt`, removes `gone.txt` and renames the third file. After it the working tree has an unstaged change of `kept.txt`, a staged new file `staged.txt` and an untracked `untracked.txt`. A NUL in the output is written as `\0` here, and a tab as a space. The records of the first command follow each other without a gap; each is shown as its own code span.
+
+| Command | Output |
+|---|---|
+| `git diff-tree -r -M --numstat -z <base> HEAD` | `1 0 added.txt\0` `- - blob.bin\0` `0 1 gone.txt\0` `1 0 kept.txt\0` `0 0 \0renamed-from.txt\0renamed-to.txt\0` |
+| `git diff-files --name-only -z` | `kept.txt\0` |
+| `git diff-index --cached --name-only -z HEAD` | `staged.txt\0` |
+| `git ls-files --others --exclude-standard -z` | `untracked.txt\0` |
+| For comparison, a form the plan does not list: `git diff-tree -r -M --name-status -z <base> HEAD` | `A\0added.txt\0A\0blob.bin\0D\0gone.txt\0M\0kept.txt\0R100\0renamed-from.txt\0renamed-to.txt\0` |
+
+So the two forms the plan names, `--name-only -z` and `-r -M --numstat -z`, print no status letter; an untracked file is in neither; and a binary file has `-` for both counts. Not checked: any other git release, and the minimum release 2.45.0 that the collectors spec is to name.
+
+### Green run after the review
+
+Recorded on 2026-12-26 on the files of commit `d050d18`. SHA-256 values begin `64ce8289` (`spec.md`), `09bfba0d` (ADR-0004) and `e8b5698c` (ADR-0016); the two records are unchanged.
+
+| Check | Command | Result |
+|---|---|---|
+| The 29 checks | `python3 -I check_spec.py <worktree>` | exit 0, `29 of 29 checks pass; 67 types, 423 fields, 47 enums, 108 spec fields` |
+| Run G, one defect per case in a copy of the documents | `python3 -I mutation_run.py <worktree> <empty scratch directory>` | exit 0, `39 of 39 defects detected; 29 of 29 checks shown to fail` |
+| The commands of spec section 2.7, one by one | `python3 -I run_spec_commands.py <worktree>` | `8 of 8 commands exit 0` |
+| The four checks of `docs/adr/README.md` | `python3 -I adr_readme_checks.py <worktree> <main checkout> <empty scratch directory>` | `4 of 4 README checks print nothing`, with `develop` at `3bc7f12` |
+| Generated parts are current | `python3 -I finalize.py <worktree>` twice, with `sha256sum` after each run | the second run rewrote the same text: the checksums are equal |
+
+Run G has the 25 cases of run E and 14 new ones, at least one for each new check and one for the stricter rule: for example a whole object listed as derived, an acknowledged state that no row holds, a badge no card can have, two display rows that add to the same coverage count, an option effect without an action, a request without a stated answer, a non-nullable file status and an amendment that no longer cites its line.
+
+Two earlier runs of the README checks in this session ended with `3 of 4 README checks print nothing`, and the cause both times was the scratch tree, not the two records of this task. `develop` gained records of other tasks while this task ran (0001, 0012, 0013 and 0025), and they link to files of their own checkout (`tasks/deps-baseline/spec.md`, `docs/testing.md`) that the helper did not copy. The link check of the README printed `broken link` for 0013 in the first of these runs and for 0012 in the second. The helper now copies every Markdown file under `docs/` and `tasks/` of the main checkout before it adds the two records and the spec of this task. The `sh` blocks of the README run unchanged.
+
+Counts after the review: `spec.md` has 2,760 lines, 67 types, 423 fields, 47 enums, 25 proposed amendments, 28 defaults, 9 unverified statements and 16 examples. One field was added (`MetricMoney.source`) and one removed (`EscalationWaitResponse.hookOutput`). Three enum members were added (`unpushed_commits`, `uncommitted_changes`, `answered_in_terminal`).
+
+## Follow-ups
+
+No finding is deferred as a whole. Parts of the corrections belong to later tasks. Each is also in spec section 16 or 13.2.
+
+| Task | What it has to do | From |
+|---|---|---|
+| M0-11 (`routes.md`, `stream.md`) | Its card lists five corrections to this document. Four are made now: the repeated hook exchange, the grace period behind `resolvable`, `answered_in_terminal` and the two gate warnings. M0-11 verifies them instead of making them; its two `grep` checks pass on `d050d18`. The fifth is still to make: an audit value that carries a reason beside a known value. New for M0-11: the status code of an answer without a body. | R-3, R-9, R-13 |
+| M0-12 (`lifecycle.md`) | What a heartbeat does when it names a session that no upsert recorded. Whether `working` stays is no longer open. | R-4, R-14 |
+| M0-13 (store schema spec) | A key for spend events that keeps the sessions of one task apart, with the guard against a decrease inside one session. Columns for the stored members of section 4.4 and none for a derived or a runtime member. Whether `EnforcementEvidence.failMode` gets a column. | R-1, R-4 |
+| M0-15 (collectors spec) | The git command that yields a status for each changed file and the mapping to `FileStatus`. Which files have null counts. The days that `FleetMetrics.repoDays` holds. | R-10, R-11 |
+| M2-01 (control-plane spec) | The resolution matrix has to allow `approve` and `reject` on the items the policy engine opens, and say what a built-in action without an option does there. The length of the grace period, and whether it starts again at a daemon start. The cost source of the budget breaker has to give the sum over the sessions of a task; the plan words it for M2-20 as the latest spend row of the task. | R-4, R-6, R-9 |
+| M2-39 (hook spec) | The window, the CLI versions and the session that decide the badge of a card with a live hook session. The deadline of the hook and the pause between two exchanges. The text of `HookExchangeResponse.stdout`. | R-2, R-9 |
+| M2-70 | It adds `policyLabel` with the values enforced, heuristic and observed to a permission escalation. `RiskBasis` already has these three members, and `BlastRadius.basis` of a gated tool call carries the label of the matched policy row (spec section 9.2). The hook spec should say whether the second field is still needed. Seen while section 2.3 was corrected; no finding asked for it. | R-14 |
+| The cards of M1-26, M1-08 and M1-36 | A change only if the owner moves the four identity values out of `agent` (open decision 3). | R-5 |
 
 ## Deviations
 
 1. Form of the decision records. The task text names the record fields in general terms; the records follow `docs/adr/README.md` of M0-02 instead, as that file requires: first line `# ADR-NNNN: <title of the index>`, then `- Date:`, `- Status: Proposed`, `- Deciders: Repository owner, at gate M0-18`, then Context, Decision, Consequences, Alternatives. Both are `Proposed`, because a record written with an area spec stays so until the gate.
 2. ADR-0016 is 93 lines. 80 of them are outside its table of measurements, which README rule 3 does not count. ADR-0004 is 80 lines.
 3. The check script and its helpers are in the scratch directory, not in the repository. The branch has no test runner to hold them, and the brief asks for documents only. M1-01 turns check 1 into a Go test (`should_fail_when_a_spec_section_3_field_is_neither_present_nor_listed_as_dropped`).
-4. The spec sets 22 defaults the plan and the review leave open, among them the single id generator, the counter, the `sim-` marker, the guard rule and the text limits. Each is marked in the text and listed in section 13.2 with its source and what changes otherwise. They are proposals for gate M0-18, not decisions.
+4. The spec sets 28 defaults the plan and the review leave open, among them the single id generator, the counter, the `sim-` marker, the guard rule and the text limits. The first version had 22; the corrections after its review removed one (`working`) and added seven. Each is marked in the text and listed in section 13.2 with its source and what changes otherwise. They are proposals for gate M0-18, not decisions.
 5. One finding is resolved only in part. V2-01 lists an ingest path for tool-failure summaries; no plan task builds one, so the contract has no request type for it (section 13.2).
-6. The spec is 2,510 lines. About 530 of them are the examples of section 15.
+6. The spec is 2,760 lines. About 580 of them are the examples of section 15.
+7. Two review findings are corrected here although the plan's notes for implementers give the corrections to M0-11, "in a commit of their own": the gate warnings (R-3) and the hook wait, the grace period and `answered_in_terminal` (R-9). The review rated the first as blocking and called the others binding if M0-11 missed them, and the fixer's job is to correct a valid finding in this document. M0-11 now verifies these four points (Follow-ups).
+8. One review finding is declined as a change of shape (R-5). The document now states the behaviour and lists it as a default for the owner, which neither of the two changes the finding proposes does.
+9. The corrections go beyond the text of some findings where a fix opened a question next to it: the rule for a runner that starts its counters again (R-4), the badge of a hook session before M2-51 and of a simulated session (R-2), the order of two policy saves (R-7), and a table with the answer of every request, not only of the six the finding names (R-13).
+10. The check script has 29 checks and 39 defect cases. It is still in the scratch directory and not in the repository, as in deviation 3.
 
 ## Proposed lessons
 
@@ -205,25 +311,33 @@ None. `tasks/lessons.md` is not changed.
 
 ## Last verified state
 
-2026-12-26. `tasks/wire-contract-v1/spec.md` (2,510 lines: 67 types, 423 fields, 47 enums, 24 proposed amendments, 16 examples), `docs/adr/0004-contract-source-of-truth.md` and `docs/adr/0016-wire-conventions.md` are written and committed on `docs/spec-wire-entities` together with this file. The green run above was taken on exactly those files. Nothing is pushed, and no pull request is open.
+2026-12-26, after the review. `docs/spec-wire-entities` holds `b3cff5f` (the first version), `d050d18` (the corrections to `tasks/wire-contract-v1/spec.md`) and the commit that adds these notes. `spec.md` has 2,760 lines: 67 types, 423 fields, 47 enums, 25 proposed amendments, 28 defaults, 9 unverified statements and 16 examples. `docs/adr/0004-contract-source-of-truth.md` and `docs/adr/0016-wire-conventions.md` are as in `b3cff5f`. The green run under "Review" was taken on exactly these files: 29 of 29 checks pass, and each check fails on a defect aimed at it (39 of 39). Of the 14 review findings, 13 are corrected and 1 is declined with its evidence. Nothing is pushed, and no pull request is open.
+
+Not verified: the facts of the review about Claude Code and GitHub, as before; what git prints on a release other than 2.56.1; and whether the later tasks named under "Follow-ups" take up their parts.
 
 ## Open decisions
 
 For the owner, at gate M0-18:
 
-1. The defaults of spec section 13.2, and the options of section 13.1.
+1. The defaults of spec section 13.2, and the options of section 13.1. Seven defaults are new after the review. Four of them change what an operator or a runner meets, and are listed on their own as items 3 to 5. The other three are: the badge of a hook session before M2-51 and how a simulated session counts; the cost of a card as the sum over its sessions, with the weakest source named; and the answer of each request, with no body for five of them. One older default is extended: a runner cannot open `awaiting_input`.
 2. Needs decision: `requiredChecks`. D-14 (a) counts a check as required when GitHub requires it or the repository's own list names it. No V1 task lets the operator edit that list (M2-21 and M2-35 leave it out), so it is empty in V1 and a repository without GitHub has no required check. Either a task adds the member to `RepoPolicyRequest` before the freeze at M1-05, or the plan records that the list arrives later.
+3. Needs decision, from review finding R-5: where the four identity values that the daemon reads itself live (`gitAuthorName`, `gitAuthorEmail`, `githubActor`, `isPersonalAccount`). They are members of `agent`, as the card of M1-26 has them, so a card without a session does not show them, and the personal-login marker of the board appears only once a session attaches. The repository shows the warning either way (`RepoAudit.personalLoginMergesDetected`). Moving them to the card or to `PullRequest` shows them for an unmanaged worktree; it changes `AgentIdentity`, `TaskCard`, the cards of M1-26, M1-08 and M1-36, and it is a breaking change after the freeze at M1-05.
+4. Needs decision, from review finding R-7: whether a policy save carries a precondition. Without one, two saves apply in the order they arrive and the later one wins, with an audit row for each change. With one, a stale form gets a conflict answer; that needs a revision of the policy in `Repo` and the value the form saw in `RepoPolicyRequest`.
+5. Needs decision, from review findings R-6 and R-13: the action of each option the server writes (`approve` for "Pause", "Kill" and "Raise to", `reject` for "Not a loop"), and whether a runner may name the harness `claude-code` (refused here, with `simulator` and `unmanaged`).
 
-For the sibling tasks, listed in spec section 16:
+For the sibling tasks, listed in spec section 16 and under "Follow-ups":
 
-3. M0-11: the error codes this document names by meaning only (stale `seenSequence`, head mismatch, reused key, register first, real ingestion in simulate mode); the method of the policy route, since M2-21 names PATCH and the body is the complete set; the body limit that bounds `HookExchangeRequest.payload`.
-4. M0-12: whether `ReportedStage` keeps `working`; which of `taskId`, `clientKey` and `worktreePath` wins in an upsert; the signal behind `waiting_background`.
-5. M2-39: what the daemon answers when `harnessSessionId`, `toolCallId` or `toolName` of a hook payload exceeds its limit; the source of `cliVersion`.
+6. M0-11: the error codes this document names by meaning only (stale `seenSequence`, head mismatch, reused key, register first, real ingestion in simulate mode); the method of the policy route, since M2-21 names PATCH and the body is the complete set; the body limit that bounds `HookExchangeRequest.payload`; the status code of an answer without a body; the audit value with a reason beside a known value, which its card asks it to add to this document.
+7. M0-12: which of `taskId`, `clientKey` and `worktreePath` wins in an upsert; the signal behind `waiting_background`; what a heartbeat does when it names a session that no upsert recorded.
+8. M0-13, M0-15 and M2-01: the parts listed under "Follow-ups".
+9. M2-39: what the daemon answers when `harnessSessionId`, `toolCallId` or `toolName` of a hook payload exceeds its limit; the source of `cliVersion`; the rules behind the three badges of a hook session.
 
 For the plan:
 
-6. The outline of M0-38 states that typed JSON imports fail under TypeScript 7.1.2. The review tested 6.0.3 only. M0-36 or M0-38 should record the result for 7.1.2.
+10. The plan states for M0-38 that typed JSON imports fail under TypeScript 7.1.2. The review tested 6.0.3 only. M0-36 or M0-38 should record the result for 7.1.2.
+11. The plan words the cost source of M2-20 as the latest spend row of the task. With counters per session it has to be the sum over the sessions of the task (spec sections 3.4 and 7.3).
+12. M2-70 adds `policyLabel` to a permission escalation. v1 already carries the label of the matched policy row as `BlastRadius.basis` (spec section 9.2), so the plan or the hook spec should say whether the second field is still needed.
 
 ## Next action
 
-Independent review of the commit on `docs/spec-wire-entities`. After that M0-11 (`routes.md`, `stream.md`) and M0-12 (`lifecycle.md`) build on this document, and the owner approves or changes the area spec at gate M0-18.
+A second look by the reviewer at `d050d18` and at the declined finding R-5. After that M0-11 (`routes.md`, `stream.md`) and M0-12 (`lifecycle.md`) build on this document, and the owner approves or changes the area spec at gate M0-18, with the open decisions above.
