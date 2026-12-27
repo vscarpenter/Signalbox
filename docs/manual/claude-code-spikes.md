@@ -482,14 +482,24 @@ session record.json --permission-mode default
 
 1. Accept the trust dialog for the fixture repository.
 2. If a dialog with the title **Settings Warning** says that an event is unknown (settings page, "Fix a broken settings
-   file"), note the event as "not supported on this version", exit, remove its line from `record.json`, and paste the second
-   block of step 6 again.
+   file"), note the event as "not supported on this version", exit, take it out of `record.json` with the block below this
+   list, and paste the second block of step 6 again.
 3. Type `/hooks`, and look at where each hook is defined (hooks reference, "The `/hooks` menu"). Only the spike hooks may be
    there. Type `/status`, and read the line `Setting sources`: settings passed with the flag show as `Command line arguments`
    (settings page, "Confirm what loaded"). Hooks of a managed policy cannot be switched off this way (hooks reference, "Hook
    locations"): write down every hook that is not from the spike (question S1-Q15).
 4. Type `/exit`, then run `events` in the terminal. At least `SessionStart` and `SessionEnd` are counted. If nothing is,
    open the debug log in the scenario directory.
+
+Only for item 2: write the name of the unknown event in the place of `EVENT`.
+
+```sh
+jq 'del(.hooks.EVENT)' "$SPIKE_ROOT/settings/record.json" > "$SPIKE_ROOT/settings/record.new" &&
+  mv "$SPIKE_ROOT/settings/record.new" "$SPIKE_ROOT/settings/record.json"
+jq '.hooks | length' "$SPIKE_ROOT/settings/record.json"
+```
+
+The last command must print one less than before, so `13` after the first event. If the number is the same, the name is wrong.
 
 If Claude Code asks you to log in although you are logged in, the reason may be that your login comes from your user settings
 file, which the sessions do not load. That is a guess of this checklist. What the documentation does say is that a settings
@@ -718,7 +728,7 @@ local_settings() {
 mkdir "$SPIKE_ROOT/wt-main/.claude" "$SPIKE_ROOT/wt-linked/.claude"
 local_settings main-checkout > "$SPIKE_ROOT/wt-main/.claude/settings.local.json"
 local_settings linked-worktree > "$SPIKE_ROOT/wt-linked/.claude/settings.local.json"
-(cd "$SPIKE_ROOT/wt-linked" && claude --setting-sources project,local --strict-mcp-config --model "$SPIKE_MODEL" 'Run this exact shell command: echo spike-worktree' --permission-mode default)
+(cd "$SPIKE_ROOT/wt-linked" && claude --setting-sources project,local --strict-mcp-config --model "$SPIKE_MODEL" --debug-file "${SIGNALBOX_RECORD_DIR:?run scenario first}/debug-$(date -u +%H%M%S).log" 'Run this exact shell command: echo spike-worktree' --permission-mode default)
 find "$SIGNALBOX_RECORD_DIR" -name '*.meta.json' -exec jq -c .arguments {} \; | sort | uniq -c
 ```
 
@@ -903,8 +913,9 @@ ls "$SPIKE_EVIDENCE/transcripts/$(session_id s1-compact).jsonl"
 ls "$SPIKE_EVIDENCE/transcripts/$(session_id s1-fork).jsonl"
 ```
 
-The second command prints a message id that occurs on several lines: a response with several blocks. The others list the
-subagent file, the transcript with the compaction, and the fork.
+The second command prints a message id that occurs on several lines: a response with several blocks (finding V1-08). The
+others list the subagent file (Claude directory page, "Cleaned up automatically"), the transcript with the compaction, and
+the fork.
 
 **Done when** each event and each scenario has its mark, and each question S1-Q1 to S1-Q17 has an answer (yes, no or
 could not determine) with the path of a recording. S1-Q1 is yes when all fourteen events are recorded. S1-Q15 is yes when
@@ -978,10 +989,11 @@ label `main-checkout` for every event. The file passed with the flag has a `Conf
 jq '.hooks.ConfigChange = [{hooks: [{type: "command", command: "\"$SPIKE_RECORDER\" ConfigChange flag"}]}]' \
   "$SPIKE_ROOT/settings/record.json" > "$SPIKE_ROOT/settings/s2-removed.json"
 scenario s2-removed
-(cd "$SPIKE_ROOT/wt-main" && claude --setting-sources project,local --strict-mcp-config --model "$SPIKE_MODEL" --settings "$SPIKE_ROOT/settings/s2-removed.json" --debug-file "$SIGNALBOX_RECORD_DIR/debug.log" 'Run this exact shell command: echo before' --permission-mode default)
+(cd "$SPIKE_ROOT/wt-main" && claude --setting-sources project,local --strict-mcp-config --model "$SPIKE_MODEL" --settings "$SPIKE_ROOT/settings/s2-removed.json" --debug-file "${SIGNALBOX_RECORD_DIR:?run scenario first}/debug-$(date -u +%H%M%S).log" 'Run this exact shell command: echo before' --permission-mode default)
 ```
 
-While the session is open, remove the hooks in a second terminal, after loading `spike.sh` there:
+Accept the trust dialog if it appears; until you do, the hooks are held back. While the session is open, remove the hooks in
+a second terminal, after loading `spike.sh` there:
 
 ```sh
 printf '{}\n' > "$SPIKE_ROOT/wt-main/.claude/settings.local.json"
