@@ -8,6 +8,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"io/fs"
 	"os"
 	"path"
@@ -28,28 +29,30 @@ type Tool struct {
 }
 
 // CallSites lists, as "file:line", each place outside of the runner that names
-// the tool in a Go file that imports internal/proc: by the constant, or by the
-// name itself, which Go accepts for a proc.Tool. Tests are left out. It does not
-// see a name that is put together from parts.
+// the tool. It looks at every package with a file that imports internal/proc,
+// and there at all files but the tests, for three things: the constant, the name
+// itself, which Go accepts for a proc.Tool, and a conversion of anything but a
+// literal to proc.Tool, whichever tool that gives.
+//
+// Four forms still get past it: a name that is put together without a
+// conversion, as in proc.Spec{Tool: "g" + "h"}; a constant of a package that
+// does not import internal/proc; a conversion that calls the type by another
+// name; and a Spec whose Path is another program than its Tool.
 func CallSites(tree fs.FS, tool Tool) ([]string, error) {
 	var sites []string
 	err := fs.WalkDir(tree, ".", func(name string, entry fs.DirEntry, err error) error {
 		switch {
 		case err != nil:
 			return err
-		case entry.IsDir() && (name == tool.Runner || skipped(name)):
-			return fs.SkipDir
-		case entry.IsDir() || skipped(name) || path.Ext(name) != ".go":
+		case !entry.IsDir():
 			return nil
+		case skipped(name):
+			return fs.SkipDir
+		case name == tool.Runner:
+			return nil // and go on below it, where other packages can be
 		}
-		src, err := fs.ReadFile(tree, name)
-		if err != nil {
-			return err
-		}
-		lines, err := callSitesInFile(name, src, tool)
-		for _, line := range lines {
-			sites = append(sites, fmt.Sprintf("%s:%d", name, line))
-		}
+		found, err := callSitesInPackage(tree, name, tool)
+		sites = append(sites, found...)
 		return err
 	})
 	return sites, err
@@ -61,30 +64,80 @@ func skipped(name string) bool {
 		strings.HasPrefix(base, ".") && name != "."
 }
 
-func callSitesInFile(name string, src []byte, tool Tool) ([]int, error) {
-	files := token.NewFileSet()
-	file, err := parser.ParseFile(files, name, src, parser.SkipObjectResolution)
+// callSitesInPackage looks at the files of one directory. An import in one of
+// them counts for all, because a file without it can pass "gh" to a function of
+// the package that takes a proc.Tool.
+func callSitesInPackage(tree fs.FS, dir string, tool Tool) ([]string, error) {
+	entries, err := fs.ReadDir(tree, dir)
 	if err != nil {
 		return nil, err
 	}
-	if !slices.ContainsFunc(file.Imports, func(spec *ast.ImportSpec) bool { return text(spec.Path) == procImport }) {
+	positions := token.NewFileSet()
+	var files []*ast.File
+	for _, entry := range entries {
+		name := path.Join(dir, entry.Name())
+		if entry.IsDir() || skipped(name) || path.Ext(name) != ".go" {
+			continue
+		}
+		src, err := fs.ReadFile(tree, name)
+		if err != nil {
+			return nil, err
+		}
+		file, err := parser.ParseFile(positions, name, src, parser.SkipObjectResolution)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, file)
+	}
+	if !slices.ContainsFunc(files, func(file *ast.File) bool { return len(toolTypes(file)) > 0 }) {
 		return nil, nil
 	}
-	var lines []int
-	ast.Inspect(file, func(node ast.Node) bool {
-		found := false
-		switch node := node.(type) {
-		case *ast.Ident:
-			found = node.Name == tool.Constant
-		case *ast.BasicLit:
-			found = text(node) == tool.Program
+	var sites []string
+	for _, file := range files {
+		names := toolTypes(file)
+		ast.Inspect(file, func(node ast.Node) bool {
+			if namesTool(node, tool, names) {
+				at := positions.PositionFor(node.Pos(), false)
+				sites = append(sites, fmt.Sprintf("%s:%d", at.Filename, at.Line))
+			}
+			return true
+		})
+	}
+	return sites, nil
+}
+
+// toolTypes returns what the type proc.Tool is called in file, for each import
+// of internal/proc.
+func toolTypes(file *ast.File) []string {
+	var names []string
+	for _, spec := range file.Imports {
+		switch {
+		case text(spec.Path) != procImport:
+		case spec.Name == nil:
+			names = append(names, "proc.Tool")
+		case spec.Name.Name == ".":
+			names = append(names, "Tool")
+		default:
+			names = append(names, spec.Name.Name+".Tool")
 		}
-		if found {
-			lines = append(lines, files.Position(node.Pos()).Line)
+	}
+	return names
+}
+
+func namesTool(node ast.Node, tool Tool, toolTypes []string) bool {
+	switch node := node.(type) {
+	case *ast.Ident:
+		return node.Name == tool.Constant
+	case *ast.BasicLit:
+		return text(node) == tool.Program
+	case *ast.CallExpr:
+		if len(node.Args) != 1 || !slices.Contains(toolTypes, types.ExprString(ast.Unparen(node.Fun))) {
+			return false
 		}
-		return true
-	})
-	return lines, nil
+		_, literal := ast.Unparen(node.Args[0]).(*ast.BasicLit)
+		return !literal
+	}
+	return false
 }
 
 // text returns the value of a string literal, or "" for a number.

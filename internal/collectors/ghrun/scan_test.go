@@ -23,7 +23,7 @@ func TestCallSiteScan(t *testing.T) {
 			t.Fatalf("scan: %v", err)
 		}
 		for _, site := range sites {
-			t.Errorf("%s starts gh: call a method of internal/collectors/ghrun instead", site)
+			t.Errorf("%s names gh, or makes a proc.Tool of a text: call a method of internal/collectors/ghrun instead", site)
 		}
 	})
 	t.Run("should_find_this_package_when_another_one_is_the_runner", func(t *testing.T) {
