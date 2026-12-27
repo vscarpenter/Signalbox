@@ -28,6 +28,17 @@ const (
 	matchingReply  = `{"event":"PreToolUse","stdout":"prepared","exit_code":2}`
 )
 
+// TestMain stops with a reason when no recording can succeed. Every test that
+// expects one would fail otherwise, without a word about the cause.
+func TestMain(m *testing.M) {
+	if _, err := recordDir(os.TempDir()); err != nil {
+		fmt.Fprintf(os.Stderr, "the recorder refuses the temporary directory %s: %v\n"+
+			"set TMPDIR to a directory outside every git work tree\n", os.TempDir(), err)
+		os.Exit(1)
+	}
+	os.Exit(m.Run())
+}
+
 func TestRecording(t *testing.T) {
 	t.Run("should_write_payload_byte_for_byte_when_record_dir_is_set", func(t *testing.T) {
 		dir := t.TempDir()
@@ -328,6 +339,45 @@ func TestReply(t *testing.T) {
 			})
 		}
 	})
+	t.Run("should_ignore_the_reply_and_say_why_when_the_payload_was_cut", func(t *testing.T) {
+		dir := t.TempDir()
+		reply := filepath.Join(t.TempDir(), "reply.json")
+		writeFile(t, reply, matchingReply)
+		payload := `{"hook_event_name":"PreToolUse","x":"` + strings.Repeat("x", maxPayload) + `"}`
+		stdin := strings.NewReader(payload)
+		var stdout strings.Builder
+
+		// Not mustStaySilent, which would print the payload when it fails.
+		code := run([]string{"Stop"}, append(recordInto(dir), "SIGNALBOX_RECORD_REPLY="+reply), stdin, &stdout, clock.NewManual(testTime))
+
+		if code != 0 || stdout.String() != "" {
+			t.Errorf("exit code = %d, stdout = %q, want 0 and none", code, stdout.String())
+		}
+		wantFields(t, readSidecar(t, dir), map[string]any{
+			"event": "Stop", "event_source": "argument", "truncated": true, "exit_code": 0.0,
+			"reply": "ignored: the payload was cut",
+		})
+	})
+	t.Run("should_ignore_the_reply_file_when_it_is_larger_than_1_MiB", func(t *testing.T) {
+		for _, tt := range []struct {
+			size, wantCode int
+			wantNote       string
+		}{
+			{1 << 20, 2, "used"},
+			{1<<20 + 1, 0, "ignored: the reply file cannot be read"},
+		} {
+			dir := t.TempDir()
+			reply := filepath.Join(t.TempDir(), "reply.json")
+			writeFile(t, reply, padded(matchingReply, tt.size))
+
+			code, _ := call{environ: append(recordInto(dir), "SIGNALBOX_RECORD_REPLY="+reply), stdin: preToolUse}.run()
+
+			if code != tt.wantCode {
+				t.Errorf("reply file of %d bytes: exit code = %d, want %d", tt.size, code, tt.wantCode)
+			}
+			wantFields(t, readSidecar(t, dir), map[string]any{"reply": tt.wantNote})
+		}
+	})
 	t.Run("should_accept_the_exit_code_when_it_is_0_or_255", func(t *testing.T) {
 		for _, want := range []int{0, 255} {
 			dir := t.TempDir()
@@ -368,17 +418,31 @@ func TestInternalError(t *testing.T) {
 		}
 	})
 	t.Run("should_record_nothing_and_exit_zero_when_stdin_cannot_be_read_to_the_end", func(t *testing.T) {
-		dir := t.TempDir()
-		stdin := io.MultiReader(strings.NewReader(preToolUse), iotest.ErrReader(errors.New("broken")))
-		environ := append(recordInto(dir), "SIGNALBOX_RECORD_REPLY="+reply)
-		var stdout strings.Builder
+		// The second payload breaks off after the part that is recorded.
+		for _, payload := range []string{preToolUse, padded(preToolUse, maxPayload)} {
+			dir := t.TempDir()
+			stdin := io.MultiReader(strings.NewReader(payload), iotest.ErrReader(errors.New("broken")))
+			environ := append(recordInto(dir), "SIGNALBOX_RECORD_REPLY="+reply)
+			var stdout strings.Builder
 
-		code := run(nil, environ, stdin, &stdout, clock.NewManual(testTime))
+			code := run(nil, environ, stdin, &stdout, clock.NewManual(testTime))
 
-		if code != 0 || stdout.String() != "" {
-			t.Errorf("exit code = %d, stdout = %q, want 0 and none", code, stdout.String())
+			if code != 0 || stdout.String() != "" {
+				t.Errorf("%d bytes: exit code = %d, stdout = %q, want 0 and none", len(payload), code, stdout.String())
+			}
+			wantNames(t, dir)
 		}
-		wantNames(t, dir)
+	})
+	t.Run("should_give_no_reply_when_the_sidecar_cannot_be_written", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, preToolUseStem+".meta.json"), "taken")
+
+		mustStaySilent(t, call{environ: append(recordInto(dir), "SIGNALBOX_RECORD_REPLY="+reply), stdin: preToolUse})
+
+		wantNames(t, dir, preToolUseStem+".json", preToolUseStem+".meta.json")
+		if got := readFile(t, dir, preToolUseStem+".meta.json"); got != "taken" {
+			t.Errorf("the file in the place of the sidecar = %q, want it unchanged", got)
+		}
 	})
 }
 
@@ -446,6 +510,11 @@ func wantNames(t *testing.T, dir string, want ...string) {
 	if got := fileNames(t, dir); !slices.Equal(got, want) {
 		t.Fatalf("files = %q, want %q", got, want)
 	}
+}
+
+// padded returns text with spaces after it, size bytes in all.
+func padded(text string, size int) string {
+	return text + strings.Repeat(" ", size-len(text))
 }
 
 // tree lists everything below root.

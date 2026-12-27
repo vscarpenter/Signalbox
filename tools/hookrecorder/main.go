@@ -12,10 +12,14 @@
 // exist, and one inside a git work tree is refused, because a raw payload can
 // hold secrets. A payload without a sidecar is what a failed recording left.
 //
+// A payload is cut after 32 MiB. What is left is normally not valid JSON, so
+// the event is the first argument, or "unknown". A cut payload gets no reply.
+//
 // The tool prints nothing and exits 0, whatever goes wrong: that leaves the
 // call to Claude Code's own permission flow. The one exception is a prepared
 // reply for the event of the payload, in the JSON file that
-// SIGNALBOX_RECORD_REPLY names. All three fields are required:
+// SIGNALBOX_RECORD_REPLY names, a regular file of at most 1 MiB. All three
+// fields are required:
 //
 //	{"event": "PreToolUse", "stdout": "text", "exit_code": 2}
 package main
@@ -74,8 +78,9 @@ func record(args []string, environ environment, stdin io.Reader, clk clock.Clock
 	if err != nil {
 		return reply{}, err
 	}
+	truncated := size > int64(len(payload))
 	event, source := eventOf(payload, args)
-	prepared, note := prepareReply(environ.value(replyVariable), event, source)
+	prepared, note := prepareReply(environ.value(replyVariable), event, source, truncated)
 	agent, agentSet := environ.lookup("AI_AGENT")
 	return prepared, save(dir, started, payload, sidecar{
 		Arguments:       append([]string{}, args...),
@@ -84,7 +89,7 @@ func record(args []string, environ environment, stdin io.Reader, clk clock.Clock
 		ExitCode:        prepared.exitCode,
 		Reply:           note,
 		PayloadBytes:    size,
-		Truncated:       size > int64(len(payload)),
+		Truncated:       truncated,
 		ClaudeVariables: environ.namesWithPrefix("CLAUDE"),
 		AIAgent:         aiAgent{Set: agentSet, Value: agent},
 	})

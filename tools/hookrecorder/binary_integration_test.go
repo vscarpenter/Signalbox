@@ -4,12 +4,15 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // TestBinary runs the real binary, because only a real process shows its exit
@@ -27,7 +30,7 @@ func TestBinary(t *testing.T) {
 	t.Run("should_emit_prepared_reply_and_exit_code_when_reply_file_matches_event", func(t *testing.T) {
 		dir := t.TempDir()
 		var stdout, stderr bytes.Buffer
-		cmd := recorderCommand(bin, append(recordInto(dir), "SIGNALBOX_RECORD_REPLY="+reply))
+		cmd := recorderCommand(t, bin, append(recordInto(dir), "SIGNALBOX_RECORD_REPLY="+reply))
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
 
 		if code := exitCode(t, cmd); code != 2 {
@@ -50,12 +53,49 @@ func TestBinary(t *testing.T) {
 	})
 	t.Run("should_print_nothing_and_exit_zero_when_record_dir_is_unset", func(t *testing.T) {
 		out := &bytes.Buffer{}
-		cmd := recorderCommand(bin, []string{"SIGNALBOX_RECORD_REPLY=" + reply})
+		cmd := recorderCommand(t, bin, []string{"SIGNALBOX_RECORD_REPLY=" + reply})
 		cmd.Stdout, cmd.Stderr = out, out
 
 		if code := exitCode(t, cmd); code != 0 || out.Len() != 0 {
 			t.Errorf("exit code = %d, output = %q, want 0 and none", code, out)
 		}
+	})
+	t.Run("should_leave_a_payload_without_a_sidecar_when_it_can_only_be_written_in_part", func(t *testing.T) {
+		dir := t.TempDir()
+		out := &bytes.Buffer{}
+		payload := `{"hook_event_name":"PreToolUse","x":"` + strings.Repeat("x", 5000) + `"}`
+		// No file can grow over one block of 512 or 1024 bytes. The sidecar of
+		// this call is smaller, so that only the payload can fail.
+		cmd := recorderCommand(t, "sh", append(recordInto(dir), "SIGNALBOX_RECORD_REPLY="+reply))
+		cmd.Args = []string{"sh", "-c", `ulimit -f 1 && exec "$0"`, bin}
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(payload), out, out
+
+		if code := exitCode(t, cmd); code != 0 || out.Len() != 0 {
+			t.Errorf("exit code = %d, output = %q, want 0 and none", code, out)
+		}
+		names := fileNames(t, dir)
+		if len(names) != 1 || strings.HasSuffix(names[0], ".meta.json") {
+			t.Fatalf("files = %q, want a payload and no sidecar", names)
+		}
+		if got := readFile(t, dir, names[0]); got == "" || len(got) >= len(payload) || !strings.HasPrefix(payload, got) {
+			t.Errorf("recorded %d bytes, want the first part of %d", len(got), len(payload))
+		}
+	})
+	t.Run("should_record_and_stay_silent_when_the_reply_file_is_a_fifo", func(t *testing.T) {
+		dir := t.TempDir()
+		fifo := filepath.Join(t.TempDir(), "reply.fifo")
+		if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		// Nobody writes to the FIFO, so a recorder that opens it hangs.
+		out := &bytes.Buffer{}
+		cmd := recorderCommand(t, bin, append(recordInto(dir), "SIGNALBOX_RECORD_REPLY="+fifo))
+		cmd.Stdout, cmd.Stderr = out, out
+
+		if code := exitCode(t, cmd); code != 0 || out.Len() != 0 {
+			t.Errorf("exit code = %d, output = %q, want 0 and none", code, out)
+		}
+		wantFields(t, readSidecar(t, dir), map[string]any{"reply": "ignored: the reply file cannot be read"})
 	})
 	t.Run("should_exit_zero_when_stdout_is_a_broken_pipe", func(t *testing.T) {
 		// Left alone, the Go runtime ends a process with SIGPIPE when it
@@ -68,7 +108,7 @@ func TestBinary(t *testing.T) {
 		if err := reader.Close(); err != nil {
 			t.Fatal(err)
 		}
-		cmd := recorderCommand(bin, append(recordInto(t.TempDir()), "SIGNALBOX_RECORD_REPLY="+reply))
+		cmd := recorderCommand(t, bin, append(recordInto(t.TempDir()), "SIGNALBOX_RECORD_REPLY="+reply))
 		cmd.Stdout = writer
 
 		if code := exitCode(t, cmd); code != 0 {
@@ -77,9 +117,13 @@ func TestBinary(t *testing.T) {
 	})
 }
 
-// recorderCommand is one hook call. It sees no variable outside environ.
-func recorderCommand(bin string, environ []string) *exec.Cmd {
-	cmd := exec.Command(bin, "argument")
+// recorderCommand is one hook call. It sees no variable outside environ, and
+// it is killed when it hangs.
+func recorderCommand(t *testing.T, bin string, environ []string) *exec.Cmd {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	t.Cleanup(cancel)
+	cmd := exec.CommandContext(ctx, bin, "argument")
 	cmd.Env = environ
 	cmd.Stdin = strings.NewReader(preToolUse)
 	return cmd

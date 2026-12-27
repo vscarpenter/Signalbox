@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"io/fs"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -80,4 +82,57 @@ func TestFileStem(t *testing.T) {
 			}
 		}
 	})
+}
+
+// brokenFile is a new file of which the steps with an error fail.
+type brokenFile struct {
+	chmodErr, writeErr, closeErr error
+
+	mode   fs.FileMode
+	text   string
+	closed bool
+}
+
+func (f *brokenFile) Chmod(mode fs.FileMode) error {
+	f.mode = mode
+	return f.chmodErr
+}
+
+func (f *brokenFile) Write(p []byte) (int, error) {
+	f.text += string(p)
+	return len(p), f.writeErr
+}
+
+func (f *brokenFile) Close() error {
+	f.closed = true
+	return f.closeErr
+}
+
+func TestFill(t *testing.T) {
+	broken := errors.New("broken")
+	for _, tt := range []struct {
+		name     string
+		file     brokenFile
+		wantText string
+		wantErr  error
+	}{
+		{"should_write_the_data_when_no_step_fails", brokenFile{}, "data", nil},
+		{"should_write_nothing_when_the_mode_cannot_be_set", brokenFile{chmodErr: broken}, "", broken},
+		{"should_report_the_error_when_the_data_cannot_be_written", brokenFile{writeErr: broken}, "data", broken},
+		{"should_report_the_error_when_the_file_cannot_be_closed", brokenFile{closeErr: broken}, "data", broken},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			err := fill(&tt.file, []byte("data"))
+
+			if !errors.Is(err, tt.wantErr) {
+				t.Errorf("error = %v, want %v", err, tt.wantErr)
+			}
+			if tt.file.text != tt.wantText {
+				t.Errorf("written = %q, want %q", tt.file.text, tt.wantText)
+			}
+			if tt.file.mode != 0o600 || !tt.file.closed {
+				t.Errorf("mode = %v, closed = %t, want -rw------- and true", tt.file.mode, tt.file.closed)
+			}
+		})
+	}
 }

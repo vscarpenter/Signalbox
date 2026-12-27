@@ -2,10 +2,14 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 )
 
 const replyVariable = "SIGNALBOX_RECORD_REPLY"
+
+// maxReply is how large the reply file may be: 1 MiB.
+const maxReply = 1 << 20
 
 // reply is what the tool prints and the status it exits with. The zero value
 // is the silent answer.
@@ -22,18 +26,36 @@ const (
 	replyNotSet     = "none: " + replyVariable + " is not set"
 	replyUnreadable = "ignored: the reply file cannot be read"
 	replyMalformed  = "ignored: the reply file is malformed"
+	replyCut        = "ignored: the payload was cut"
 	replyOtherEvent = "ignored: the payload does not name the event of the reply"
 )
 
-// prepareReply returns the reply in the file called name when the payload
-// names the event that the reply is for, and the silent answer otherwise. The
-// note says which of the two it was, and why.
-func prepareReply(name, event, eventSource string) (prepared reply, note string) {
+// readReply returns the text of a regular file of at most maxReply bytes. It
+// opens nothing else, because a FIFO can block for ever and a device can have
+// no end, and either would cost the recording.
+func readReply(name string) (text []byte, ok bool) {
+	info, err := os.Stat(name)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, false
+	}
+	file, err := os.Open(name)
+	if err != nil {
+		return nil, false
+	}
+	defer file.Close()
+	text, err = io.ReadAll(io.LimitReader(file, maxReply+1))
+	return text, err == nil && len(text) <= maxReply
+}
+
+// prepareReply returns the reply in the file called name when the payload is
+// complete and names the event that the reply is for, and the silent answer
+// otherwise. The note says which of the two it was, and why.
+func prepareReply(name, event, eventSource string, truncated bool) (prepared reply, note string) {
 	if name == "" {
 		return reply{}, replyNotSet
 	}
-	text, err := os.ReadFile(name)
-	if err != nil {
+	text, ok := readReply(name)
+	if !ok {
 		return reply{}, replyUnreadable
 	}
 	// Pointers tell a field that is missing from one that is empty or 0. A
@@ -48,6 +70,9 @@ func prepareReply(name, event, eventSource string) (prepared reply, note string)
 	}
 	if *file.ExitCode < 0 || *file.ExitCode > 255 {
 		return reply{}, replyMalformed
+	}
+	if truncated {
+		return reply{}, replyCut
 	}
 	if eventSource != fromPayload || event != *file.Event {
 		return reply{}, replyOtherEvent

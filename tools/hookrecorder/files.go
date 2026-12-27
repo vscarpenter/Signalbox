@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -109,7 +110,22 @@ func writeNew(name string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	modeErr := file.Chmod(0o600)
-	_, writeErr := file.Write(data)
-	return errors.Join(modeErr, writeErr, file.Close())
+	return fill(file, data)
+}
+
+// newFile is what fill needs of an os.File, so that a test can make each step
+// fail.
+type newFile interface {
+	io.WriteCloser
+	Chmod(mode fs.FileMode) error
+}
+
+// fill writes data to a file and closes it. A file whose mode cannot be set
+// stays empty, because other people could perhaps read it.
+func fill(file newFile, data []byte) error {
+	err := file.Chmod(0o600)
+	if err == nil {
+		_, err = file.Write(data)
+	}
+	return errors.Join(err, file.Close())
 }
