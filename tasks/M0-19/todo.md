@@ -279,7 +279,8 @@ this one version and for test runs. Nothing was installed, and the git of the sy
 
 - Source: `git-2.45.0.tar.xz` from the release directory of the git project on kernel.org. Its SHA-256 is
   `0aac200bd06476e7df1ff026eb123c6827bc10fe69d2823b4bf2ebebe5953429`, as `sha256sums.asc` in the same directory says. The
-  signature was not checked, because the key is not on the machine. So the sum shows a whole download and not who made it.
+  signature of that file, by the RSA key `B8868C80BA62A1FFFAF5FDA9632D3A06589DA6B1`, was not checked, because the public
+  key is not on the machine. So the sum shows a whole download and not who made it.
 - Built with gcc and `-std=gnu17`, without curl, OpenSSL, expat, gettext, perl, python and Tcl, into a temporary folder.
 - `git version` answers `git version 2.45.0`.
 

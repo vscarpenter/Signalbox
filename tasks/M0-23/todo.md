@@ -12,8 +12,9 @@ area specs under the owner's standing approval of 2026-12-26, not in the owner's
 approves: `develop` at `0800fa5`, where `1282665` is the last commit that changed one of them. This task takes sections
 2.1 to 2.4 and rows 1 and 2 of section 3.4 of [`tasks/store-schema-v1/spec.md`](../store-schema-v1/spec.md).
 
-Split: the address resolver of section 2.5 was built here in `d0cfd1e` and then taken off the branch. It moves to a
-follow-up task, which the orchestrating session numbers and which merges before M0-35. "Deviations" says why.
+Split: the address resolver of section 2.5 was built here in `d0cfd1e` and then taken off the branch, for a follow-up
+task. "Deviations" says why. On 2026-12-27 the owner struck the resolver, so that task is not done; see "Open
+decisions".
 
 ## Goal
 
@@ -360,5 +361,4 @@ deleted 385 files of 500 and `d0b51e8` none. A trial merge onto `develop` at `3d
 
 ## Next action
 
-The orchestrating session merges the branch into `develop`. M0-47, the resolver of the listen address, and M0-24 are the
-next tasks that build on it.
+None here: the branch is merged into `develop`. M0-24 builds on it.
