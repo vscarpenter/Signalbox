@@ -8,10 +8,11 @@ const (
 	// found gh. Nothing started.
 	KindRefused Kind = "refused"
 	// KindFailed: gh did not start, was ended by internal/proc, or ended with a
-	// failure and without an answer; a signal from elsewhere is a failure like
-	// another. A *proc.Error in the chain has the reason. A gh that
-	// could not reach its host in time has none; errors.Is finds
-	// context.DeadlineExceeded then, as it does for a call that timed out.
+	// failure and without an answer, or with one that says that something is not
+	// there; a signal from elsewhere is a failure like another. A *proc.Error in
+	// the chain has the reason. A gh that could not reach its host in time has
+	// none; errors.Is finds context.DeadlineExceeded then, as it does for a call
+	// that timed out.
 	KindFailed Kind = "failed"
 	// KindUnreadable: gh ended well, but what it printed is not what was asked
 	// for.
