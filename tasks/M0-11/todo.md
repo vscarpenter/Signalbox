@@ -1,8 +1,8 @@
 # M0-11 · Draft wire contract v1: routes, error codes and the stream protocol
 
 Task notes and hand-off record. The deliverables are `tasks/wire-contract-v1/routes.md`,
-`tasks/wire-contract-v1/stream.md` and `docs/adr/0005-snapshot-first-event-stream.md`, with one correction to
-`tasks/wire-contract-v1/spec.md`.
+`tasks/wire-contract-v1/stream.md` and `docs/adr/0005-snapshot-first-event-stream.md`, with three corrections to
+`tasks/wire-contract-v1/spec.md` (section "Corrections" below).
 
 ## Risk
 
@@ -132,6 +132,18 @@ After the review fixes, 2026-12-26 21:17 PST, on the text that is committed with
 | The eight commands of `spec.md` section 2.7, and the checks of `docs/adr/README.md` | exit 0 each; no output from the second |
 | `gofmt -l`, `go vet`, `go build`, `go test -race -count=1`, the build without cgo, and the five `make` targets above | no output from the first, exit 0 each |
 
+After the fixes of the verification, 2026-12-26 21:51 PST, on `519fdbd` and the notes that follow it:
+
+| Command | Result |
+|---|---|
+| The check script | exit 0, `21 of 21 checks pass; 37 routes, 26 codes, 11 own types` |
+| The check script for the findings of the review | exit 0, `14 of 14 finding checks pass` |
+| The check script for the findings of the verification | exit 0, `5 of 5 finding checks pass`; V-2 passes because it is recorded, not because it is corrected |
+| The 13 copies with a planted fault, and two more: each new default taken out of the list | 13 of 13 and 2 of 2 caught |
+| The checks of `spec.md` (script of M0-10) | `29 of 29 checks pass; 67 types, 423 fields, 47 enums, 108 spec fields` |
+| The eight commands of `spec.md` section 2.7, and the checks of `docs/adr/README.md` | exit 0 each; no output from the second |
+| `gofmt -l`, `go vet`, `go build`, `go test -race -count=1`, the build without cgo, and the five `make` targets above | no output from the first, exit 0 each; run at 21:48 on `519fdbd` |
+
 ## Corrections to `spec.md`
 
 The card lists five. Four were already in the text that M0-10 merged; I checked them and changed nothing. The fifth is the
@@ -160,8 +172,19 @@ The review needed two more, each of one sentence or cell, in a commit of their o
    of scope `repo` and `fleet` reach a page on the stream alone.
 7. Without GitHub the pin of a merge review follows the local HEAD. The card of M2-13 moves a pin for a pull request only
    (`routes.md` section 3.4).
+8. The branch is larger than 400 lines: 1,231 insertions and 6 deletions at `519fdbd`
+   (`git diff --shortstat develop...519fdbd`), all Markdown, none generated. `routes.md` has 596 lines, `stream.md` 319,
+   ADR-0005 80 and these notes 230; six lines of `spec.md` are replaced. The commit after it changes these notes only and
+   brings them to 284 lines. The card estimates about 700 lines for the two documents and the record, "reported and not
+   counted"; they have 995. Reason: the branch has no production code and no test, and the plan counts only production code
+   toward the limit (D-01). The route table has 37 rows and the code table 26 codes, each code with its trigger and its test.
+   The first version had 1,090 lines (`1cb24b8`), and the fixes of the review added 182 and removed 49 (`34ce810`).
 
 ## Review
+
+Two rounds: a review of the first version (R-1 to R-14), then the verification of the whole branch (V-1 to V-5).
+
+### Round 1: review
 
 An independent reviewer read the first two commits and reported 14 findings: 11 IMPORTANT and 3 NIT, none BLOCKING. I checked
 each one against the documents, the cards it cites and the draft of the store spec. All 14 were valid and all are fixed. None
@@ -192,9 +215,25 @@ These checks look for rows, codes, their order and phrases. That a rule is right
 | R-13: `head` can be null | NIT | Fixed | A worktree without a commit answers `available: false`, so a list with files always has a `headSha`. |
 | R-14: defaults missing from the lists | NIT | Fixed | Section 9 of `routes.md` and section 6 of `stream.md` have the statuses and the other choices, those of this review included. |
 
+### Round 2: verification
+
+An independent verifier read the branch at `34ce810` and reported 5 findings: 1 BLOCKING, 1 IMPORTANT and 3 NIT. All 5 are
+valid. Four are fixed and one is deferred. A third script in the session's scratch directory has one check for each.
+
+- Red, 2026-12-26 21:47 PST, on `34ce810`: exit 1, `0 of 5 finding checks pass`. The first two scripts still passed.
+- Green: the table under "Green run".
+
+| Finding | Severity | Action | Evidence |
+|---|---|---|---|
+| V-1: the size of the branch is not recorded | BLOCKING | Fixed | Item 8 under "Deviations". The check compares its count with git. |
+| V-2: the `Repo` example contradicts the corrected rule of `AuditValue.reason` | IMPORTANT | Deferred | Reproduced: `value` is false and `reason` is null in section 15.1. This task may not edit section 15, so the example is unchanged and the mismatch stands under "Open decisions", with a correction that was tried on a copy. |
+| V-3: two defaults without a mark | NIT | Fixed | `routes.md` 2.5 and 3.4 mark them and section 9 has a row for each. The cards of M2-62 and M1-28 do not name these cases. |
+| V-4: two answers for `GET /api/v1/tasks/upsert` | NIT | Fixed | `routes.md` 2.1: the router decides, so it is `VALIDATION_FAILED`, and `Allow` names `HEAD` beside `GET`. A run on Go 1.27.5 over all 37 rows and five methods found no other listed path that matches the row of another path. It showed `Allow: GET, HEAD` for a `GET` row. |
+| V-5: these notes: the count of corrections, and four missing follow-ups | NIT | Fixed | The first paragraph, and the rows for M1-29, M1-49, M1-41 and M2-62 below. |
+
 ## Follow-ups
 
-Nothing here blocks this task. Each item is a place where the card of a later task has to follow the text of the fixes.
+Nothing here blocks this task. Each item is a rule of these documents that the card of a later task does not have.
 
 | Task | What it has to take in |
 |---|---|
@@ -205,13 +244,18 @@ Nothing here blocks this task. Each item is a place where the card of a later ta
 | M2-48, M2-39 | A second exchange for one escalation is answered `pending` at once, so the hook needs a pause between two exchanges. |
 | M2-16, M2-49 | The rules of the acknowledgement by hold id (`routes.md` 3.4). |
 | M1-17 | Registration publishes `repo` and then `repo_health`. |
-| M1-28 | A worktree without a commit answers `available: false`. |
+| M1-28 | A worktree without a commit answers `available: false`, and so does a git call that fails or takes too long (`routes.md` 3.4). |
+| M1-29 | It also puts `metrics` into the snapshot (`routes.md` 6). The card names the route and the event only. |
+| M1-49 | It also puts `freeze` into the snapshot (`routes.md` 6), with an empty hold list until M2-14. The card lists repo, check, escalation, timeline and repo health; checks travel in the card, and the timeline is not in the snapshot. |
+| M1-41 | An open Timeline tab loads its first page again after each snapshot (`stream.md` 4.1). The card merges stream events by id only, so events of a gap would be missing. |
+| M2-62 | The backup route clears the default write deadline while it copies, and sets a new one before it answers (`routes.md` 2.5). |
 | M1-04 | The decoder of each row comes from `routes.md` 2.7. |
 
 ## Last verified state
 
-2026-12-26 21:17 PST: the three documents, the record and the corrections exist on `docs/spec-wire-routes`. The 14 findings of
-the independent review are fixed. The runs above are the fixer's own; nobody has reviewed the fixes yet. Nothing is pushed.
+2026-12-26 21:51 PST: the three documents, the record and the corrections exist on `docs/spec-wire-routes`. The 14 findings
+of the review and four of the five findings of the verification are fixed; V-2 waits for a decision. The runs above are the
+fixer's own; nobody has verified the fixes of round 2 yet. Nothing is pushed.
 
 ## Open decisions
 
@@ -222,9 +266,19 @@ For the owner at gate M0-18:
    required checks, the thresholds for stale and offline, and removing a repository.
 3. The status of ADR-0005.
 
+For the orchestrating session, before gate M0-18 approves `spec.md`:
+
+4. The `Repo` example in `spec.md` section 15.1 shows `personalLoginMergesDetected` with `value` false and `reason` null. The
+   row `AuditValue.reason` says that in this case the reason names the period looked at (M1-26), and M1-43 tests that the
+   page shows it. The rule holds and the example is wrong. Section 15 is written by the scripts of M0-10, and this task was
+   told not to edit it. Needs decision: run those scripts with the new value, or allow an edit of the one line. The new
+   value is "No merge by an operator login among the merges listed since 2026-09-27". On a copy of the branch the scripts
+   changed that one line and nothing else, and the 29 checks of `spec.md` passed.
+
 For later specs: `routes.md` section 10 lists what M0-14, M0-12, M0-13, M2-01 and M2-39 have to settle, `SCOPE_FROZEN` among
 them.
 
 ## Next action
 
-Verification of the review fixes. After it, M0-14 and M0-12 can build on the documents, and gate M0-18 decides.
+The decision on item 4 of "Open decisions", then the verification of the fixes of round 2. After it, M0-14 and M0-12 can build on
+the documents, and gate M0-18 decides.
