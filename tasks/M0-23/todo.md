@@ -230,6 +230,7 @@ the first five rows here. These rules have no test:
 | A new directory gets 0700 with its creation and not only with the chmod | A test cannot see the moment between the two. |
 | The error of closing `runtime.json.tmp` is returned | Only some file systems report a failed write that late, such as NFS. |
 | The lock file is closed when another daemon has the lock | Only a descriptor stays open, and the command that gets this error ends. The lock of the other daemon is not touched. |
+| A refused new directory is removed only when it is empty, and a file in its place stays | Another program would have to act between the creation and the removal. The code calls `rmdir`, which removes nothing else. |
 | When a refused new directory cannot be removed, the error says so | Something would have to put a file in it between the creation and the removal. |
 | When a new directory cannot be looked at, the error says why | The directory would have to vanish right after its creation. |
 | A new directory is refused for its mode, and not only for its owner | No file system of a test ignores a chmod. The check is the same function, and the run by hand above shows it. An earlier version of this table said that this chmod does not fail on a local disk. That missed a chmod that does nothing. |

@@ -102,7 +102,7 @@ func (e *LockHeldError) Error() string { return "another signalbox daemon is usi
 // removes the runtime file that a crash left. path is absolute, as Resolve
 // returns it. The time of the call is the start time that WriteRuntime stores.
 //
-// The error is a *RefusedError for a symbolic link, something that is not a
+// errors.As finds a *RefusedError for a symbolic link, something that is not a
 // directory, a directory of another user, one with another mode than 0700, one
 // whose parent is missing, and a new one that does not keep its mode. Open never
 // changes the mode of a directory that exists. The error is a *LockHeldError
@@ -159,7 +159,7 @@ func createOrCheck(path string, uid int) error {
 	case createErr == nil && refusal(path, info, uid) != "":
 		// FAT, for example, ignores a chmod, so the command of refusal would not help.
 		return errors.Join(&RefusedError{Path: path, Reason: "cannot be private, because the file system there does not " +
-			"keep permissions; choose a place on another file system with --data-dir or " + HomeVariable}, os.Remove(path))
+			"keep permissions; choose a place on another file system with --data-dir or " + HomeVariable}, syscall.Rmdir(path))
 	}
 	if reason := refusal(path, info, uid); reason != "" {
 		return &RefusedError{Path: path, Reason: reason}
