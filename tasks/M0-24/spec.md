@@ -71,8 +71,8 @@ name for the same type, so callers of `internal/datadir` see no change, and its 
    `wal`, a table and one row can be written, and `PRAGMA wal_checkpoint` answers busy 0 and as many pages copied as
    logged. Remove it.
 2. Check `signalbox.db`, `-wal`, `-shm`, `backups/` and `shadow/`, each if it exists, with `os.Lstat`.
-3. If the database has content, open it with `mode=ro` and run `PRAGMA quick_check`. M0-25 reads `user_version` here and
-   compares it. Until then nothing would use the number, and `quick_check` fails for a damaged header too.
+3. If the database has content, open it with `mode=ro`, read `user_version`, and run `PRAGMA quick_check`. A version that
+   cannot be read is failure 5 too. The number itself is not judged: M0-25 compares it here.
 4. Create the database if it is missing, and put an empty one in WAL mode.
 5. Open the writer and the reader. Read `journal_mode`, `foreign_keys` and `recursive_triggers` back on both.
 6. Check the files of step 2 again. `-wal` and `-shm` are now there.
