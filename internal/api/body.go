@@ -12,6 +12,8 @@ import (
 func limitBody(limit int64, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.ContentLength > limit {
+			// Without this, net/http sends no answer before it has read the body.
+			w.Header().Set("Connection", "close")
 			writePayloadTooLarge(w, limit)
 			return
 		}

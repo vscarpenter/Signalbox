@@ -52,6 +52,7 @@ func writeErrorBody(w http.ResponseWriter, code domain.ErrorCode, body any) {
 	for _, name := range []string{"Content-Length", "Content-Encoding", "ETag", "Last-Modified"} {
 		header.Del(name)
 	}
+	header.Set("Cache-Control", "no-store") // the planned answer may have had a long life
 	header.Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_, _ = w.Write(text) // fails only when the client is gone

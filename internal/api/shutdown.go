@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"runtime/debug"
 
 	"github.com/vscarpenter/Signalbox/internal/domain"
 )
@@ -17,13 +18,19 @@ import (
 //     contexts and closes their connections.
 //  4. It calls Options.CloseLast, also when ctx has ended or one of them fails.
 //
-// The error joins that of the listener, that of ctx and those of CloseLast. It
-// does not wait for a handler that ignores its context.
+// The error joins that of the listener, that of ctx and those of the closers. A
+// closer that panics counts as one that fails. Shutdown does not wait for a
+// handler that ignores its context.
 //
 // A second call runs nothing. It returns the result of the first, or the error
 // of its own ctx when that ends earlier.
 func (s *Server) Shutdown(ctx context.Context) error {
 	if !s.stopping.CompareAndSwap(false, true) {
+		select {
+		case <-s.stopped: // comes first, because a select picks at random
+			return s.stopErr
+		default:
+		}
 		select {
 		case <-s.stopped:
 			return s.stopErr
@@ -38,7 +45,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	// The context comes first, so that a closer can wait for its streams to end.
 	s.endLongLived()
 	for _, closeStream := range s.options.CloseStreams {
-		closeStream()
+		failures = append(failures, s.runCloser(func() error { closeStream(); return nil }))
 	}
 
 	err := s.http.Shutdown(ctx)
@@ -49,10 +56,22 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	}
 	failures = append(failures, err)
 	for _, closeLast := range s.options.CloseLast {
-		failures = append(failures, closeLast())
+		failures = append(failures, s.runCloser(closeLast))
 	}
 	s.stopErr = errors.Join(failures...)
 	return s.stopErr
+}
+
+// runCloser keeps a panic of closer from ending the shutdown. The closers after
+// it still run, and the error says that one of them did not do its work.
+func (s *Server) runCloser(closer func() error) (err error) {
+	defer func() {
+		if value := recover(); value != nil {
+			s.report(PanicReport{Value: value, Stack: debug.Stack()})
+			err = errors.New("api: a closer panicked")
+		}
+	}()
+	return closer()
 }
 
 func (s *Server) refuseWhenStopping(next http.Handler) http.Handler {

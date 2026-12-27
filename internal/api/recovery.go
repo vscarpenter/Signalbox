@@ -7,10 +7,10 @@ import (
 	"github.com/vscarpenter/Signalbox/internal/domain"
 )
 
-// PanicReport describes a panic of a handler. It can hold secrets.
+// PanicReport describes a panic of a handler or of a closer. It can hold secrets.
 type PanicReport struct {
-	RequestID string
-	Value     any // what recover returned
+	RequestID string // empty for a closer
+	Value     any    // what recover returned
 	Stack     []byte
 }
 
@@ -29,7 +29,7 @@ func (s *Server) recoverPanics(next http.Handler) http.Handler {
 			if value == http.ErrAbortHandler { // the handler asks for a cut connection
 				panic(value)
 			}
-			s.options.ReportPanic(PanicReport{RequestID: requestID(r.Context()), Value: value, Stack: debug.Stack()})
+			s.report(PanicReport{RequestID: requestID(r.Context()), Value: value, Stack: debug.Stack()})
 			if answer.started {
 				panic(http.ErrAbortHandler)
 			}
@@ -39,8 +39,16 @@ func (s *Server) recoverPanics(next http.Handler) http.Handler {
 	})
 }
 
+// report passes a panic on. A panic of the reporter is dropped, because it could
+// repeat the text of the first one, and net/http would write that to its log.
+func (s *Server) report(report PanicReport) {
+	defer func() { _ = recover() }()
+	s.options.ReportPanic(report)
+}
+
 // trackedAnswer notes whether a part of the answer was sent. Whatever else a
-// writer can do, http.ResponseController finds through Unwrap.
+// writer can do, http.ResponseController finds through Unwrap. A handler that
+// takes the connection with Hijack closes it itself, also when it panics.
 type trackedAnswer struct {
 	http.ResponseWriter
 	started bool
@@ -50,7 +58,8 @@ func (a *trackedAnswer) Unwrap() http.ResponseWriter { return a.ResponseWriter }
 
 func (a *trackedAnswer) WriteHeader(status int) {
 	a.ResponseWriter.WriteHeader(status)
-	if status >= http.StatusOK { // the final status is still to come after a 1xx
+	// After a 1xx the final status is still to come. 101 is a final one.
+	if status >= http.StatusOK || status == http.StatusSwitchingProtocols {
 		a.started = true
 	}
 }

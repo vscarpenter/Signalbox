@@ -39,10 +39,14 @@ const (
 // Options is what the server needs from the rest of the daemon. Clock and
 // ReportPanic are required.
 type Options struct {
+	// Clock is the clock of the write deadlines. The connection compares them with
+	// real time, so behind a listener it must be clock.System(). With the clock of
+	// a simulation or of the data, the answers would be cut.
 	Clock clock.Clock
 
-	// ReportPanic gets each panic of a handler, on the goroutine of its request.
-	// The text of a panic can hold anything, and it goes nowhere else.
+	// ReportPanic gets each panic of a handler, on the goroutine of its request,
+	// and each panic of a closer. The text of a panic can hold anything, and it
+	// goes nowhere else.
 	ReportPanic func(PanicReport)
 
 	// CloseStreams and CloseLast are the closers of steps 2 and 4 of Shutdown,
@@ -107,8 +111,8 @@ func newServer(options Options) *Server {
 func (s *Server) install(table []route) {
 	handler := newRouter(table)
 	handler = s.refuseWhenStopping(handler)
-	handler = s.recoverPanics(handler)
 	handler = s.setWriteDeadline(handler)
+	handler = s.recoverPanics(handler) // around everything that could panic
 	handler = giveRequestID(handler)
 	s.http.Handler = handler
 }
