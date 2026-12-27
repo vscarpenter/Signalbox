@@ -74,7 +74,7 @@ For this document, each run on SQLite 3.54.1 with the SQL taken out of this file
 3. Every member of the wire contract's stored types is in section 6.1 or 6.2, and every column named there exists.
 4. The restore block of section 8.3 brings back every row of a disposable database that a killed process left with a
    write-ahead log. It moves nothing when the backup is missing, empty, cut short or of another version. If a page of
-   the backup is damaged, the next start refuses it.
+   the backup is damaged, the next start refuses it as a rule (section 8.3, step 3).
 5. The purge block of section 4.4 removes one repository's rows and no other row, and changes no spend figure of another
    repository.
 6. The statement of section 5.5 that raises the control counter gives no value twice, also after a restore.
@@ -1753,9 +1753,11 @@ N=2
    two: the older one has the files from before the restore, the newer one the backup that the daemon refused. After an
    interruption the `-wal` or `-journal` of the older `signalbox.db` can be in the newer directory: put it back beside
    that file before you read it. A `restored.db` that stayed behind is a copy and can be deleted.
-8. **If no good backup is left**, set `D` and run the block below. If it does not print `moved`, check `D` and run it
-   again. Then start the daemon. Its database is empty: let no agent go on before you have registered each repository
-   again and applied each freeze, pause and lock-out again. Section 8.1 has what else is lost. Step 7 holds here too.
+8. **If no good backup is left**, set `D` to the data directory and run the block below in `sh` or `bash`. If it does not
+   print `moved`, check `D` and run it again. Then start the daemon. If it still refuses its database, `D` was another
+   directory: put the files of the new `damaged-` directory back there, set `D` and run the block again. After the start
+   the database is empty: let no agent go on before you have registered each repository again and applied each freeze,
+   pause and lock-out again. Section 8.1 has what else is lost. Step 7 holds here too.
 
 ```sh
 D="$HOME/.signalbox"

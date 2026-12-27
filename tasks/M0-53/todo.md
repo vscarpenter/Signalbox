@@ -701,9 +701,11 @@ one found every line that `git diff` calls added or removed in the list.
     Now:
 
     ````text
-    8. **If no good backup is left**, set `D` and run the block below. If it does not print `moved`, check `D` and run it
-       again. Then start the daemon. Its database is empty: let no agent go on before you have registered each repository
-       again and applied each freeze, pause and lock-out again. Section 8.1 has what else is lost. Step 7 holds here too.
+    8. **If no good backup is left**, set `D` to the data directory and run the block below in `sh` or `bash`. If it does not
+       print `moved`, check `D` and run it again. Then start the daemon. If it still refuses its database, `D` was another
+       directory: put the files of the new `damaged-` directory back there, set `D` and run the block again. After the start
+       the database is empty: let no agent go on before you have registered each repository again and applied each freeze,
+       pause and lock-out again. Section 8.1 has what else is lost. Step 7 holds here too.
 
     ```sh
     D="$HOME/.signalbox"
