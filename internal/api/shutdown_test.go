@@ -56,6 +56,13 @@ func (r *record) all() []string {
 	return slices.Clone(r.steps)
 }
 
+// inBackground runs a shutdown and returns where its error arrives.
+func inBackground(ctx context.Context, s *Server) <-chan error {
+	result := make(chan error, 1)
+	go func() { result <- s.Shutdown(ctx) }()
+	return result
+}
+
 // stuckListener cannot be closed.
 type stuckListener struct {
 	net.Listener
@@ -117,11 +124,11 @@ func TestShutdownWithoutRequests(t *testing.T) {
 	t.Run("should_return_its_own_deadline_error_when_a_second_shutdown_waits", func(t *testing.T) {
 		closing, release := make(chan struct{}), make(chan struct{})
 		s := testServer(t, Options{CloseLast: []func() error{func() error { close(closing); <-release; return nil }}})
-		first := make(chan error, 1)
-		go func() { first <- s.Shutdown(t.Context()) }()
+		first := inBackground(t.Context(), s)
 		receive(t, closing, "the final closer")
 
-		if err := s.Shutdown(passedDeadline()); !errors.Is(err, context.DeadlineExceeded) {
+		second := inBackground(passedDeadline(), s)
+		if err := receive(t, second, "the second call"); !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("error of the second call = %v, want its deadline", err)
 		}
 		close(release)

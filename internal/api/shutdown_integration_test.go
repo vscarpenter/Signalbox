@@ -69,13 +69,6 @@ func waitForDrain(t *testing.T, idle *connection) {
 	}
 }
 
-// inBackground runs a shutdown and returns where its error arrives.
-func inBackground(ctx context.Context, s *Server) <-chan error {
-	result := make(chan error, 1)
-	go func() { result <- s.Shutdown(ctx) }()
-	return result
-}
-
 var metaRow = route{method: "GET", path: "/api/v1/meta", handler: say("meta")}
 
 func TestShutdownWithRequests(t *testing.T) {
