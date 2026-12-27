@@ -1602,7 +1602,7 @@ The answer of the control poll (M2-16). The poll has no side effect.
 | `desired` | `ControlState` | no | server | new | As `Control.desired`. |
 | `holds` | `Hold[]` | no | nested | new | The holds in force over the task, as `Control.holds`. |
 | `freeze` | `FreezeState` | no | nested | new | The repository and fleet holds. |
-| `commands` | `ControlCommand[]` | no | server | new | Commands of the task after the cursor that have not expired, by sequence. |
+| `commands` | `ControlCommand[]` | no | server | new | Commands of the task after the cursor that are neither acknowledged nor expired, by sequence. |
 | `cursor` | `string` | no | server | new | Opaque. The caller passes it to the next poll. |
 | `serverTime` | `Timestamp` | no | server | new | The daemon's clock. |
 
@@ -1644,10 +1644,10 @@ pause between two exchanges and what the hook prints when its deadline passes ar
 
 Sent by the UI with the operator session, or by the CLI over the local socket. Decoding is strict (section
 3.8). Every type carries an `idempotencyKey`: the same key with the same body replays the stored answer; the
-same key with another body is refused (M2-10). A refusal is stored and replayed like any other answer. Until
-M2-10 lands, the key is validated for its form and otherwise unused; the one operator request that exists
-before then, repository registration, is idempotent by the git common directory (M1-17). The server sets actor
-and time (review V2-18).
+same key with another body is refused (M2-10). A refusal is stored and replayed like any other answer;
+`routes.md` section 2.4 names the answers that are not stored. Until M2-10 lands, the key is validated for its
+form and otherwise unused; the one operator request that exists before then, repository registration, is
+idempotent by the git common directory (M1-17). The server sets actor and time (review V2-18).
 
 #### ResolveEscalationRequest
 
