@@ -1,12 +1,14 @@
 # Build, test and format commands for the Go code. Run them from the repository root.
 #
-#   make build       build ./signalbox with cgo off and the version set at link time
-#   make test        go vet, then the tests under the race detector
-#   make test-nocgo  the tests with cgo off, which is how the product is built
-#   make vet         go vet
-#   make fmt-check   fail if gofmt would change a Go file
+#   make build             build ./signalbox with cgo off and the version set at link time
+#   make test              go vet, then both test tiers: run this before a commit
+#   make test-unit         the unit tests under the race detector
+#   make test-integration  the integration tests as well, under the race detector
+#   make test-nocgo        both tiers with cgo off, which is how the product is built
+#   make vet               go vet, for the files of both tiers
+#   make fmt-check         fail if gofmt would change a Go file
 #
-# Only Go is needed, and a C compiler for `make test`.
+# Only Go is needed, and a C compiler for the race detector. docs/testing.md describes the tiers.
 
 .DEFAULT_GOAL := build
 
@@ -36,7 +38,7 @@ VERSION_SYMBOL := github.com/vscarpenter/Signalbox/internal/buildinfo.Version
 # join the list once they exist.
 GOFMT_PATHS := cmd internal $(wildcard tools web/*.go)
 
-.PHONY: build test test-nocgo vet fmt-check
+.PHONY: build test test-unit test-integration test-nocgo vet fmt-check
 
 # cgo is off for every build, so that a build on any machine is the pure Go binary that
 # cross-compiles. With cgo on, a native build can link against the system C library.
@@ -48,17 +50,26 @@ build:
 	esac
 	CGO_ENABLED=0 go build -ldflags "-X $(VERSION_SYMBOL)=$$SIGNALBOX_BUILD_VERSION" ./cmd/signalbox
 
+test: vet test-unit test-integration
+
 # The race detector needs cgo and a C compiler such as gcc. The product itself does not.
-test: vet
+test-unit:
 	go test -race ./...
 
-# `make test` runs with cgo on, so it never tests the configuration that `make build` ships.
-# This target does.
-test-nocgo:
-	CGO_ENABLED=0 go test ./...
+# The tag adds the integration tests to the unit tests. It does not leave the unit tests out.
+test-integration:
+	go test -race -tags=integration ./...
 
+# `make test` runs with cgo on, so it never tests the configuration that `make build` ships.
+# This target does. It has the tag because the tests of the built binary are integration tests.
+test-nocgo:
+	CGO_ENABLED=0 go test -tags=integration ./...
+
+# go vet skips the files that a build tag leaves out, so it runs once without the tag and once
+# with it.
 vet:
 	go vet ./...
+	go vet -tags=integration ./...
 
 # gofmt -l exits 0 when it lists a file, so the list decides. Its exit status counts as well:
 # it is 2 for a file that does not parse, and gofmt does not list such a file.
