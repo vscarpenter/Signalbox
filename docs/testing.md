@@ -25,6 +25,17 @@ the race detector. A bare `go test ./...` runs the unit tier only.
 - A test that starts a daemon uses port 0 and a temporary data directory. No test uses port 4310,
   `~/.signalbox` or a real `~/.claude`.
 
+## Git fixtures
+
+A test that needs a git repository builds it with [`gitfix.New(t)`](../internal/testutil/gitfix/gitfix.go), in the
+integration tier. It is real git in the temporary directory of the test, with a fixed environment, author and
+date, so your own git configuration has no effect and the same steps give the same commit ids.
+
+- Compare a commit id with the one that `Commit` returned or with a second build, never with a literal id. A later
+  git can give other ids.
+- Without git on the `PATH` such a test fails. It is never skipped.
+- The tests that build git fixtures expect `TMPDIR`, when it is set, to be an absolute path.
+
 ## Time
 
 - Code takes a [`clock.Clock`](../internal/clock/clock.go). The program passes `clock.System()`.

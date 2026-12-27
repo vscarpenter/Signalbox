@@ -21,7 +21,7 @@ func main() {
 	// signal, while one that was asked for goes back to its default there.
 	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 
-	// The only os.Exit call in the module. Everything else returns an exit
+	// The only os.Exit call in this program. Everything else returns an exit
 	// code instead, so that deferred functions run, tests can call in without
 	// ending the test process, and cli.Run is the one place that picks the
 	// exit status.
