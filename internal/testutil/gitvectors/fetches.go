@@ -83,6 +83,12 @@ func (r *Repository) promisor(url string, more ...string) {
 		id := strings.TrimSpace(string(r.Git(mainWorktree, "rev-parse", BaseRef+":"+name)))
 		r.check(os.Remove(r.Path(filepath.Join(mainWorktree, ".git/objects", id[:2], id[2:]))))
 	}
+	r.promise(url)
+}
+
+// promise names a remote that could have what is missing.
+func (r *Repository) promise(url string) {
+	r.t.Helper()
 	r.config(mainWorktree, "remote.origin.url", url)
 	r.config(mainWorktree, "remote.origin.promisor", "true")
 	r.config(mainWorktree, "extensions.partialClone", "origin")

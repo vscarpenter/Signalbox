@@ -3,6 +3,7 @@
 package gitvectors_test
 
 import (
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -34,42 +35,86 @@ var versions = map[string]traits{
 	"2.56.1": {knowsConfiguredHooks: true},
 }
 
-var probe struct {
-	once sync.Once
-	git  traits
+// expect returns what the tests expect of a version that did this, and a
+// complaint when they have to fail because it did.
+func expect(version string, did traits) (want traits, complaint string) {
+	want, known := versions[version]
+	if !known {
+		return did, ""
+	}
+	if did != want {
+		complaint = fmt.Sprintf("git %s does %+v, want %+v", version, did, want)
+	}
+	return want, complaint
 }
 
-// thisGit returns the traits of the git on the PATH.
+var probe struct {
+	once    sync.Once
+	version string
+	did     traits
+}
+
+// thisGit returns what the tests expect of the git on the PATH.
 func thisGit(t *testing.T) traits {
+	t.Helper()
+	want, _ := expect(probed(t))
+	return want
+}
+
+// probed returns the version of the git on the PATH, and what it did.
+func probed(t *testing.T) (version string, did traits) {
 	t.Helper()
 	probe.once.Do(func() {
 		lazy := vector(t, "V12").Plant(t)
+		probe.version = strings.TrimPrefix(word(lazy.Git(gitfix.MainWorktree, "version")), "git version ")
 		lazy.TryGit(gitfix.MainWorktree, "--no-lazy-fetch", "diff-tree", "-r", "--numstat", gitvectors.BaseRef, "HEAD")
-		probe.git.ignoresNoLazyFetch = len(lazy.Fired()) != 0
+		probe.did.ignoresNoLazyFetch = len(lazy.Fired()) != 0
 
 		sparse := gitvectors.SparseIndex().Plant(t)
 		sparse.Watch()
 		sparse.Git(gitfix.MainWorktree, "diff-index", "--cached", "--name-only", "HEAD")
-		probe.git.buildsTrees = addsObject(sparse.Changes())
+		probe.did.buildsTrees = addsObject(sparse.Changes())
 
-		probe.git.knowsConfiguredHooks = vector(t, "X3").Plant(t).Live()
+		probe.did.knowsConfiguredHooks = vector(t, "X3").Plant(t).Live()
 	})
-	return probe.git
+	return probe.version, probe.did
 }
 
 func TestVersions(t *testing.T) {
-	t.Run("should_find_the_traits_that_are_written_down_when_the_version_is_a_known_one", func(t *testing.T) {
-		printed := word(gitvectors.Plain().Plant(t).Git(gitfix.MainWorktree, "version"))
-		got := thisGit(t)
-		want, known := versions[strings.TrimPrefix(printed, "git version ")]
-		if !known {
-			t.Logf("%s is not written down here and does this: %+v", printed, got)
-			return
-		}
-		if got != want {
-			t.Errorf("%s does %+v, want %+v", printed, got, want)
+	t.Run("should_do_what_is_written_down_or_nothing_unsafe_when_this_git_is_asked", func(t *testing.T) {
+		version, did := probed(t)
+		t.Logf("git %s does %+v", version, did)
+		if _, complaint := expect(version, did); complaint != "" {
+			t.Error(complaint)
 		}
 	})
+	const untried = "2.45.99"
+	hooks := traits{knowsConfiguredHooks: true}
+	for _, tt := range []struct {
+		name, version string
+		did, want     traits
+		complains     bool
+	}{
+		{"should_complain_when_an_untried_version_fetches_in_spite_of_the_option",
+			untried, traits{ignoresNoLazyFetch: true}, traits{}, true},
+		{"should_complain_when_an_untried_version_writes_the_trees_of_a_sparse_index",
+			untried, traits{buildsTrees: true, knowsConfiguredHooks: true}, hooks, true},
+		{"should_not_complain_when_an_untried_version_does_neither", untried, hooks, hooks, false},
+		{"should_complain_when_a_known_version_does_something_else",
+			"2.56.1", traits{knowsConfiguredHooks: true, buildsTrees: true}, hooks, true},
+		{"should_not_complain_when_a_known_version_does_what_is_written_down",
+			"2.45.0", versions["2.45.0"], versions["2.45.0"], false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			want, complaint := expect(tt.version, tt.did)
+			if want != tt.want {
+				t.Errorf("the tests expect %+v of it, want %+v", want, tt.want)
+			}
+			if got := strings.Contains(complaint, "git "+tt.version+" "); got != tt.complains {
+				t.Errorf("complaint = %q, want one that names the version: %t", complaint, tt.complains)
+			}
+		})
+	}
 }
 
 // TestLazyFetch is V12, also with a sparse index. TestGuard has the guard

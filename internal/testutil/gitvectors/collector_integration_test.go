@@ -70,6 +70,7 @@ type collector struct {
 	calls    []proc.Spec
 	failures []string            // "row: exit code"
 	fired    []string            // "row: program", when a command started one
+	messages map[string]string   // what git wrote to standard error, by the row
 	loaded   map[string]string   // what the shadow index of a worktree holds
 	trees    map[string]worktree // the last pass, by the root of the worktree
 }
@@ -107,7 +108,7 @@ func newCollector(t testing.TB, r *gitvectors.Repository, s strategy) *collector
 	blob := word(r.Git(gitfix.MainWorktree, "rev-parse", gitvectors.BaseRef+":committed.txt"))
 	c := &collector{
 		t: t, r: r, strategy: s, git: r.GitProgram(), data: data, blob: blob, loaded: map[string]string{},
-		guardedGit: r.GitProgram(guard...), flags: slices.Clone(globalFlags),
+		guardedGit: r.GitProgram(guard...), flags: slices.Clone(globalFlags), messages: map[string]string{},
 	}
 	if s.lazy {
 		c.flags = slices.DeleteFunc(c.flags, func(flag string) bool { return flag == "--no-lazy-fetch" })
@@ -131,6 +132,7 @@ func (c *collector) run(row, dir string, env proc.GitEnv, args ...string) []byte
 	for _, program := range c.r.Fired() {
 		c.fired = append(c.fired, row+": "+program)
 	}
+	c.messages[row] += string(result.Stderr)
 	if err != nil {
 		c.failures = append(c.failures, fmt.Sprintf("%s: %d", row, result.ExitCode))
 		c.t.Logf("%v: %s", err, result.Stderr)
