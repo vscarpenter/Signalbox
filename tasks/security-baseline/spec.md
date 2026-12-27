@@ -22,7 +22,7 @@ text follow. Code that authenticates, redacts or decodes is built from it.
 
 **Default.** marks a choice that the plan, the review and the product spec leave open. Section 14 lists each one.
 **Unverified** marks a statement that this task could not check. Section 15 names the task that settles it. "Run" means a
-scratch program on go1.27.5, linux/amd64, on 2026-12-26; `tasks/M0-14/todo.md` has the results.
+scratch program on go1.27.5, linux/amd64, on 2026-12-26 or 2026-12-27; `tasks/M0-14/todo.md` has the results.
 
 Error codes and access classes are those of `routes.md`. This document invents none.
 
@@ -86,7 +86,7 @@ over.
 | 1 | Every route refuses a foreign `Host`, a foreign origin and a non-JSON write before routing, and every answer that the middleware or a handler writes has the headers of section 4.5. | M0-29: `should_refuse_options_star_when_host_is_not_allowed` (new), `should_refuse_get_and_stream_when_host_header_is_not_allowed`, `should_refuse_get_when_sec_fetch_site_is_cross_site_or_same_site`, `should_refuse_when_origin_differs_from_host_or_is_null`, `should_return_415_when_mutating_request_is_text_plain`, `should_refuse_foreign_origin_when_api_path_is_unknown`, `should_send_csp_nosniff_and_referrer_headers_when_any_route_responds`, `should_send_no_store_when_an_api_route_responds` (new) |
 | 2 | `--dev` admits one more origin and nothing else. | M0-29: `should_trust_vite_origin_only_when_dev_flag_is_set` |
 | 3 | The daemon listens on loopback only; `--lan` and `--bind` are refused. | M0-28: `should_refuse_to_listen_when_address_is_not_loopback`. M0-35: `should_exit_1_with_message_when_lan_or_bind_flag_is_given` |
-| 4 | No secret of the corpus reaches a row, the stream, an answer or a log; ids, SHAs and ordinary words come back unchanged. | M0-27: `should_redact_each_pattern_family_when_secret_appears_inside_a_json_string`, `should_not_redact_when_text_only_resembles_a_prefix`, `should_be_idempotent_when_applied_twice`, `should_redact_value_when_json_member_name_is_secret_like` (new), `should_keep_command_substitution_visible_when_it_is_assigned_to_a_secret_like_name` (new), `should_filter_a_bounded_part_when_a_tool_input_is_megabytes_long` (new), `should_leave_no_half_secret_when_the_bound_cuts_a_value` (new). M0-32: `should_persist_redacted_text_when_task_title_contains_a_secret`. M1-09: `should_redact_token_when_a_removed_character_stood_inside_it` (new). M1-10: `should_store_redacted_text_when_note_reason_or_request_contains_a_secret`. M1-11: `should_redact_secret_when_it_appears_in_a_log_attribute`. M1-28: `should_redact_patch_text_when_it_holds_a_secret` (new), `should_withhold_patch_when_it_holds_a_private_key_block` (new), `should_withhold_patch_when_it_holds_only_the_end_of_a_key_block` (new) |
+| 4 | No secret of the corpus reaches a row, the stream, an answer or a log; ids, SHAs and ordinary words come back unchanged. | M0-27: `should_redact_each_pattern_family_when_secret_appears_inside_a_json_string`, `should_not_redact_when_text_only_resembles_a_prefix`, `should_be_idempotent_when_applied_twice` (it holds by the rule of section 9.3), `should_repeat_the_list_when_a_pass_replaced_something` (new), `should_replace_the_whole_value_when_the_passes_run_out` (new), `should_change_nothing_when_a_filtered_document_is_walked_again` (new), `should_redact_value_when_json_member_name_is_secret_like` (new), `should_keep_command_substitution_visible_when_it_is_assigned_to_a_secret_like_name` (new), `should_filter_a_bounded_part_when_a_tool_input_is_megabytes_long` (new), `should_leave_no_half_secret_when_the_bound_cuts_a_value` (new). M0-32: `should_persist_redacted_text_when_task_title_contains_a_secret`. M1-09: `should_redact_token_when_a_removed_character_stood_inside_it` (new). M1-10: `should_store_redacted_text_when_note_reason_or_request_contains_a_secret`. M1-11: `should_redact_secret_when_it_appears_in_a_log_attribute`. M1-28: `should_redact_patch_text_when_it_holds_a_secret` (new), `should_withhold_patch_when_it_holds_a_private_key_block` (new), `should_withhold_patch_when_it_holds_only_the_end_of_a_key_block` (new), `should_withhold_patch_when_the_passes_run_out` (new) |
 | 5 | A typed field is never changed by the filter. | M0-32: `should_keep_ids_and_typed_fields_unchanged_when_text_is_redacted`, `should_keep_branch_unchanged_when_its_name_resembles_a_token`. M1-09: `should_keep_commit_sha_and_ids_unchanged_when_text_fields_are_redacted`. M2-10: `should_store_the_answer_unchanged_when_a_branch_resembles_a_token` (new) |
 | 6 | Each sender class has its decoder. | M1-04: `should_return_invalid_json_code_when_top_level_value_is_not_an_object` (new), `should_reject_operator_request_when_it_has_an_unknown_field`, `should_reject_operator_request_when_a_field_name_is_duplicated`, `should_accept_ingest_request_and_count_field_when_it_is_unknown`, `should_keep_tool_input_bytes_unchanged_when_claude_payload_is_decoded` |
 | 7 | A link works once and for a limited time, only a hash of the session is stored, and a damaged file admits nobody. | M2-03: `should_refuse_one_time_token_when_it_is_used_twice`, `should_refuse_one_time_token_when_it_has_expired` (new), `should_store_only_a_hash_when_session_is_created`, `should_reject_every_cookie_when_session_file_is_missing_or_damaged`, `should_end_the_oldest_session_when_a_sixth_is_opened` (new) |
@@ -177,7 +177,7 @@ installer registers. The trace can hold values of the process, so no such output
 - The daemon listens on `127.0.0.1` and on the socket, and nowhere else. The listener function accepts a literal loopback
   address only and never tries another port (M0-28).
 - `--lan` and `--bind` are rejected in V1 with a message and exit 1, whatever their value (`tasks/foundation-ci/spec.md`
-  section 8.2). Access from another machine is M3-05 (D-04, finding V1-20).
+  sections 8.2 and 8.3). Access from another machine is M3-05 (D-04, finding V1-20).
 - A remote host is reached through an SSH forward of the same port number. The session protects it like any other caller.
 
 ### 3.6 What holds in which milestone
@@ -366,7 +366,8 @@ that size, so no rate limit is needed, and an unsalted SHA-256 is a sufficient h
   `open http://127.0.0.1:<port>/#token=<token>`.
 - **Default.** The token stands in the fragment of the URL. A browser does not send a fragment, so the token is in no request
   line, no log and no `Referer`, and a program that previews links does not use it up. The page reads it, removes it from
-  the address bar with `history.replaceState`, and sends it once.
+  the address bar with `history.replaceState`, and sends it once. That browsers treat a fragment this way is **unverified**
+  here (M2-03).
 - **Default.** A link works for 15 minutes, on `internal/clock`. `SessionLink.expiresAt` is never null. Without an end, a link
   that nobody opened stays valid in the scrollback or the journal until the daemon stops.
 - **Default.** One link is live at a time. A new link replaces the one before it.
@@ -502,7 +503,13 @@ stored in V1. For the text that is stored, the guarantee is:
 > that part replaced by `[REDACTED]`.
 
 - There is no entropy rule (D-09). It would see commit SHAs and ids as secrets (finding V1-21).
-- The filter is one function in `internal/redact`, for every sink. A second pass changes nothing.
+- The filter is one function in `internal/redact`, for every sink. Filtering a filtered text once more changes nothing and
+  counts nothing, because the pattern list repeats until a pass replaces nothing (section 9.3). It has to be so, because a
+  hook answer, a log attribute and an audit row can hold a text that was filtered before, and all sinks have to hold one and
+  the same text.
+- If the passes run out, more than the matching part is replaced: the whole value, or a patch is withheld (section 9.3).
+- A cut behind the filter (section 9.7) can make a match that was none. Filtering such a text again hides more, never less
+  (run).
 - A typed value (section 10) is checked by its format and never filtered. **A secret in a branch name, a path, a URL or
   another typed field is outside the guarantee.**
 - The original text is kept nowhere.
@@ -542,11 +549,27 @@ a filter there; that a secret in a note is not in the stored answer holds withou
 Because the limit is checked first, a stored text can be longer than its limit: a match can be one character, as a password
 in a URL, and the marker has 10. No client may rely on a limit for a text it receives.
 
-The filter is slow. The patterns as listed took about 1.6 s for 1 MiB of code-like text on one core of the development
-machine (run), so no request may give it a text without a limit. Most limits are 2000 characters or less, and the longest
-text that has one is a policy list in an audit row, about 160,000 bytes. Three texts have none: a tool input (section 9.7), a
-patch (section 9.6) and a log value. **Default.** A log value over 131072 bytes is cut as section 9.7 cuts a string value.
-M0-27 may look for the fixed words of a pattern before it runs the pattern; that changes no result.
+The filter is slow. One pass of the patterns as listed took about 1.6 s for 1 MiB of code-like text on one core of the
+development machine (run), so no request may give it a text without a limit. Most limits are 2000 characters or less, and the
+longest text that has one is a policy list in an audit row, about 160,000 bytes. Three texts have none: a tool input (section
+9.7), a patch (section 9.6) and a log value. **Default.** A log value over 131072 bytes is cut as section 9.7 cuts a string
+value.
+
+A text without a match costs one pass, a text with a match at least two (section 9.3). Measured on the same core, on one line
+of code repeated, with the match at one place (run):
+
+| Text | Passes | 131072 bytes | 512 KiB | 1 MiB |
+|---|---|---|---|---|
+| No match | 1 | 0.2 s | 0.8 s | 1.6 s |
+| One match | 2 | 0.4 s | 1.6 s | 3.1 s |
+| One text of family A (section 9.4) | 3 | 0.6 s | 2.2 s | 4.8 s |
+| Passes that run out | 5 | 1.0 s | 3.8 s | 7.8 s |
+| The slowest text found: URLs with a password of one character, which the first pass makes twice as long, and passes that run out | 5 | 2.1 s | 7.4 s | 14.9 s |
+
+M0-27 may save time in two ways that change no result. It may look for the fixed words of a pattern before it runs the
+pattern. And from the second pass on it may read only the lines with a marker, and then only those that the pass before
+changed: no pattern except `private_key` crosses a line feed, and that one finds nothing after the first pass. Read this way,
+200,000 built texts gave the same text and the same counts, and 131072 bytes of code with a text of family A took 0.2 s (run).
 
 ### 9.3 Word start and value
 
@@ -555,8 +578,38 @@ M0-27 may look for the fixed words of a pattern before it runs the pattern; that
 - Lengths are minimums. No pattern relies on the full length of a token, because issuers change it.
 - Only group 1 of a pattern is replaced. A value that is already the marker is skipped.
 - Except for a key block and a value in single quotes, no pattern replaces a `$` or a backtick. A variable or a command
-  substitution, as in `TOKEN=$(...)`, stays readable for the person who approves the command.
-- The patterns run in the order of the table.
+  substitution, as in `TOKEN=$(...)`, stays readable for the person who approves the command, unless the passes run out.
+- The patterns run in the order of the table. One run through the whole table is a **pass**. Filtering a text means all of its
+  passes.
+
+**Default.** The list repeats. After a pass that replaced something it runs again on the result, at most 5 times in all. The
+reason: a later pattern can take away a character that kept an earlier one from matching. With one pass, the earlier pattern
+finds its match only when somebody filters the text the next time.
+
+- A pass that replaces nothing ends the filter, and the text is done.
+- If the fifth pass still replaced something, the passes have **run out**. A further pass could hide more, so no part of the
+  text is kept:
+
+| What is filtered | When the passes run out |
+|---|---|
+| A plain value: a free-text field, a text of an audit row, a log message or attribute, a text in a hook answer | The value is `[REDACTED]` and nothing else |
+| A string value inside JSON (sections 9.5 and 9.7) | This string value is `[REDACTED]` and nothing else. Its member name and the rest of the document stay. |
+| The patch of a diff (section 9.6) | No patch: `available: false` with a fixed reason |
+
+- So filtering is idempotent in every case. Either the last pass replaced nothing, or the text is the marker, and no pattern
+  matches the marker alone. A text of markers and ordinary words comes back unchanged too (run).
+- The contract needs no new value for this. The marker is a text like any other, and the reason of a patch is a fixed text of
+  the daemon.
+- The report adds up the counts of all passes. It also says when the passes ran out, because the handler of a patch has to
+  know (M1-28).
+- The passes always settle. Each one that replaces something leaves fewer characters outside of markers, or as many and fewer
+  markers. The highest number only bounds the time.
+
+Why 5 (run): most secrets need one pass that replaces something, and one that finds nothing. The families A and B of section 9.4
+need two and one. Of 16.1 million texts with two forms in one another, and of 6 million with three to six, none needed more. A
+search that changed texts step by step towards more passes came to three and one at most. So four passes were enough for every
+text that a search found, and the fifth is the margin. No number is enough for every text: family C of section 9.4 needs one
+pass more for every 15 bytes, and 2000 bytes of it ask for 133 passes that replace something.
 
 ### 9.4 The pattern list
 
@@ -610,9 +663,20 @@ the repository (finding V1-22); tests put it together at run time from short par
 
 No kind matches these either: a 40-hex SHA, a UUID, a prefixed id of the contract, a base64 image, the marker itself.
 
-The list ran as written here in a scratch program: 43 positive and 48 negative texts, each also with a second pass; 54,763
-words of a word list after "Basic", of which none was replaced; and 40 seconds of fuzzing for a secret that stays and for a
-second pass that changes something. M0-27 repeats this with its own corpus.
+Three families of texts need more than one pass that replaces something. The corpus has them too, as rules for building them:
+
+| Family | How to build it | What the passes do |
+|---|---|---|
+| A: an assignment inside the user name or the password of a URL | Scheme `https`, then `://user:`, then the flag `--password=`, three letters, a slash, four letters, a semicolon, then `@host.example`. Three more forms: behind `://user:` the name `token=`, three letters, a slash, four letters, a digit and a comma; behind `://user:` the name `DB_PASSWORD=`, three letters, a question mark, four letters, an ampersand and a letter; behind `://` the flag `--token=`, three letters, a slash, five letters, a semicolon, a letter, a colon and two letters. Each ends with `@host.example`. | The first replaces the value of the assignment, and with it the slash or the question mark that `url_password` refuses. The second replaces the password of the URL. |
+| B: a value in single quotes inside a value in double quotes | `password`, a colon, a space, a double quote, `token=`, a single quote, two letters, a dollar sign, four letters, a single quote, a space, `ok`, a double quote. The same with `api_key = ` outside, `password=` inside and a backtick for the dollar sign. | The first replaces the inner value, and with it the dollar sign or the backtick that double quotes refuse. The second replaces the outer value. |
+| C: short URLs inside one another | Innermost: `--password=`, three letters, a slash, four letters, a semicolon. One level: `a://:;` in front and `@h` behind. For each further level, `TOKEN=` in front and a semicolon behind, and then `a://:;` in front and `@h` behind. | One more for each level. Up to three levels settle; from four levels on the passes run out. |
+
+The list ran with the rule of section 9.3 in a scratch program: 43 positive and 48 negative texts, each filtered twice; 54,763
+words of a word list after "Basic", of which none was replaced; and 90 seconds of fuzzing for a secret that stays and for a
+second filtering that changes something. The families A, B and C, 400,000 built texts and 60 seconds of fuzzing were filtered
+twice as well. The second filtering changed nothing and counted nothing. With one pass only, it changed all six forms of A and
+B. M0-27 repeats this with its own corpus. All of these tokens were assembled; that the patterns match the tokens that issuers
+give out today is **unverified** (M0-27).
 
 ### 9.5 JSON
 
@@ -627,6 +691,9 @@ back. Member names, numbers, order and nesting stay (M0-27).
   kind `assignment`. A tool input such as `{"api_key": "..."}` has no text that the patterns see. The value stays if it is a
   reference: `$NAME` or `${...}` and nothing else, or a text with `$(` or a backtick. Another `$` does not save it, since a
   password can hold one. `internal/logx` treats the key of an attribute the same way.
+- That rule looks at the value and, if the value stays, once more at its filtered text. The filter can replace the very part
+  that saved the value, as in `token=` and a text with a backtick in single quotes. With one look, a second walk would replace
+  a value that the first one kept (run).
 - **Default.** The refused characters of section 12.2 are written as `\u` escapes in the JSON text that the walker returns. The
   daemon cannot refuse the input of a Claude Code call for them, and a command with a direction override would read
   differently from what it runs. A client that parses the text for display has to show them as escapes too.
@@ -642,10 +709,11 @@ section 5), and finding V3-30 asks for the decision:
 - No pattern except `private_key` matches a line feed, and that one needs no end line. So a cut at a line end breaks no
   match, and the lines and the counts of a hunk stay right.
 - The cut comes first so that `maxPatchBytes` bounds the work. M0-15 sets that number: a cap of 1 MiB would add about 1.6 s
-  to the answer (section 9.2).
-- If the filter reports the kind `private_key`, or the filtered text still holds an end line of such a block, the answer is
-  `available: false` with a fixed reason that says so, and no patch. A block spans lines, and a patch with missing lines
-  would show the reviewer something that is not in the file. The end line alone means that the hunk starts inside a block.
+  to the answer if nothing matches, about 3.1 s with a match, and 14.9 s for the slowest text found (section 9.2).
+- If the filter reports the kind `private_key`, if the filtered text still holds an end line of such a block, or if the
+  passes ran out (section 9.3), the answer is `available: false` with a fixed reason that says which, and no patch. A block
+  spans lines, and a patch with missing lines would show the reviewer something that is not in the file. The end line alone
+  means that the hunk starts inside a block.
 - The file in the worktree is unchanged. A reviewer who needs the value opens it there. The marker in a patch can also be the
   literal text of the file.
 
@@ -656,21 +724,28 @@ The daemon stores the redacted copy and the hash, and nothing else of the input 
 
 1. It takes SHA-256 over the raw input, as received, before the filter. That is `inputHash`. The approval lets pass only a
    call with this hash.
-2. It filters the input with the walker of section 9.5, member by member. The walker stops at the first of two limits: 131072
-   bytes of string values read, or 65536 bytes written.
+2. It filters the input with the walker of section 9.5, member by member, each string value with its own passes (section 9.3).
+   The walker stops at the first of two limits: 131072 bytes of string values read, or 65536 bytes written. A value counts
+   once, however many passes it needs.
 3. If the first limit ends inside a value, the last 4096 bytes of the filtered text of that value are replaced by the marker.
    A secret that the limit cut in two may match no pattern; it then stands at that end, unchanged.
 4. It cuts the result at 65536 bytes, never inside a marker, and sets `inputTruncated` if anything is missing.
 
-**Default.** The bound. The body may have 32 MiB, and the filter would need about 50 s for that (section 9.2, multiplied),
-while the first exchange of a gated call is answered at once (M2-48). With the bound, a payload of 26 MiB took about 0.5 s
-from the envelope to the stored copy (run). The copy is the one that a walker without the bound would write, unless more than
-131072 bytes of string values stand in front of its end.
+**Default.** The bound. The body may have 32 MiB, and one pass of the filter would need about 50 s for that (section 9.2,
+multiplied), while the first exchange of a gated call is answered at once (M2-48). With the bound, a payload of 26 MiB took
+from the envelope to the stored copy about 0.5 s without a match, 0.8 s with one, 1.2 s when the passes ran out and 2.1 s for
+the slowest text found (run). The card of M2-44 starts with 2 s for the first answer. M2-39 sets that number, and it has to
+leave room for the slowest case.
+
+For an input with at most 131072 bytes of string values the copy is the one that a walker without the bound would write (run).
+In a longer one, what stands behind the bound is not seen: neither a match that ends there, nor a text there that would use up
+the passes.
 
 So the operator sees the filtered copy and approves the raw call. Three limits follow:
 
 - A replaced part is hidden from the person who decides. After a key block without its end line, that is the rest of that
-  string. The marker shows that something is there. The daemon cannot show more, because it keeps no more.
+  string, and when the passes run out, the whole string. The marker shows that something is there. The daemon cannot show
+  more, because it keeps no more.
 - A short or guessable secret can be found by trying values against the hash. The hash is as private as the database.
 - The same holds for the request hash of an idempotency key (M2-10).
 
@@ -691,9 +766,11 @@ So the operator sees the filtered copy and approves the raw call. Three limits f
 - A token split over lines or strings, encoded once more, or glued to a word, as in `\nTOKEN` inside a shell string.
 - A token with a foreign character inside: a refused one in a tool input or in an operator's text, or an invisible one that
   section 12.2 does not refuse, such as U+200B, in any text.
-- The start of a secret of more than 4096 bytes that the bound of section 9.7 cuts, if the part before the cut matches no
-  pattern: a password in quotes or in a URL, a JSON web token without its second dot, an unquoted value without a digit after
-  a lower-case name, `Basic` credentials whose first part does not decode (run).
+- The start of a secret of more than 4096 bytes, counted after the filter, that the bound of section 9.7 cuts, if the part
+  before the cut matches no pattern: a password in quotes or in a URL, a JSON web token without its second dot, an unquoted
+  value without a digit after a lower-case name, `Basic` credentials whose first part does not decode (run).
+- The value of an assignment in quotes, if a match in front of it took its opening quote as the closing one: the text before it
+  opened a quote and did not close it (run).
 - A key in the format of PuTTY or of `ssh.com`.
 - Member names of JSON, and every typed field.
 
@@ -918,6 +995,8 @@ Checked on go1.27.5, linux/amd64, for M1-04:
 | Hook | 32 MiB |
 | A row without a body | 1 KiB |
 
+That real hook payloads stay under 32 MiB is **unverified** (M2-42).
+
 A body of exactly the limit passes. One byte more gives a `*http.MaxBytesError`, which `errors.As` finds inside the error of
 `encoding/json/v2`, and the server closes the connection (run). No row is without a limit: a missing one is a start-up
 failure of the route table (M1-03).
@@ -1050,14 +1129,15 @@ Values that the plan, the review and the product spec leave open. Each stands un
 | 64 KiB and 10,000 characters for the hook, stripped text and a label | 7.3 | Finding V1-23 asks for a cap; the numbers are this document's | Numbers. The largest answer of the contract, a payload and a note, stays under 57,000 bytes even if every character is an escaped surrogate pair inside a JSON string. |
 | An ingest credential has no end date | 8 | This document | A runner that works for days needs a way to renew it. |
 | The stored answer of an idempotency key is not filtered again | 9.2 | This document. The card of M2-10 filters the text in it. | A typed value that looks like a token differs between the answer and the snapshot. |
-| A log value over 131072 bytes is cut before the filter | 9.2 | This document | One long value in a log line holds a core for seconds. |
+| A log value over 131072 bytes is cut before the filter | 9.2 | This document | Nothing bounds the time that one log line holds a core. |
+| The pattern list repeats while a pass replaces something, at most 5 times. If the fifth pass still replaced something, the whole value is replaced, or the patch withheld. | 9.3 | This document. The card of M0-27 wants that a second filtering changes nothing. | One pass, and a weaker promise: a second filtering can replace more. Two sinks can then hold two texts of one value, and the fuzz test of M0-27 asserts less. A text with a match costs one pass and not two. |
 | The three forms of V1-21 are in the list | 9.4 | This document. The review names them as missing. | They become gaps in section 9.8. |
 | The minimum lengths, and `ASIA` | 9.4 | This document. The review gives 20 for `sk-`. | Longer minimums miss short tokens; shorter ones replace words. |
 | The secret-like names and the four assignment forms | 9.4 | This document. The product spec says "env secrets". | A longer list replaces more ordinary text in diffs. |
 | A string value under a secret-like member name is replaced | 9.5 | This document. The card of M0-27 names string values only. | The credentials in the input of a tool with JSON parameters are stored. |
 | Direction and control characters become escapes in a tool input | 9.5 | This document | An approver can read another command than the one that runs. |
 | Patches are filtered, and a patch with a key block is withheld | 9.6 | This document. Section 5 of the plan asks for redacted values on the API. | Unfiltered, a reviewer sees each secret that a diff adds, and so does every other reader of the page. |
-| The filter reads at most 131072 bytes of a tool input | 9.7 | This document. M2-48 cuts the stored copy at 65536 bytes. | Without a bound the largest payload holds a core for about 50 s, longer than the hook can wait for its first answer. A smaller number shows the approver less of an input that shrinks. |
+| The filter reads at most 131072 bytes of a tool input | 9.7 | This document. M2-48 cuts the stored copy at 65536 bytes. | Without a bound the largest payload holds a core for about 50 s in one pass, longer than the hook can wait for its first answer. A smaller number shows the approver less of an input that shrinks. |
 | What makes a field typed or free text | 10.1 | Finding V1-21 lists typed kinds; the rule for keys and unknown formats is this document's | If check names are filtered, two checks can become one and a required check can be missed. |
 | A top-level value that is no object is `INVALID_JSON` | 11.1 | This document. `routes.md` names a body that is not one JSON value. | `VALIDATION_FAILED` without a field, and `null` passes as an empty heartbeat. |
 | A Claude Code payload with a duplicate member is not usable | 11.1 | This document. Finding V2-05 asks for tolerance towards new members. | The gate judges one of two values. |
@@ -1108,6 +1188,12 @@ texts:
    4.2), and a missing `Host` belongs to it. Proposed: "`net/http` answers a request itself, and not as JSON, when its
    headers are malformed or too large or when an HTTP/1.1 request has no `Host` or two of them."
 
+One text of `tasks/wire-contract-v1/spec.md` needs a small change too, and this task does not make it. Section 7.6,
+`EscalationRequest`, row `inputTruncated`, says "True when the input exceeded 65536 bytes and the stored copy was cut." A
+smaller input can give a cut copy as well, because escapes and markers make the copy longer (sections 9.5 and 9.7): an input of
+39,014 bytes with 13,000 direction overrides gave a copy of 65536 bytes that was cut (run). Proposed: "True when the stored copy
+was cut." The two sentences behind it stay.
+
 No refusal of this document lacks a code in `routes.md`. Two kinds of refusal have none, because no handler runs: the answers
 of `net/http` itself (section 4.2), and the connection of another account on the socket, which is closed before a request is
 read (section 7.1).
@@ -1121,7 +1207,7 @@ an escalation without a task. Section 8 sets the outer limit.
 |---|---|
 | M0-13 | The file name `operator-session.json` (section 6.4). The runtime file holds no credential. |
 | M0-15 | The direction characters (section 12.2). The patch is cut first and filtered then, and the cost of the filter is an argument for the value of `maxPatchBytes` (section 9.6). What happens to a collected link that breaks the rule (section 12.3). |
-| M0-27 | Section 9 as a whole. Beyond its card: the kinds `url_password`, `jwt` and `basic`, the prefix `ASIA`, the rule for member names, the escapes, the two limits of the walker (section 9.7). New tests: `should_filter_a_bounded_part_when_a_tool_input_is_megabytes_long` (new), `should_leave_no_half_secret_when_the_bound_cuts_a_value` (new), `should_redact_value_when_json_member_name_is_secret_like` (new), `should_keep_command_substitution_visible_when_it_is_assigned_to_a_secret_like_name` (new) |
+| M0-27 | Section 9 as a whole. Beyond its card: the kinds `url_password`, `jwt` and `basic`, the prefix `ASIA`, the rule for member names, the escapes, the two limits of the walker (section 9.7), and the rule that the list repeats, with what happens when the passes run out (section 9.3). The families A, B and C of section 9.4 go into its corpus and into the seeds of its fuzz target. Where the card says "a second pass", in `should_be_idempotent_when_applied_twice` and in the fuzz target, it means a second filtering; both hold for every text by the rule. New tests: `should_repeat_the_list_when_a_pass_replaced_something` (new), `should_replace_the_whole_value_when_the_passes_run_out` (new), `should_change_nothing_when_a_filtered_document_is_walked_again` (new), `should_filter_a_bounded_part_when_a_tool_input_is_megabytes_long` (new), `should_leave_no_half_secret_when_the_bound_cuts_a_value` (new), `should_redact_value_when_json_member_name_is_secret_like` (new), `should_keep_command_substitution_visible_when_it_is_assigned_to_a_secret_like_name` (new) |
 | M0-28 | `DisableGeneralOptionsHandler` on the server (section 4.2); M2-04 sets it for the socket too |
 | M0-29 | A fourth header, on `/api` only: `should_send_no_store_when_an_api_route_responds` (new). `Origin` is compared with its scheme. `should_refuse_options_star_when_host_is_not_allowed` (new) |
 | M1-02 | The numbers of section 12.1. A missing member has to be told from an empty one (section 11.2). |
@@ -1130,7 +1216,7 @@ an escalation without a task. Section 8 sets the outer limit.
 | M1-10, M1-17 | The names of actor and channel, `anonymous` until M2-05 (section 5.2) |
 | M1-11 | A log value has a bound (section 9.2) |
 | M1-24 | `should_store_check_without_link_when_its_link_breaks_the_rule` (new) |
-| M1-28 | `should_redact_patch_text_when_it_holds_a_secret` (new), `should_withhold_patch_when_it_holds_a_private_key_block` (new), `should_withhold_patch_when_it_holds_only_the_end_of_a_key_block` (new). The cut comes before the filter (section 9.6). |
+| M1-28 | `should_redact_patch_text_when_it_holds_a_secret` (new), `should_withhold_patch_when_it_holds_a_private_key_block` (new), `should_withhold_patch_when_it_holds_only_the_end_of_a_key_block` (new), `should_withhold_patch_when_the_passes_run_out` (new). The cut comes before the filter (section 9.6). |
 | M2-01 | Section 8, and the split between the CLI and the hook on the socket (section 5.2) |
 | M2-03 | `should_refuse_one_time_token_when_it_has_expired` (new), `should_end_the_oldest_session_when_a_sixth_is_opened` (new) |
 | M2-04 | `should_refuse_socket_host_name_when_request_arrives_over_tcp` (new) |
@@ -1138,7 +1224,7 @@ an escalation without a task. Section 8 sets the outer limit.
 | M2-07 | `should_reject_link_when_it_names_a_user` (new) |
 | M2-10 | The stored answer is not filtered (section 9.2), against the card: `should_store_the_answer_unchanged_when_a_branch_resembles_a_token` (new) |
 | M2-28, M2-31 | Refused characters in a tool input are shown as escapes. The view of a permission says when the marker is in the input. |
-| M2-39, M2-44 | Section 3.4, the limits of section 7.3, and a payload that is not usable (section 11.1) |
-| M2-48 | The bound on the filtered input (section 9.7) |
+| M2-39, M2-44 | Section 3.4, the limits of section 7.3, and a payload that is not usable (section 11.1). The deadline of the first answer has to leave room for the slowest filtering (section 9.7). |
+| M2-48 | The bound on the filtered input (section 9.7). The words of `inputTruncated` in the contract: the text proposed in section 16. |
 | M2-48, M2-49 | A text in a hook answer is stripped, then filtered (section 7.3) |
 | M2-66 | Section 3.3, sections 6.6 and 9.8 |

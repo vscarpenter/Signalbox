@@ -27,11 +27,13 @@ Checked for this record on go1.27.5, linux/amd64: `encoding/json/v2` builds with
    Free text is filtered once, before it is written. One table gives every string field of the contract its class.
 3. The list of patterns is explicit: private key blocks, passwords in URLs, the six GitHub prefixes, `sk-` keys at a
    word start, AWS key ids, JSON web tokens, `Bearer` and `Basic` credentials, and values assigned to secret-like
-   names. There is no entropy rule. Every match becomes `[REDACTED]`.
+   names. There is no entropy rule. Every match becomes `[REDACTED]`. The list repeats while a pass replaces something,
+   at most five times. If the fifth pass still replaces something, the whole value becomes the marker, and a patch is
+   withheld. So filtering a filtered text changes nothing.
 4. One function serves every sink: ingest, operator text, audit rows, logs, hook answers and diffs. An answer stored
    for a repeat is composed of values that are filtered already. The original is not kept.
 5. A pinned call stores the filtered input and the SHA-256 of the raw input. The filter reads a bounded part of the
-   input, because it needs about 1.6 s for 1 MiB.
+   input, because one pass over 1 MiB takes about 1.6 s.
 6. Decoding depends on the sender. Operator requests are strict. Runner requests are checked, and their unknown
    members counted. Claude Code payloads are read tolerantly. A duplicate member is refused in all three.
 7. A runner's text over a limit, or with a control or direction character, is refused whole and never cut. From Claude
