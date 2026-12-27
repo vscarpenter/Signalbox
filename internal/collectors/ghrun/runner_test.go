@@ -33,27 +33,6 @@ var methods = map[string]method{
 		fakegh.Canned("rate_limit.json"),
 		[]string{"resources", "graphql", "limit", "remaining", "reset"},
 	},
-	"OpenPullRequests": {
-		func(ctx context.Context, r *Runner, repo Identity) (any, error) { return r.OpenPullRequests(ctx, repo) },
-		fakegh.Canned("open_pull_requests.json"),
-		[]string{"number", "url", "headRefName", "headRefOid", "headRepositoryOwner", "isCrossRepository", "isDraft",
-			"author", "createdAt", "statusCheckRollup", "__typename", "status", "conclusion", "startedAt", "context", "state"},
-	},
-	"MergedPullRequests": {
-		func(ctx context.Context, r *Runner, repo Identity) (any, error) {
-			return r.MergedPullRequests(ctx, repo)
-		},
-		fakegh.Canned("merged_pull_requests.json"),
-		[]string{"number", "url", "headRefName", "headRefOid", "headRepositoryOwner", "isCrossRepository", "isDraft",
-			"author", "createdAt", "updatedAt", "mergedAt", "mergedBy"},
-	},
-	"PullRequest": {
-		func(ctx context.Context, r *Runner, repo Identity) (any, error) { return r.PullRequest(ctx, repo, 12) },
-		fakegh.Canned("pull_request.json"),
-		[]string{"number", "url", "state", "isDraft", "headRefName", "headRefOid", "headRepositoryOwner",
-			"isCrossRepository", "author", "createdAt", "mergedAt", "mergedBy", "closedAt", "statusCheckRollup", "__typename",
-			"status", "conclusion", "startedAt"},
-	},
 }
 
 func TestMethodTable(t *testing.T) {
@@ -125,7 +104,6 @@ func TestDefaultOptions(t *testing.T) {
 	t.Run("should_have_the_values_of_the_collectors_spec_when_nothing_else_is_said", func(t *testing.T) {
 		want := Options{
 			Dir: "/data", Timeout: 30 * time.Second, MaxOutputBytes: 8 << 20, MaxErrorBytes: 64 << 10,
-			OpenListLimit: 100, MergedListLimit: 100,
 		}
 		if got := DefaultOptions("/data"); got != want {
 			t.Errorf("options = %+v, want %+v", got, want)
@@ -174,8 +152,7 @@ func TestSpec(t *testing.T) {
 			got, fromCaller = spec, ctx.Value(key{})
 			return proc.Result{}, nil
 		}
-		r.options = Options{Dir: "/d", Timeout: 7, MaxOutputBytes: 8, MaxErrorBytes: 9,
-			OpenListLimit: 1, MergedListLimit: 1}
+		r.options = Options{Dir: "/d", Timeout: 7, MaxOutputBytes: 8, MaxErrorBytes: 9}
 		m.call(context.WithValue(t.Context(), key{}, true), r, identity(t))
 
 		if fromCaller != true {

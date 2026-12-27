@@ -118,15 +118,6 @@ func TestProbe(t *testing.T) {
 var arguments = map[string][]string{
 	"Probe":  {"auth", "status", "--active", "--no-refresh", "--hostname=H", "--json=hosts"},
 	"Budget": {"api", "rate_limit", "--hostname=H"},
-	"OpenPullRequests": {"pr", "list", "--repo=R", "--state=open", "--limit=100",
-		"--json=number,url,headRefName,headRefOid,headRepositoryOwner,isCrossRepository,isDraft,author,createdAt," +
-			"statusCheckRollup"},
-	"MergedPullRequests": {"pr", "list", "--repo=R", "--state=merged", "--search=sort:updated-desc", "--limit=100",
-		"--json=number,url,headRefName,headRefOid,headRepositoryOwner,isCrossRepository,isDraft,author,createdAt," +
-			"updatedAt,mergedAt,mergedBy"},
-	"PullRequest": {"pr", "view", "12", "--repo=R",
-		"--json=number,url,state,isDraft,headRefName,headRefOid,headRepositoryOwner,isCrossRepository,author,createdAt," +
-			"mergedAt,mergedBy,closedAt,statusCheckRollup"},
 }
 
 func TestArguments(t *testing.T) {
@@ -168,26 +159,6 @@ func TestArguments(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestNoChecks(t *testing.T) {
-	t.Run("should_return_empty_list_when_pull_request_has_no_checks", func(t *testing.T) {
-		r, gh := fakeRunner(t)
-		probe(t, r)
-		open, err := r.OpenPullRequests(t.Context(), identity(t))
-		if err != nil || len(open) != 3 {
-			t.Fatalf("list = %+v, %v; want three pull requests", open, err)
-		}
-		// One has an empty list and the other null.
-		if len(open[0].Checks) == 0 || len(open[1].Checks) != 0 || len(open[2].Checks) != 0 {
-			t.Errorf("list = %+v, want checks for the first pull request alone", open)
-		}
-		gh.Answer(fakegh.Answer{Stdout: strings.Replace(fakegh.Canned("pull_request.json"),
-			`"statusCheckRollup": [`, `"statusCheckRollup": null, "unknown": [`, 1)}, "pr", "view")
-		if one, err := r.PullRequest(t.Context(), identity(t), 12); err != nil || one.Number != 12 || len(one.Checks) != 0 {
-			t.Errorf("pull request = %+v, %v; want one without checks", one, err)
-		}
-	})
 }
 
 func TestExitCode(t *testing.T) {
