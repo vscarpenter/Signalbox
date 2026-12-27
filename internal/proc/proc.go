@@ -7,7 +7,7 @@
 //
 //	path, err := proc.Find(proc.Git) // once, when the daemon starts
 //	...
-//	result, err := proc.Run(ctx, proc.Spec{
+//	result, err := pools.GitPass.Run(ctx, proc.Spec{
 //		Method: "worktree list", Tool: proc.Git, Path: path,
 //		Args: []string{"worktree", "list", "--porcelain", "-z"}, Dir: root,
 //		Timeout: 5 * time.Second, MaxStdout: 1 << 20, MaxStderr: 1 << 16,
