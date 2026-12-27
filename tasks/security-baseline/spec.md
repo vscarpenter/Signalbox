@@ -559,22 +559,31 @@ a filter there; that a secret in a note is not in the stored answer holds withou
 Because the limit is checked first, a stored text can be longer than its limit: a match can be one character, as a password
 in a URL, and the marker has 10. No client may rely on a limit for a text it receives.
 
-The filter is slow. One pass of the patterns as listed took about 1.6 s for 1 MiB of code-like text on one core of the
+The filter is slow. One pass of the patterns as listed took about 1.9 s for 1 MiB of code-like text on one core of the
 development machine (run), so no request may give it a text without a limit. Most limits are 2000 characters or less, and the
 longest text that has one is a policy list in an audit row, about 160,000 bytes. Three texts have none: a tool input (section
 9.7), a patch (section 9.6) and a log value. **Default.** A log value over 131072 bytes is cut as section 9.7 cuts a string
 value.
 
-A text without a match costs one pass, a text with a match at least two (section 9.3). Measured on the same core, on one line
-of code repeated, with the match at one place (run):
+A text without a match costs one pass, a text with a match at least two (section 9.3). Measured again for the 16 rows
+(M0-50), as processor time on the same machine, on one line of code repeated, with the match at one place and the words of
+every pattern in the text, so that the first saving below does not help (run). Other programs used the machine too, and the
+same text took up to a third longer from one run to the next.
 
 | Text | Passes | 131072 bytes | 512 KiB | 1 MiB |
 |---|---|---|---|---|
-| No match | 1 | 0.2 s | 0.8 s | 1.6 s |
-| One match | 2 | 0.4 s | 1.6 s | 3.1 s |
-| One text of family A (section 9.4) | 3 | 0.6 s | 2.2 s | 4.8 s |
-| Passes that run out | 5 | 1.0 s | 3.8 s | 7.8 s |
-| The slowest text found: URLs with a password of one character, which the first pass makes twice as long, and passes that run out | 5 | 2.1 s | 7.4 s | 14.9 s |
+| No match | 1 | 0.2 s | 1.0 s | 1.9 s |
+| One match of the first 14 rows | 2 | 0.4 s | 1.6 s | 3.2 s |
+| One match of the last two rows | 2 | 0.4 s | 1.8 s | 3.5 s |
+| One of each | 3 | 0.6 s | 2.5 s | 4.7 s |
+| One text of family A (section 9.4) | 3 | 0.6 s | 2.3 s | 4.6 s |
+| Passes that run out | 5 | 0.8 s | 3.3 s | 6.8 s |
+| The slowest texts found: URLs with a password of one character, which the first pass makes twice as long, and behind them passes that run out or values that only the last two rows find | 4 or 5 | 2.5 s | 9.6 s | 18.5 s |
+
+For the slowest text of 131072 bytes the first pass took 0.4 s, and each later one 0.4 s with the first 14 rows and 0.6 s
+with all 16. So five passes over it take 2.7 s at most, whatever stands behind the URLs. The time grows with the length and
+not with its square, also for a text of nothing but backslashes and quotes, or of names with such quotes behind them: from
+32768 to 131072 bytes, four times the length, it took 3 to 5 times as long (run).
 
 The code saves time in two ways that change no result. A test compares text and counts with a filter that has neither.
 
@@ -658,10 +667,14 @@ finds its match only when somebody filters the text the next time.
   markers. The highest number only bounds the time.
 
 Why 5 (run): most secrets need one pass that replaces something, and one that finds nothing. The families A and B of section 9.4
-need two and one. Of 16.1 million texts with two forms in one another, and of 6 million with three to six, none needed more. A
-search that changed texts step by step towards more passes came to three and one at most. So four passes were enough for every
-text that a search found, and the fifth is the margin. No number is enough for every text: family C of section 9.4 needs one
-pass more for every 15 bytes, and 2000 bytes of it ask for 133 passes that replace something.
+need two and one. With the first 14 rows, of 16.1 million texts with two forms in one another, and of 6 million with three
+to six, none needed more, and a search that changed texts step by step came to three and one at most.
+
+With all 16 rows (M0-50), 2.2 million texts with two forms in one another needed three and one at most. Of 1 million texts
+with three to six forms, 273 needed four and one, and 3 needed five and one. The passes run out for these 3, and the text
+becomes the marker. That is safe, and rarer than one in 300,000 even among texts built for it, while a sixth pass would add
+0.6 s to the slowest text of 131072 bytes. So the number stays. No number is enough for every text: family C of section 9.4
+needs one pass more for every 15 bytes, and 2000 bytes of it ask for 133 passes that replace something.
 
 ### 9.4 The pattern list
 
@@ -764,6 +777,9 @@ all six forms of A and B. The four texts that fix the open points ran too, each 
 their table (run). M0-27 repeats this with its own corpus. All of these tokens were assembled; that the patterns match the
 tokens that issuers give out today is **unverified** (M0-27).
 
+All 16 rows ran against the first 14 alone (M0-50): in 1.2 million built texts no character that the 14 rows replace was kept,
+except backslashes in front of a quote, and a second filtering changed and counted nothing (run).
+
 ### 9.5 JSON
 
 `internal/redact` has a walker for one JSON document. It decodes the escapes of each string value, filters it, and writes it
@@ -799,7 +815,7 @@ section 5), and finding V3-30 asks for the decision:
   match, and the lines and the counts of a hunk stay right.
 - The cut comes first so that `maxPatchBytes` bounds the work. Bytes that are not UTF-8 are replaced before the cut (the
   collectors spec, heading "Diff files and patches"), so the filter reads at most that many bytes. M0-15 sets that
-  number: a cap of 1 MiB would add about 1.6 s to the answer if nothing matches, about 3.1 s with a match, and 14.9 s
+  number: a cap of 1 MiB would add about 1.9 s to the answer if nothing matches, about 3.5 s with a match, and 18.5 s
   for the slowest text found (section 9.2).
 - If the filter reports the kind `private_key`, if the filtered text still holds an end line of such a block, or if the
   passes ran out (section 9.3), the answer is `available: false` with a fixed reason that says which, and no patch. A block
@@ -830,9 +846,10 @@ written does not apply to it. The copy is stored whole, also where markers make 
 
 **Default.** The bound. The body may have 32 MiB, and one pass of the filter would need about 50 s for that (section 9.2,
 multiplied), while the first exchange of a gated call is answered at once (M2-48). With the bound, a payload of 26 MiB took
-from the envelope to the stored copy about 0.5 s without a match, 0.8 s with one, 1.2 s when the passes ran out and 2.1 s for
-the slowest text found (run). The card of M2-44 starts with 2 s for the first answer. M2-39 sets that number, and it has to
-leave room for the slowest case.
+through the walker about 0.4 s without a match, 0.5 s with a match of the first 14 rows and one of the last two, 0.9 s when
+the passes ran out and 2.5 to 2.8 s for the slowest text found (M0-50, processor time, run). By the numbers of section 9.2 it
+is about 3.1 s at most: 2.7 s for five passes, and 0.4 s to read the rest of the payload. The card of M2-44 starts with 2 s
+for the first answer, which is less. M2-39 sets that number, and it has to leave room for the slowest case.
 
 For an input with at most 131072 bytes of string values the copy is the one that a walker without the bound would write (run).
 In a longer one, what stands behind the bound is not seen: neither a match that ends there, nor a text there that would use up
@@ -887,8 +904,10 @@ So the operator sees the filtered copy and approves the raw call. Three limits f
 It also replaces some text that is no secret: a long name in kebab case that starts with `sk-`, a page token called
 `nextToken`, a long word with slashes after "Bearer". With the last two rows, more of the kind: the type or the example value
 behind `\"token\":` in an escaped schema, a word with a digit between `token: ` and a `\n` written as two characters, each
-string of an array called `token`, and, behind a quoted value that ends with one backslash, as a Windows path can, the text up
-to the next quote on the line. In free text that is accepted; typed fields are never touched.
+string of an array called `token`, and, behind a quoted value that ends with one backslash, as a Windows path can, the text
+up to the next quote on the line. The same happens in a string inside a string behind a text that ends with a name and a
+colon or an equals sign, such as `\"previous token:\"`: the closing quote of that text counts as an opening one. In free text
+that is accepted; typed fields are never touched.
 
 ## 10. The class of every string field
 

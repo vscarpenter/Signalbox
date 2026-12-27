@@ -140,7 +140,7 @@ All tests are in `internal/redact`, unit tier.
 | 8 | The part of an unquoted value in front of a listed token is replaced | `should_redact_the_front_of_a_value_when_a_token_stands_inside_it` |
 | 9 | What the old rules hide is hidden. The new rows run only when the others replaced nothing. | `should_keep_an_assignment_hidden_when_a_new_row_could_take_its_name`; the old and the new rules on at least 1,000,000 built texts |
 | 10 | The time grows with the length and not with its square, also for a text of names, backslashes and quotes | Measured in a scratch program at 32768, 65536 and 131072 bytes (step 7). A unit test would have to compare times, and would fail on a busy machine. |
-| 11 | A second filtering changes and counts nothing; every text tried settles within five passes, except nested texts such as family C | `should_be_idempotent_when_applied_twice`, both fuzz targets, the built texts of 9 |
+| 11 | A second filtering changes and counts nothing; the texts settle within five passes, except family C and texts in which three or more forms stand in one another. How many of those run out is in section 9.3 of the area spec, with the reason why the number stays 5. | `should_be_idempotent_when_applied_twice`, both fuzz targets, the built texts of 9 |
 | 12 | The shortcuts change neither text nor counts | `should_give_the_same_text_and_counts_when_the_shortcuts_are_left_out`, `FuzzRedact` |
 | 13 | Section 9 and the code agree in both directions | The patterns read from the table of section 9.4 are the ones in the code, in a scratch program; read by the reviewer |
 | 14 | The tests of M0-27 and M0-49 stay green. The ones that pinned the old behaviour are named in `todo.md`. | the package tests |
