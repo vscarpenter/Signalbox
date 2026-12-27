@@ -46,7 +46,8 @@ types (M1-01, M1-02), the route document (M1-03), label maps and the freeze (M1-
 - [x] Part 2: implementation, green run, commit
 - [x] The trials of the acceptance criteria, and one trial for each rule of the code
 - [x] Project checks; self-review; staged diff inspected; commit
-- [ ] Independent review and verification
+- [x] Independent review; its five findings are fixed
+- [ ] Verification
 - [ ] Merge into `develop`, by the orchestrating session
 
 ## Acceptance criteria
@@ -96,15 +97,28 @@ Part 2, commit `19b3042`, exit 1. `check` and `compare` find nothing. Five tests
 `should_report_no_drift_when_committed_file_matches_the_real_registry` passed on the stub, because a stub also accepts
 what is right. The trials below make it fail.
 
+After the review, `fillAndRename` first dropped the three errors, as a stub. Not committed. Two tests fail:
+
+- `should_keep_the_old_file_when_the_temporary_file_cannot_be_written`: `error = nil, want one`, and `api.ts` is empty
+- `should_report_each_error_when_the_temporary_file_is_closed`: `error = nil, want one`
+
+`TestBinary` checks code that was there, so its red runs are on a copy with a wrong `main`, with `-tags=integration`:
+
+- The status is ignored: `should_exit_1_when_the_file_is_out_of_date` with `exit status 0, want 1`
+- The registry is empty: `should_exit_0_when_the_file_is_up_to_date` with `exit status 1` and `the file has "export type
+  TaskStage =", the Go types give no such line`
+
 ## Green run
 
-The same command, exit 0: 18 tests at `5c8e5d0`, 23 at `b1edce2`, 24 at `8ec758b`. No test takes more than 10 ms.
-Statement coverage was 96.1 % at `b1edce2`.
+The same command, exit 0: 18 tests at `5c8e5d0`, 23 at `b1edce2`, 24 at `8ec758b`, 26 at `15ae200`, and 28 there with
+`-tags=integration`. No test of the unit tier takes more than 10 ms; `TestBinary` takes half a second, for the build.
+Statement coverage of the unit tier is 96.9 % at `15ae200`.
 
 ## Trials
 
-A script outside the repository changed one thing at a time in a copy and ran the tests of the package: 74 changes. In
-the last run, on the code of `8ec758b`, at least one test failed for each, and the unchanged control passed.
+A script outside the repository changed one thing at a time in a copy and ran the tests of the package: 74 changes on
+the code of `8ec758b`, and 85 on that of `4210071` with both tiers. In the last run of each, at least one test failed
+for each change, and the unchanged control passed.
 
 The first run, at `b1edce2`, found two rules without a test: writing the file in place, and making the temporary file
 in another directory. `should_keep_the_old_text_for_a_reader_when_the_file_is_replaced` was written for them after the
@@ -117,6 +131,9 @@ code. It fails for each of the two changes. Four other changes did not compile i
 | Each check of the generator removed alone | The `should_fail_when_...` test named after it |
 | A pointer without `null`, a slice with it, an optional member, a list without `as const` or in another order | The test for that form |
 | The temporary file or directory left behind, the file written before the error is seen, the mode 600 | The tests of `-out` and `-check` |
+| The error of the write, the mode or the closing dropped, one at a time or all | `should_keep_the_old_file_when_the_temporary_file_cannot_be_written`, `should_report_each_error_when_the_temporary_file_is_closed` |
+| Another name for the temporary file | `should_leave_no_temporary_file_when_the_path_cannot_be_replaced` |
+| A `main` that ignores the status, has an empty registry, drops the message or passes wrong arguments | The two tests of `TestBinary` |
 | The line counted from 0, the sides swapped, no quotes, a message without the path or `make gen` | `should_name_the_first_differing_line_when_files_differ`, `should_fail_gen_check_when_a_go_field_is_added_without_regenerating` |
 
 By hand, in a clone of the branch at `8ec758b`:
@@ -139,16 +156,21 @@ By hand, in a clone of the branch at `8ec758b`:
   machine. Only `Date` is one. It is a primitive, and the file declares no primitive. No word that TypeScript reserves
   can be a type name, because all of them start with a lower-case letter and the generator refuses such a name.
 
-Unverified until M0-36: that TypeScript 7.1.2 accepts the file. TypeScript is not installed for this task, and no
-compiler has read the file.
+The reviewer ran TypeScript 6.0.3, which another project on the machine already had, with `--noEmit` on copies of
+`api.ts`, and reports that it accepts the file. Nothing was installed, and the run was not repeated here. Unverified
+until M0-36: that TypeScript 7.1.2 accepts it.
 
 ## Checks
 
-All exit 0 in the worktree at `8ec758b`: `make ci`, which runs `fmt-check`, `mod-check`, `adr-check`, `vet`, `test` with
-both tiers under the race detector, `build` and `test-nocgo`; and `make gen-check`.
+All exit 0 in the worktree at `15ae200`: `make ci`, which runs `fmt-check`, `mod-check`, `adr-check`, `vet`, `test` with
+both tiers under the race detector, `build` and `test-nocgo`; `make gen-check`; and `make gen`, after which `git status`
+shows no change.
 
 - `go list -deps ./cmd/signalbox | grep internal/tools` prints nothing.
 - `git diff --stat develop...HEAD -- go.mod go.sum` prints nothing. No dependency was added.
+- `develop` has moved on since the branch began. `git merge-tree` finds no conflict with it at `468d9c4`. No check was
+  run on a merged tree here. The reviewer merged `develop` at `d2b7df1` in a copy, where `gen-check`, `vet`, both tiers,
+  `fmt-check` and `mod-check` passed.
 
 Not checked: macOS, another release of Go, and the hosted CI. A push is not given.
 
@@ -161,16 +183,18 @@ without values or with a value that needs an escape, a primitive of another JSON
 none.
 
 The card has tests with temporary files in the unit tier, and `docs/testing.md` allowed them only for the golden files.
-It names the tests of `gents` as the second exception now.
+It names the tests of `gents` as the second exception now. The test of the built program, which the review led to, is in
+the integration tier.
 
 ## Deviations
 
-- Size: 304 lines of Go by `wc -l` with comments and blank lines, and 11 added lines in the `Makefile`: 315, below the
+- Size: 311 lines of Go by `wc -l` with comments and blank lines, and 11 added lines in the `Makefile`: 322, below the
   limit of 400. So one merge is enough. The card estimates 200.
-- Not counted toward the limit: 578 lines of tests, 267 generated lines in `api.ts`, and Markdown.
+- Not counted toward the limit: 680 lines of tests, 267 generated lines in `api.ts`, and Markdown.
 - The tests of the package fail at `e4464df` and `19b3042`, which hold the red state. A `git bisect` has to skip them.
-- Without a test: that an error of writing, of the mode or of closing the temporary file is returned, and the function
-  `main`, which only the two make targets run. No test runs the recipes of the `Makefile`.
+- The tests of a failed write call `fillAndRename` with a file that is open for reading or closed. No test fills a disk.
+- Without a test: the recipes of the `Makefile`, and that the pattern in `.gitignore` matches. A test only holds the
+  name of the temporary file to the form that the pattern has.
 
 ## Notes for later tasks
 
@@ -190,13 +214,25 @@ It names the tests of `gents` as the second exception now.
 
 - Owed: a second verification by Fable before a merge into `main` is proposed. The owner let Opus do the final verification until Fable is available again on 2027-01-01.
 
+## Review
+
+An independent review of `11c7f25` against `develop` had five findings, none of them blocking. All five are fixed.
+
+| Finding | Severity | Action | Evidence |
+|---|---|---|---|
+| R-1: no test notices that the error of writing the temporary file is lost | IMPORTANT | Fixed in `ead52b5`. The code was right. Writing, mode, closing and rename are the function `fillAndRename` now, which takes the open file. | Before: with any of the three errors dropped, all 24 tests passed. After: each of the three fails a test. The built program under a file size limit of 1 KiB exits 1, `api.ts` keeps its text, and no other file is left. |
+| R-2: no test runs `main` | NIT | Fixed in `4210071`: `TestBinary`, in the integration tier | Before: all tests passed with a `main` that ignores the status, and `make gen-check` exited 0 on a changed file; an empty registry in `main` passed too. After: both fail `TestBinary`. |
+| R-3: a symbolic link at the path is replaced by a plain file | NIT | Fixed in `f272d39`: a row in the table of other cases of `spec.md`. No code. | Run: `-out` exits 0, the link is a plain file then, and the file it led to has the old text. `-check` reads through the link. |
+| R-4: the temporary file of a killed run is not ignored | NIT | Fixed in `15ae200`: a pattern in `.gitignore`, and a sentence in `docs/testing.md` | A copy of the program that kills itself before the rename left `.api.ts.3135939022.tmp` and a whole `api.ts`. `git check-ignore` matches that name now and did not before; it does not match `api.ts`. A test fails when the program gives the file another name. |
+| R-5: long test functions, and a test file of 578 lines | NIT | Fixed in `7c65296` and `ead52b5`: the tests of `files.go` are in `files_test.go`, and the failures of `TestOut` are a function of their own | The names of the tests and subtests were the same before and after the move. The files have 399 and 228 lines. `TestMembers`, `TestUnsupportedMembers`, `TestBadNames` and `TestCheck` stay longer than 40 lines: each is a list of named subtests, and a split would not read better. |
+
 ## Last verified state
 
-`8ec758b`, the last commit of the implementation that changes a file outside this directory: every check and trial
-above, run by the implementer. An independent review and a verification follow; whoever does the fixes, or the
-orchestrating session, records their results here.
+`15ae200`, the last commit that changes a file outside this directory: every check above and the 85 trials, run by the
+agent that fixed the findings. The runs in a clone, under "Trials", are from `8ec758b` and were not repeated. The
+verification follows; whoever does it, or the orchestrating session, records its result here.
 
 ## Next action
 
-The independent review of `git diff develop...feat/ts-type-generator`, then the verification, then the merge into
-`develop`. M0-36, M0-38 and M1-05 build on it.
+The verification of `git diff develop...feat/ts-type-generator`, then the merge into `develop`. M0-36, M0-38 and M1-05
+build on it.
