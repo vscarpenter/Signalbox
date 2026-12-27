@@ -860,7 +860,7 @@ live audit is M3-09, and what a read-only credential can see of these settings i
 | `value` | `boolean` | yes | collector | new | True, false, or null for unknown. A client shows null as "unknown", in amber, never as safe. |
 | `source` | `AuditSource` | no | collector | new | How the value was established. `not_checked` when no collector looks at it in this version. |
 | `checkedAt` | `Timestamp` | yes | collector | changed | When a collector last looked. Null when none ever did, as with source `not_checked`. A null value can have a time: the collector looked and could not tell. Replaces the single `lastAuditedAt`. |
-| `reason` | `string` | yes | collector | new | Why the value is null, for example "Not checked in this version". Null when the value is known. |
+| `reason` | `string` | yes | collector | new | What the reader has to know about the value. For a null value it says why, for example "Not checked in this version", and is never null. It may also stand beside a known value and say what that value rests on: when no personal merge was seen, it names the period looked at (M1-26). Null when there is nothing to add to a known value. |
 
 #### RepoHealth
 
