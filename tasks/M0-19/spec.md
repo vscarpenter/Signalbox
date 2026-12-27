@@ -44,18 +44,25 @@ the sheet, `go.mod` or a workflow could not be read. It reports:
 
 1. a `uses:` line without a 40-hex commit SHA;
 2. a `uses:` line that is not `owner/action@<SHA> # <tag>` with the SHA and the tag of the sheet's row;
-3. a file whose `permissions` is not one top-level block with the single entry `contents: read`, or a second
-   `permissions` key anywhere;
+3. a file whose `permissions` is not one top-level block with the single entry `contents: read`, and every
+   `permissions` key after the first, an identical one included;
 4. the word `secrets` on any line, comments included, because GitHub also fills in an expression in a shell comment, and
    `toJSON(secrets)` has no dot;
-5. a job that does not set up Go, or that does so without `go-version` in the major and minor version of `go.mod`, or
-   without `check-latest: true`;
-6. no job `fresh-clone`, or one whose script lacks `command -v node`, `command -v npm`, `node --version` or
-   `npm --version`. The first two decide on the stubs. The last two fail the job when either program still runs;
-7. no `uses:` line in any workflow.
+5. a job that does not set up Go, or a setup whose `with:` block does not start with `go-version` in the major and minor
+   version of `go.mod`, followed by `check-latest: true`;
+6. no job `fresh-clone`, or one whose script lacks either of two parts of section 6.3, word for word. The line
+   `if command -v node || command -v npm; then` decides on the stubs. The block from
+   `if node --version || npm --version; then` to its `fi`, with the `exit 1`, fails the job when either program still runs;
+7. no `uses:` line in any workflow;
+8. a YAML form that can hide a key from rules 1 and 3:
+   - a character outside printable ASCII on any line, comments included, because YAML can end a line at a carriage return
+     or at U+0085, U+2028 or U+2029;
+   - a line that starts, after its list dashes, with anything but a letter, a digit, `_`, `$`, `.`, `/` or `-`. So no key
+     is quoted, explicit (`? uses`), an alias (`*k :`), or behind an anchor or a tag;
+   - a flow collection, `{...}` or `[...]`.
 
-Points 2, 5 and 6 go further than the list in section 6.2: the tag comment, a job without Go, and the two `--version`
-calls. Section 6.2 and section 9 of the sheet already require all three of the workflow.
+Points 2, 5, 6 and 8 go further than the list in section 6.2: the tag comment, a job without Go, the block that ends the
+job, and the YAML forms. Section 6.2 and section 9 of the sheet already require the first three of the workflow.
 
 ## Decisions
 
@@ -78,8 +85,11 @@ manager, which has 2.56.1 here. No row names a source for 2.45.0. So the step st
 - Nothing is pushed, and no GitHub setting is read or changed. A person sets the required checks at gate M0-43.
 - The job names are exactly `go`, `nocgo` and `fresh-clone`, with no `name:`, `if:`, `needs:` or matrix (section 6.2).
 - Only `fresh-clone` calls a bare `go vet` or `go test`. No job sets `TMPDIR` or `GOTMPDIR`.
-- No YAML parser is approved, so the scan reads lines. A key that it looks for has one accepted form, and any other form
-  is a problem. It does not see a key written with an escape, such as `"\x75ses":`. The review has to notice that.
+- No YAML parser is approved, so the scan reads lines. Rule 8 refuses whole classes of lines, because that is simpler
+  than parsing them. It also refuses harmless lines, such as `branches: [main, develop]` or a script line that starts with
+  a quote. Each has another spelling: a block list, or a make target.
+- The scan does not tell a YAML line from text inside a value. So text can pass for a key or a step, for example in a
+  quoted value of several lines. The scan catches slips. The review still reads every change to a workflow.
 - A unit test takes less than 100 ms and starts no subprocess.
 - Production code stays below 400 lines. If not, the comparison with the sheet moves to a follow-up branch.
 
@@ -99,10 +109,14 @@ Vetting of the two actions, 2026-12-27:
 | A tag, a branch, a short SHA, a local action or a container image after `uses:` | Rule 1 |
 | An action without a row, or a sub-directory of an action that has one | Rule 2 |
 | `- {uses: ...}`, a quoted key or a quoted value | Reported, because the line does not have the one accepted form |
+| `"\x75ses": ...`, `- ? uses`, or `*k : ...` after `name: &k uses` | Rule 8 |
+| A comment, a bare carriage return, then `- uses: ...` | Rule 8. The same holds for a file with CRLF line ends. |
 | The table in the sheet changes its form | No row is found, so every `uses:` line is reported |
 | `permissions: read-all`, `write-all` or `{contents: read}` | Rule 3 |
+| The same `permissions` block twice at the top | Rule 3 |
 | `go-version: 1.27` without quotes | Reported: YAML reads `1.30` without quotes as `1.3` |
-| A commented-out line in the script of `fresh-clone` | Does not count as present |
+| `go-version` and `check-latest` under `env:` | Rule 5: the action gets neither |
+| A commented-out line in the script of `fresh-clone`, or its text in a comment behind another command | Does not count as present |
 | A second workflow file, such as `macos.yml` | Rules 1 to 5 apply to it. Rule 6 asks for one `fresh-clone` job in the whole directory. |
 | `make ci` under `make -j` | The lines of the recipe still run in order |
 | A step of `make ci` fails | The run stops there with a non-zero status |
@@ -125,7 +139,7 @@ A wrong target or workflow is undone by reverting its commit. No data is stored,
 2. A pin that differs from the dependency sheet fails it.
 3. Missing, wider or repeated permissions, or a named secret, fail it.
 4. A Go version that differs from `go.mod`, or a setup without `check-latest: true`, fails it.
-5. A `fresh-clone` job without the check for Node fails it.
+5. A `fresh-clone` job without the check for Node, or with a check that does not end the job, fails it.
 6. The real workflows have no problem, and an empty workflow directory has one.
 7. `make ci` runs the seven steps in order and exits 0. It exits non-zero when a step fails.
 8. `make mod-check` fails when `go.mod` has an unused requirement. `make adr-check` fails when a record breaks a rule or
@@ -134,16 +148,17 @@ A wrong target or workflow is undone by reverting its commit. No data is stored,
 10. `ci.yml` has three `runs-on: ubuntu-24.04` lines, one `permissions` block, only pinned `uses:` lines and no secret.
 11. The two integration targets run with `-count=1`.
 12. The first hosted run is green. This needs a push, so it stays open here.
+13. A YAML form that can hide a key from the scan fails the test run.
 
 ## Verification Steps
 
 | Criterion | Test in `internal/tools/repocheck/workflows_test.go`, or check |
 |---|---|
 | 1 | `should_fail_when_a_workflow_action_is_not_pinned_to_a_40_hex_sha`: a tag, a branch, a short SHA |
-| 2 | `should_fail_when_a_pinned_sha_differs_from_the_dependency_sheet`: another SHA, another tag, an action without a row |
-| 3 | `should_fail_when_a_workflow_omits_read_only_permissions_or_names_a_secret`: no block, `contents: write`, a second entry, a block in a job, a secret |
-| 4 | `should_fail_when_workflow_go_version_differs_from_go_mod`: `1.26`, no quotes, no `check-latest`, a job without Go |
-| 5 | `should_fail_when_fresh_clone_job_has_no_node_absence_check`: no such job, no `command -v`, no `--version`, a commented-out line |
+| 2 | `should_fail_when_a_pinned_sha_differs_from_the_dependency_sheet`: another SHA, another tag, an action without a row, a row that is not a pin |
+| 3 | `should_fail_when_a_workflow_omits_read_only_permissions_or_names_a_secret`: no block, `contents: write`, a second entry, a second block, a block in a job, a secret |
+| 4 | `should_fail_when_workflow_go_version_differs_from_go_mod`: `1.26`, no quotes, no `check-latest`, both inputs under `env:`, a job without Go |
+| 5 | `should_fail_when_fresh_clone_job_has_no_node_absence_check`: no such job, no `command -v`, no `--version`, no `exit 1`, a commented-out line |
 | 6 | `should_report_no_problem_when_the_repository_workflows_are_scanned`, `should_fail_when_no_workflow_uses_an_action` |
 | 7 | `make ci`; once with an unformatted Go file under `internal/`, which is then removed |
 | 8 | `make mod-check` and `make adr-check` here, and once each in a scratch copy that breaks the rule |
@@ -151,6 +166,7 @@ A wrong target or workflow is undone by reverting its commit. No data is stored,
 | 10 | `grep -n -E 'uses:\|permissions:\|runs-on:\|secrets\.' .github/workflows/ci.yml` and `grep -n -E 'go-version\|check-latest\|command -v' .github/workflows/ci.yml` |
 | 11 | `make -n test-integration test-nocgo` |
 | 12 | The owner reads the result on GitHub after authorizing the push |
+| 13 | `should_fail_when_a_workflow_line_has_a_yaml_form_that_can_hide_a_key`: each form of rule 8 |
 
 The scan is written first as a stub that reports nothing. The tests of criteria 1 to 5 then fail on their assertions, and
 `todo.md` records that run and the green one.
