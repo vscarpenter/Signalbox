@@ -208,10 +208,10 @@ write to the page without the JSON media type gets 415 here, before the static h
 
 | Refusal | Code | Status |
 |---|---|---|
-| `Host` is not on the list | `HOST_NOT_ALLOWED` | 403 |
-| `Sec-Fetch-Site` names another site | `FORBIDDEN_ORIGIN` | 403 |
-| `Origin` is not the daemon's own | `FORBIDDEN_ORIGIN` | 403 |
-| A write without the JSON media type | `UNSUPPORTED_MEDIA_TYPE` | 415 |
+| `Host` is not on the list, or the request target names a host | `HOST_NOT_ALLOWED` | 403 |
+| `Sec-Fetch-Site` names another site, or is sent twice | `FORBIDDEN_ORIGIN` | 403 |
+| `Origin` is not the daemon's own, or is sent twice | `FORBIDDEN_ORIGIN` | 403 |
+| A write without the JSON media type, with a charset other than UTF-8, or with two content types | `UNSUPPORTED_MEDIA_TYPE` | 415 |
 
 ### 4.2 Host
 
@@ -219,6 +219,10 @@ write to the page without the JSON media type gets 415 here, before the static h
   the port the listener bound. The comparison is of the whole string. It holds for every method and every path, the page
   included.
 - Refused: another name (DNS rebinding), another port, no port, an empty header, and none at all in HTTP/1.0.
+- A request target that names a host is refused too, whatever the host is: `GET http://127.0.0.1:<port>/` and
+  `CONNECT 127.0.0.1:<port>` are examples. `net/http` then takes the host from the target and drops the `Host` header
+  (run), so nobody can see that the header was a foreign one. Only a client that takes the daemon for a proxy sends
+  this form. RFC 9112 asks a server to accept it, and no client of the contract uses it.
 - `net/http` itself refuses an HTTP/1.1 request without `Host`, with two of them or with a malformed one: a plain 400 before
   any handler runs (run). The same goes for headers that are malformed (400) or too large (431). These answers have no code,
   no envelope and none of the headers of section 4.5.
@@ -241,8 +245,9 @@ These two rules hold for every request to a path under `/api`, whatever the meth
 2. If `Origin` is present, it must be the daemon's own origin. **Default.** The whole value is compared: it must equal
    `http://` followed by the value of `Host`. So `null`, another host, another port and another scheme are all refused.
 
-Each rule stands alone: a request that passes the first can fail the second. A header that is sent twice is checked value
-by value. A request with neither header passes, because the CLI, the hook and other programs send none.
+Each rule stands alone: a request that passes the first can fail the second. A header that is sent twice is refused, also
+with two good values: no browser sends one of them twice. A request with neither header passes, because the CLI, the hook
+and other programs send none.
 
 The daemon sends no `Access-Control-` header on any answer. `OPTIONS` gets no special answer, so every CORS preflight
 fails.
@@ -255,9 +260,11 @@ browser adds by itself (section 8).
 ### 4.4 Content type
 
 A request with the method `POST`, `PUT`, `PATCH` or `DELETE` must carry the media type `application/json`, also without a
-body (`routes.md` section 2.3). `mime.ParseMediaType` reads the header: parameters such as a charset are allowed, letter
-case does not matter, and a missing header or a list of types is an error (run). A page can send `text/plain` without a
-preflight; this rule is what stops it in a browser without fetch metadata.
+body (`routes.md` section 2.3). `mime.ParseMediaType` reads the header: parameters are allowed, letter case does not
+matter, and a missing header or a list of types is an error (run). A `charset`, if there is one, has to be `utf-8` in any
+letter case; another one is a 415. The decoders read every body as UTF-8, so the client would mean another text than the
+daemon reads. A header that is sent twice is refused here as well. A page can send `text/plain` without a preflight; this
+rule is what stops it in a browser without fetch metadata.
 
 ### 4.5 Response headers
 
@@ -270,7 +277,8 @@ On every answer that the middleware or a handler writes, refusals and the files 
 | `Referrer-Policy: no-referrer` | No address of the page leaves with a link |
 
 **Default.** Every answer under `/api` also carries `Cache-Control: no-store`, as the stream does (`stream.md`
-section 2.1). Snapshots, diffs and tool inputs do not belong in the cache of a browser.
+section 2.1). Snapshots, diffs and tool inputs do not belong in the cache of a browser. An answer with the error envelope
+carries it on every path, so a refusal of the floor on a path of the page has it too: one function writes them all (M0-28).
 
 ### 4.6 Why `http.CrossOriginProtection` is not enough
 
