@@ -42,8 +42,9 @@ type Change struct {
 	// the event it says which entity this is. It is empty for an entity that
 	// exists once, such as the freeze state.
 	EntityID string
-	// Heartbeat marks a change of nothing but times, activity and spend. Of
-	// these, a subscriber gets at most one per entity and second.
+	// Heartbeat marks a change of nothing but times, activity and spend. An
+	// entity sends at most one event of this kind per second: the first at
+	// once, and the newest of those that follow when the second ends.
 	Heartbeat bool
 }
 
@@ -70,15 +71,17 @@ const (
 type Broker struct {
 	clock      clock.Clock
 	bufferSize int
+	done       chan struct{} // closed by Close; ends the goroutines of the windows
 
 	// mu guards the fields below and the reason of every subscription. Events
 	// are sent and channels are closed only while it is held, so that no send
-	// can meet a closed channel. Nothing waits while it is held.
+	// can meet a closed channel. Nothing waits while it is held, and the only
+	// lock that is taken under it is the one inside a clock.
 	mu          sync.Mutex
 	closed      bool
 	sequence    uint64 // of the event that was sent last
 	subscribers map[*Subscription]struct{}
-	windows     map[entityKey]*window
+	windows     map[entityKey]*window // the open ones
 }
 
 // NewBroker returns a broker whose subscribers have a buffer of bufferSize
@@ -90,20 +93,24 @@ func NewBroker(c clock.Clock, bufferSize int) *Broker {
 	return &Broker{
 		clock:       c,
 		bufferSize:  bufferSize,
+		done:        make(chan struct{}),
 		subscribers: map[*Subscription]struct{}{},
+		windows:     map[entityKey]*window{},
 	}
 }
 
-// Publish passes change on to every subscriber. It never waits for one: a
-// subscriber whose buffer is full is ended instead. After Close it does
-// nothing.
+// Publish passes change on to every subscriber, at once unless it is a
+// heartbeat that has to wait. It never waits for a subscriber: one whose buffer
+// is full is ended instead. After Close it does nothing.
 func (b *Broker) Publish(change Change) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed {
 		return
 	}
-	b.send(change.Event)
+	if !b.hold(change) {
+		b.send(change.Event)
+	}
 }
 
 // Subscribe returns a subscription to every event from now on. When the broker
@@ -125,11 +132,17 @@ func (b *Broker) Subscribe() *Subscription {
 	return sub
 }
 
-// Close ends every subscription. A second call does nothing.
+// Close ends every subscription and drops the heartbeats that are held. A
+// second call does nothing.
 func (b *Broker) Close() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.closed {
+		return
+	}
 	b.closed = true
+	close(b.done)
+	clear(b.windows)
 	for sub := range b.subscribers {
 		b.end(sub, EndedByClose)
 	}
