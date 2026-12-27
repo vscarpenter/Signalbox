@@ -46,7 +46,7 @@ The list with owners is in `spec.md`.
 - [x] Part 1, routing and errors: stubs, tests, red run; then the code
 - [x] Part 1, server, listener, recovery: stubs, tests, red run; then the code
 - [x] Part 2, shutdown: stubs, tests, red run; then the code
-- [ ] Part 3, request id and body limit: stubs, tests, red run; then the code
+- [x] Part 3, request id and body limit: stubs, tests, red run; then the code
 - [ ] Every rule broken on purpose in a copy, and a test notices
 - [ ] Project checks; self-review; staged diff inspected; commits
 
@@ -114,6 +114,25 @@ answer in place of the envelope. The spec was corrected in a commit of its own, 
 later, before its code: `should_return_the_error_when_the_listener_does_not_close`, `error = <nil>, want the port stays
 open`.
 
+Step 4, the request id and the body limit: the stubs give no id and limit nothing. Exit 1, 6 tests fail, among them:
+
+- `should_return_a_request_id_when_any_response_is_written`: `GET /api/v1/none: status 404, ids [], want 404 and one id
+  of the server`
+- `should_make_different_ids_when_requests_arrive_at_the_same_time`: `id "" is empty or was given to another request`
+- `should_reject_body_with_payload_too_large_when_over_route_limit`: `status = 200, want 413`
+- `should_close_the_connection_when_a_chunked_body_is_over_the_limit`: `next request of the connection = 200 "meta", want
+  it closed`
+- `should_not_ask_for_the_body_when_its_declared_length_is_over_the_limit`: `answer to 1025 bytes = 100 "" <nil>, want 413
+  at once`
+
+Three tests of this step pass with the stubs too, because they say what the limit must leave alone. The trials below
+cover them.
+
+The first run with the code corrected two tests. One sent a body to a `GET` row, whose limit is 0. The other took a
+timeout for a closed connection, and passed after ten seconds: `net/http` answers 413 with `Connection: close` at once
+and then waits for the declared body. The test now reads that header, the checks for a closed connection no longer
+accept a timeout, and `spec.md` has the case.
+
 ## Green run
 
 The same command after the commit with the code, exit 0:
@@ -121,6 +140,7 @@ The same command after the commit with the code, exit 0:
 - Step 1: all tests pass.
 - Step 2: all tests of both tiers pass.
 - Step 3: all tests of both tiers pass, also with `-count=40`.
+- Step 4: all tests of both tiers pass, also with `-count=40`.
 
 ## Open decisions
 
@@ -128,8 +148,8 @@ The same command after the commit with the code, exit 0:
 
 ## Last verified state
 
-Parts 1 and 2: the tests of both tiers pass under the race detector.
+Parts 1 to 3: the tests of both tiers pass under the race detector.
 
 ## Next action
 
-Part 3: the request id and the body limit.
+The trials, then the project checks.

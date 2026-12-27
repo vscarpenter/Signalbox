@@ -1,9 +1,9 @@
 // Package api is the HTTP server of the daemon.
 //
 // Every endpoint is a row of the route table in routes.go and inherits what the
-// server does for each request: a write deadline, an answer in JSON when its
-// handler panics, and the JSON 404 and 405. A handler writes an error with the
-// functions of errors.go and never with http.Error.
+// server does for each request: an id, a write deadline, a limit on the body, an
+// answer in JSON when its handler panics, and the JSON 404 and 405. A handler
+// writes an error with the functions of errors.go and never with http.Error.
 //
 //	s := api.New(options)
 //	address, err := s.Listen("127.0.0.1:0")
@@ -109,6 +109,7 @@ func (s *Server) install(table []route) {
 	handler = s.refuseWhenStopping(handler)
 	handler = s.recoverPanics(handler)
 	handler = s.setWriteDeadline(handler)
+	handler = giveRequestID(handler)
 	s.http.Handler = handler
 }
 

@@ -9,8 +9,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -112,8 +112,8 @@ func TestShutdownWithRequests(t *testing.T) {
 		}
 		waitForDrain(t, idle)
 		// net/http itself refuses a request that comes during the drain.
-		if status, body, err := silent.ask(askMeta); err == nil {
-			t.Errorf("request during the drain = %d %q, want no answer", status, body)
+		if status, body, err := silent.ask(askMeta); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Errorf("request during the drain = %d %q %v, want the connection closed", status, body, err)
 		}
 		if conn, err := net.Dial("tcp", address); err == nil {
 			conn.Close()
@@ -279,7 +279,7 @@ func TestShutdownDeadline(t *testing.T) {
 		if err := receive(t, inBackground(passedDeadline(), s), "Shutdown"); !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("Shutdown = %v, want the error of the deadline", err)
 		}
-		if _, err := conn.reader.ReadByte(); err == nil || strings.Contains(err.Error(), "timeout") {
+		if _, err := conn.reader.ReadByte(); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
 			t.Errorf("read = %v, want the connection closed", err)
 		}
 		if got := steps.all(); len(got) != 1 {

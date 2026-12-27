@@ -29,7 +29,7 @@ func (s *Server) recoverPanics(next http.Handler) http.Handler {
 			if value == http.ErrAbortHandler { // the handler asks for a cut connection
 				panic(value)
 			}
-			s.options.ReportPanic(PanicReport{Value: value, Stack: debug.Stack()})
+			s.options.ReportPanic(PanicReport{RequestID: requestID(r.Context()), Value: value, Stack: debug.Stack()})
 			if answer.started {
 				panic(http.ErrAbortHandler)
 			}

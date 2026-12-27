@@ -1,6 +1,7 @@
 package api
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -20,7 +21,11 @@ func TestRequestID(t *testing.T) {
 		)
 		idOf := func(t *testing.T, method, path string, status int) string {
 			t.Helper()
-			request := httptest.NewRequest(method, path, strings.NewReader("a body"))
+			var body io.Reader
+			if method == "POST" {
+				body = strings.NewReader("a body over the limit 0")
+			}
+			request := httptest.NewRequest(method, path, body)
 			request.Header.Set("X-Request-Id", "chosen by the client")
 			answer := httptest.NewRecorder()
 			s.http.Handler.ServeHTTP(answer, request)

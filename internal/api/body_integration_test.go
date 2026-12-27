@@ -3,9 +3,11 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 
@@ -20,11 +22,12 @@ func startWithBodyLimit(t *testing.T, handler http.HandlerFunc) *connection {
 	return dial(t, start(t, s))
 }
 
-// wantClosed checks that the server takes no other request on conn.
+// wantClosed checks that the server closed conn, and takes no other request.
 func wantClosed(t *testing.T, conn *connection) {
 	t.Helper()
-	if status, body, err := conn.ask(askMeta); err == nil {
-		t.Errorf("next request of the connection = %d %q, want it closed", status, body)
+	status, body, err := conn.ask(askMeta)
+	if err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Errorf("next request of the connection = %d %q %v, want it closed", status, body, err)
 	}
 }
 
@@ -73,10 +76,19 @@ func TestBodyLimitOnAConnection(t *testing.T) {
 		if status, body, err := conn.ask("body"); status != http.StatusOK || body != "read" {
 			t.Errorf("answer after the body = %d %q %v, want 200", status, body, err)
 		}
-		status, body, err := conn.ask(postHead + expect + "1025\r\n\r\n")
-		if err != nil || status != http.StatusRequestEntityTooLarge || envelopeCode(t, body) != domain.ErrorCodePayloadTooLarge {
-			t.Errorf("answer to 1025 bytes = %d %q %v, want 413 at once", status, body, err)
+		io.WriteString(conn, postHead+expect+"1025\r\n\r\n")
+		answer, err := http.ReadResponse(conn.reader, nil)
+		if err != nil {
+			t.Fatalf("no answer to 1025 bytes: %v", err)
 		}
-		wantClosed(t, conn)
+		body, err := io.ReadAll(answer.Body)
+		if err != nil || answer.StatusCode != http.StatusRequestEntityTooLarge ||
+			envelopeCode(t, string(body)) != domain.ErrorCodePayloadTooLarge {
+			t.Errorf("answer to 1025 bytes = %d %q %v, want 413 at once", answer.StatusCode, body, err)
+		}
+		// net/http still waits for the body here, so the client has to close.
+		if !answer.Close {
+			t.Error("the answer does not tell the client to close the connection")
+		}
 	})
 }
