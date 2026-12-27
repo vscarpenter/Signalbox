@@ -42,13 +42,13 @@ The rules are those of section 2.1 of the area spec. How the package keeps them:
 | Arguments | `Args` goes to the program as it is. No shell, and nothing splits a string. |
 | Refused before anything starts | No method name, an unknown tool, a relative path, an empty argument array, a working directory that is not absolute, no deadline, a cap that is not positive, a `GitEnv` value for `gh`. |
 | Deadline | `Timeout`, counted from the call of `Run` or `Pool.Run`, so waiting for a place counts. An earlier deadline of `ctx` wins. |
-| Kill | The child leads a process group of its own (`Setpgid`). At the deadline, on cancel and when an output passes its cap, the group and the child get SIGKILL. |
-| After the child has ended | The group is killed once more, so a grandchild that is left over does not outlive the call. |
-| `WaitDelay` | 2 s. |
+| Kill | The child leads a process group of its own (`Setpgid`). At the deadline, on cancel and when an output passes its cap, the child gets SIGKILL. |
+| The group | It gets SIGKILL as soon as the child has ended, whether it was killed or ended by itself. So nothing that stays in the group outlives the call or holds an output open. |
+| `WaitDelay` | 2 s, counted from the kill of the group. It is a read deadline on the two output pipes and not the field of `exec.Cmd` with that name. With the field, the standard library waits for the pipes before it says that the child has ended. The kill of the group would then come up to 2 s after the id of the group became free, and could hit a group that has nothing to do with it. |
 | Standard input | The null device. |
 | Environment | Built from the table in section 2.2 of the area spec, for the tool of the call. |
 | Errors | The kinds are refused, tool missing, not started, timed out, exit code and truncated, as section 2.1 of the area spec lists them, and canceled (section 4). The text has the method, the kind, and the exit code, the signal or the error text of the operating system. It has no path, no argument, no output and no value from the environment. |
-| Time | No use of the clock functions of the `time` package, which the scan of M0-03 forbids. `context.WithTimeout` and `exec.Cmd.WaitDelay` run on the real clock, as `docs/testing.md` says. |
+| Time | No use of the clock functions of the `time` package, which the scan of M0-03 forbids. `context.WithTimeout` runs on the real clock, as `docs/testing.md` says, and so does the read deadline of the pipes, which takes the time from `clock.System()`. |
 | Platforms | Linux and macOS, the build targets. |
 | Dependencies | None. |
 
@@ -79,11 +79,11 @@ The area spec leaves these open. None contradicts it.
 | The output passes its cap and the deadline passes too | Truncated: the flag counts first |
 | `ctx` has ended before the call | Timed out or canceled; nothing starts |
 | A place and the deadline arrive together | Timed out; nothing starts |
-| The child changes its group | The child itself is killed too, not only the group |
+| The child changes its group | It is killed all the same, by its own process id |
 | A grandchild calls `setsid` | It leaves the group and survives the kill. It cannot block the caller: after `WaitDelay` the pipes are closed. Known limit: ending such a process needs a control group or a sandbox. |
 | The child does not end on SIGKILL (blocked inside the kernel, such as on a dead disk) | Known limit: `Run` waits for it, and its place stays taken. The other pools go on. |
 | The daemon itself is killed | Known limit: a running child goes on until it ends by itself. |
-| The group's id after the child has been collected | The system does not give out the id while the group has a member. If the group is empty, the second kill comes within microseconds and finds nothing. |
+| The group's id after the child has been collected | The system does not give out the id while the group has a member. If the group is empty, the kill comes right after the child was collected and finds nothing. |
 | A `PATH` with relative entries | Passed to the child unchanged, as section 2.2 of the area spec says. The fixed flags of section 3.2 there keep git from starting a program. |
 | `HOME` or another variable is not set in the daemon | Not passed |
 | A zero byte in an argument or a value | Not started |
@@ -113,8 +113,8 @@ the one test that runs git.
 
 | # | Criterion | Tests |
 |---|---|---|
-| 1 | A call that runs past its deadline returns a timeout error within the deadline plus 2 s, and no process of its group remains | T3 `should_kill_process_group_when_deadline_passes` (integration), also on cancel; T4 `should_return_within_deadline_plus_wait_delay_when_grandchild_holds_stdout_open` (integration), with a grandchild that left the group and with a child that ended first; `should_time_out_when_only_the_spec_has_a_deadline` (integration); `should_kill_a_leftover_grandchild_when_the_child_has_ended` (integration) |
-| 2 | Output past a cap sets the flag, keeps the bytes up to the cap and ends the group; memory stays bounded by the cap | T5 `should_return_truncated_flag_when_output_exceeds_cap` (integration), for each output, with a child that never stops writing; `should_return_whole_output_when_it_fills_the_cap_exactly` (integration) |
+| 1 | A call that runs past its deadline returns a timeout error within the deadline plus 2 s, and no process of its group remains | T3 `should_kill_process_group_when_deadline_passes` (integration), also on cancel; T4 `should_return_within_deadline_plus_wait_delay_when_grandchild_holds_stdout_open` (integration), with a grandchild that left the group, at the deadline and after the child has ended by itself; `should_time_out_when_only_the_spec_has_a_deadline` (integration); `should_kill_a_leftover_grandchild_when_the_child_has_ended` (integration), with and without the output in its hands |
+| 2 | Output past a cap sets the flag, keeps the bytes up to the cap and ends the group; memory stays bounded by the cap | T5 `should_return_truncated_flag_when_output_exceeds_cap` (integration), for each output, with a child that never stops writing; `should_return_whole_output_when_it_fills_the_cap_exactly` (integration); `should_kill_the_child_when_output_exceeds_cap_and_it_runs_on` (integration) |
 | 3 | No variable outside the list reaches a child; no error holds output or an environment value | T6 `should_pass_only_allow_listed_variables_when_parent_environment_has_secrets` (integration), for each tool; `should_build_environment_of_the_tool_when_parent_environment_is_full` (unit); `should_name_method_and_code_when_a_call_fails` (unit); `should_return_exit_code_and_output_when_child_fails` (integration) |
 | 4 | A child reads end of input at once and starts with the default SIGPIPE action | T7 `should_give_end_of_input_when_child_reads_stdin` (integration); T8 `should_end_child_by_sigpipe_when_its_reader_closes` (integration) |
 | 5 | A bad `Spec` is refused before anything starts. A missing tool or a failed start is a typed error | T1 `should_refuse_to_run_when_spec_has_no_deadline` and one row for each other refusal (unit); T2 `should_return_tool_absent_error_when_tool_is_not_installed` (unit); `should_return_absolute_path_when_a_relative_entry_comes_first` (integration); `should_return_typed_error_when_child_cannot_start` (integration) |
