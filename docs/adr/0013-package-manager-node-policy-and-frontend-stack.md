@@ -33,17 +33,18 @@ stops at the first one that is not approved (finding V2-30). So the choices have
 ## Decision
 
 1. **Package manager.** npm, the one bundled with Node. `web/package-lock.json` is committed. Every direct
-   dependency is an exact version. Installs are `npm ci`. `web/.npmrc` disables install scripts, enforces
-   the Node range, sets a seven-day release-age window and sets the audit threshold to high. `web/` is
-   written by hand; no remote scaffolder is run.
+   dependency is an exact version. An install that does not change the manifest is `npm ci`; one that does
+   first writes the lockfile alone, and its diff is read before anything is installed (sheet, section 7.4).
+   `web/.npmrc` disables install scripts, enforces the Node range, sets a seven-day release-age window and
+   sets the audit threshold to high. `web/` is written by hand; no remote scaffolder is run.
 2. **Node.** `engines.node` is `^22.12.0 || ^24.0.0 || >=26.0.0`, the range of Vitest. CI runs Node 26.
    Only an npm of 11.10.0 or newer creates or changes the lockfile.
 3. **Stack.** React 19.3.1 with `react-dom`. TypeScript 7.1.2, checked by `tsc --noEmit` as a step of its
-   own. Vite 8.4.6 with `@vitejs/plugin-react`. Tailwind CSS 4.3.5 through `@tailwindcss/vite` and
-   `@import "tailwindcss";`, with the dark variant bound to a class by
+   own, with `skipLibCheck: true`. Vite 8.4.6 with `@vitejs/plugin-react`. Tailwind CSS 4.3.5 through
+   `@tailwindcss/vite` and `@import "tailwindcss";`, with the dark variant bound to a class by
    `@custom-variant dark (&:where(.dark, .dark *));`. Biome 2.6.12 for lint and format, with
-   `css.parser.tailwindDirectives` enabled. Vitest 5.1.2 in a Node environment, with `@vitest/coverage-v8`.
-   Playwright 1.66.1 on its Chromium headless shell, with `@axe-core/playwright`.
+   `css.parser.tailwindDirectives` enabled. Vitest 5.1.2 in a Node environment, with
+   `@vitest/coverage-v8`. Playwright 1.66.1 on its Chromium headless shell, with `@axe-core/playwright`.
 4. **Written by hand, not installed.** No client router, no state library, no UI component framework, no
    syntax highlighter, no virtual list package, no command-palette or icon package. The store and its
    stream subscriber are hand-written. That departs from the two options the product spec names and is
@@ -67,9 +68,10 @@ Harder:
 - The TypeScript 7 line is young: 7.0.2 was published on 2026-07-08 and 7.1.2 on 2026-12-17. Tools that
   need the older compiler interface, `typescript-eslint` among them, are closed to the project.
 - There is no DOM test environment. Component behaviour is tested only through Playwright.
-- `@types/node` is not in the set, so the Playwright setup files that use Node APIs run but are not
-  type-checked. TypeScript 7.1.2 rejects them with `TS2591` (sheet, section 13.1). Question 8 of the sheet
-  asks the owner whether to add it.
+- `@types/node` is not in the set. The type files of Vite and Playwright name Node types, so the type check
+  needs `skipLibCheck: true` and does not report mistakes in any package's type files. The Playwright setup
+  uses Node APIs, which TypeScript 7.1.2 rejects with `TS2591`, so `web/e2e/` runs but is not type-checked
+  (sheet, section 13.1). Question 8 of the sheet asks the owner whether to add the package.
 - The release-age window delays the first lockfile until 2026-12-31, when Vite 8.4.6 is seven days old.
 - Node 23 and Node 25 are rejected at install time.
 - Only Chromium is tested. The floor for Safari and Firefox is what the build tools target, not what has
@@ -81,6 +83,10 @@ baseline (ADR-0025) and the CI jobs (`tasks/foundation-ci/spec.md`).
 ## Alternatives
 
 - **pnpm, yarn or bun.** A second tool to install and pin. npm ships with Node. Rejected.
+- **A shorter release-age window, or none.** Three days would free the first lockfile on 2026-12-27 instead
+  of 2026-12-31. They can fall on a weekend or a holiday, when fewer people look at a new release. Without a
+  window a release can be installed minutes after it appears. Rejected by default; question 3 of the sheet
+  asks the owner.
 - **`engines.node` of `>=22.12`.** It admits Node 23 and 25, which Vitest 5.1.2 rejects. Rejected.
 - **Zustand 5.1.1 or `@tanstack/react-query` 5.108.10**, the options of the product spec. One more package
   in the shipped bundle for a store the plan can write and test. Rejected by default; option (c) of

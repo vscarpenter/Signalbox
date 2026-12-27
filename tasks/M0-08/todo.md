@@ -54,6 +54,7 @@ workflow files with the commit SHAs in it, and M0-36 compares `web/package.json`
       the browser binary
 - [x] Record the green run
 - [x] Self-review against the brief; inspect the staged diff; commit
+- [x] Independent review; fix its findings, checks first (see "Review")
 
 ## Acceptance criteria
 
@@ -199,8 +200,38 @@ card's own commands, below, need nothing but the two documents.
 4. The checks in the README of `docs/adr/` (branch of M0-02), run on a scratch copy of that directory with
    ADR-0013 added: no output, which means in order.
 
+5. After the review fixes: `check_sheet.py ... --online` again `25 passed, 0 failed, 0 skipped`;
+   `check_review.py <worktree>` `8 passed, 0 failed`; the mutation run `29 caught, 0 missed`; the card's
+   commands as in 3; the ADR checks as in 4. Details under "Review".
+
 Project checks: this branch has no Go code, no Makefile and no web workspace, so `gofmt`, `go vet`,
 `go build`, `go test` and the npm scripts have nothing to run on.
+
+## Review
+
+An independent reviewer read commit `7917ee5` on 2026-12-26: 6 IMPORTANT and 2 NIT findings, none BLOCKING.
+Each was reproduced in the scratch directory. All eight are valid and fixed; none was declined.
+
+Red run, before the edits: `check_review.py <worktree>` (one check per finding, in the scratch directory)
+printed `0 passed, 8 failed`. Green run, after them: `8 passed, 0 failed`.
+
+| Id | Severity | Action | Evidence |
+|---|---|---|---|
+| R-1 | IMPORTANT | Fixed: 7.4 gives one sequence for the first lockfile and for each later change; sections 2, 5.2 and 11 and ADR-0013 point to it | For each of the three packages: `npm ci --dry-run` right after the manifest edit stops with `EUSAGE`; `npm install --package-lock-only --ignore-scripts` with `min-release-age=7` exits 0, changes no other version, and the result equals the full lockfile byte for byte |
+| R-2 | IMPORTANT | Fixed: 13.1, criterion 11 and ADR-0013 require `skipLibCheck: true` and say why | `tsc` 7.1.2 on the planned `vite.config.ts` without `@types/node`: exit 0 with the setting; exit 2 without it, 110 errors, 46 of them `TS2591`, none in the file itself |
+| R-3 | IMPORTANT | Fixed: 13.1 and criterion 12 keep all of `web/e2e/` out, as M0-40's card says | A spec that imports a helper named in `exclude`: exit 2, five `TS2591` in the helper, with `skipLibCheck: true` |
+| R-4 | IMPORTANT | Fixed: 6.4 rule 4 says that no task owns the CI step and that M0-09 settles it; added to section 2, criterion 9 and "Open decisions" | The outline and card of M0-19 and M0-09 name neither command. Both exit 0 with `GOFLAGS=-mod=readonly`, also in a module without requirements |
+| R-5 | IMPORTANT | Fixed: 6.4 prints the request for all modules, with a pass rule in its exit status | Red: the old block, run in a module that requires `golang.org/x/net` v0.1.0, printed `{"results":[{}]}` and exited 0. Green: the new block exits 1 there with 41 advisories, exits 0 with 25 empty results in the scratch module, and exits 1 outside a module |
+| R-6 | IMPORTANT | Fixed: section 18 sorts the 51 rows into three groups (21, 15, 15) and names the five questions whose default D-03 does not name | The check compares the groups with the rows: each row is in exactly one. Pins follow M0-17's card: written out and marked, so that the owner can object |
+| R-7 | NIT | Fixed: 6.4 and 5.2 run `go mod tidy` only once `internal/store` imports the driver | Without the import: 10 requirements after `go get`, 0 after `go mod tidy`. With it: 10, equal to the block in 6.1 |
+| R-8 | NIT | Fixed: section 11 gives the reason and calls the length a judgement; ADR-0013 lists the shorter window | No source for the length was looked up, and the text says that it is not a measured value |
+
+### Follow-ups
+
+- M0-09: decide where `go mod verify` and `go mod tidy -diff` run in CI, beside the npm audits. M0-19 then
+  carries the step.
+- M0-36: its card asks for a tsconfig that is "strict, no emit". It also needs `skipLibCheck: true`.
+- M0-17: record the three groups of section 18 separately.
 
 ## Ids addressed
 
@@ -213,7 +244,7 @@ Project checks: this branch has no Go code, no Makefile and no web workspace, so
 
 ## Deviations
 
-- The sheet has about 1,000 lines and the card expected about 210. The outline asks for one row per module,
+- The sheet has about 1,070 lines and the card expected about 210. The outline asks for one row per module,
   which is 51 rows with nine columns, and the rest is what later tasks were found to need: install and audit
   commands, vetting notes, the Node and release-age policy, unverified items and the owner's questions. It is
   one subject, and a document has no line limit in this plan.
@@ -221,11 +252,13 @@ Project checks: this branch has no Go code, no Makefile and no web workspace, so
   the layout of the template on the branch of M0-02.
 - The task text asked for a commit trailer that names Claude Fable 5.2. The session's attribution setting
   names Claude Opus 5.6, the model that resumed the work and made the commit, so the trailer names that one.
+  The same holds for the commit with the review fixes.
 
 ## Last verified state
 
-2026-12-26: the sheet, ADR-0013 and this file are written and committed on `docs/deps-baseline`. All checks
-above are green. The worktree holds no manifest, lockfile or package.
+2026-12-26: the sheet, ADR-0013 and this file are committed on `docs/deps-baseline`, with the fixes for
+the eight review findings. All checks above are green. The fixes have not had a second independent
+review. The worktree holds no manifest, lockfile or package.
 
 ## Open decisions
 
@@ -235,10 +268,14 @@ affect the order of work:
 - Question 3: with the default, M0-36 cannot create the first lockfile before 2026-12-31T05:16Z, because
   `vite` 8.4.6 must be seven days old.
 - Question 5: without a scanner there is no Go audit on every CI build, which playbook section 2.5 asks for.
-- Question 8: whether to add `@types/node`. Without it M0-40's setup files are not type-checked.
+- Question 8: whether to add `@types/node`. Without it nothing under `web/e2e/` is type-checked.
 
-For the author of M0-09: which CI job runs `npm audit` and `npm audit signatures`.
+For the author of M0-09, because no task has these CI steps in its scope:
+
+- which job runs `npm audit --audit-level=high` and `npm audit signatures` (sheet, 7.4, rule 7);
+- whether the `go` job of M0-19 runs `go mod verify` and `go mod tidy -diff` with `GOFLAGS=-mod=readonly`
+  (sheet, 6.4, rule 4). Finding V2-30 asks for both.
 
 ## Next action
 
-Independent review of the two documents. Then gate M0-17.
+Join the branch into `develop`, with ADR-0013 in the index of `docs/adr/`. Then gate M0-17.

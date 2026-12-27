@@ -19,8 +19,9 @@ package to the repository. The approval itself is recorded by gate M0-17, on its
 state file `tasks/v1-plan/todo.md`. This sheet does not record it.
 
 To approve, the owner reads sections 6 to 10 and answers the eight questions in
-[section 18](#18-decisions-asked-of-the-owner-at-gate-m0-17). A struck row sends the task in its "First
-task" column back to planning. No agent substitutes another package.
+[section 18](#18-decisions-asked-of-the-owner-at-gate-m0-17). That section first sorts the 51 rows by how
+far the plan's own approval list already names them. A struck row sends the task in its "First task" column
+back to planning. No agent substitutes another package.
 
 Two things later tasks asked about have their own place here. The browser that the end-to-end tests start,
 also inside `make ci`, is in the baseline ([8.1](#81-the-browser-in-make-ci-and-in-ci)). `@types/node` is
@@ -54,12 +55,12 @@ Out of scope, with the place that covers it:
 
 | Task | Takes from this sheet | Checks against this sheet |
 |---|---|---|
-| M0-19 Go CI workflows | The rows `actions/checkout` and `actions/setup-go` in [section 9](#9-github-actions) | A test fails when a workflow action is not pinned to a 40-hex SHA, or when a pinned SHA differs from its row |
+| M0-19 Go CI workflows | The rows `actions/checkout` and `actions/setup-go` in [section 9](#9-github-actions), and the module checks of [6.4](#64-install-verify-and-audit), rule 4 | A test fails when a workflow action is not pinned to a 40-hex SHA, or when a pinned SHA differs from its row. The `go` job runs the module checks, if M0-09 puts them in its job table. |
 | M0-24 SQLite store | The 25 rows in [section 6](#6-go-modules) and the commands in [6.4](#64-install-verify-and-audit) | `go.mod` equals the block in [6.1](#61-modules-written-to-gomod); a test fails when `modernc.org/libc` is not `v1.80.1` |
 | M0-36 Web scaffold | Eleven of the rows in [7.1](#71-the-14-direct-packages), and [section 11](#11-node-and-npm-policy) | Every package in `web/package.json` is a row with the row's exact version; `npm ci --ignore-scripts` succeeds; `npm audit --omit=dev` reports no high or critical advisory |
-| M0-40 Playwright harness | The row `@playwright/test`, [section 8](#8-browser-download), and [13.1](#131-typesnode) for its files that use Node APIs | Only the downloads proposed in section 8 are installed; no system package is installed; `@types/node` is added only if the owner approves its row |
-| M0-41 Web and e2e CI jobs | The rows `@vitest/coverage-v8` and `actions/setup-node`, the browser command in [8.1](#81-the-browser-in-make-ci-and-in-ci), the Node line of [section 11](#11-node-and-npm-policy) and the audit rules in [7.4](#74-install-verify-and-audit) | The `web` job installs with scripts disabled; the `e2e` job installs the browser with the one command of 8.1; the full audit passes for the lockfile change |
-| M1-45 Accessibility scans | The row `@axe-core/playwright` and the audit rules in [7.4](#74-install-verify-and-audit) | The package and version equal the row; the full audit passes for the lockfile change |
+| M0-40 Playwright harness | The row `@playwright/test`, the commands in [7.4](#74-install-verify-and-audit), [section 8](#8-browser-download), and [13.1](#131-typesnode) for the type check of `web/e2e/` | Only the downloads proposed in section 8 are installed; no system package is installed; `@types/node` is added only if the owner approves its row |
+| M0-41 Web and e2e CI jobs | The rows `@vitest/coverage-v8` and `actions/setup-node`, the browser command in [8.1](#81-the-browser-in-make-ci-and-in-ci), the Node line of [section 11](#11-node-and-npm-policy), and the commands and audit rules in [7.4](#74-install-verify-and-audit) | The `web` job installs with scripts disabled; the `e2e` job installs the browser with the one command of 8.1; the full audit passes for the lockfile change |
+| M1-45 Accessibility scans | The row `@axe-core/playwright`, and the commands and audit rules in [7.4](#74-install-verify-and-audit) | The package and version equal the row; the full audit passes for the lockfile change |
 
 Gate M0-17 reads the whole sheet. M0-26 (binary measurements) and M2-65 (cross-builds) read
 [6.3](#63-vetting-notes) for the set of modules linked on each platform.
@@ -83,17 +84,20 @@ For this sheet:
 For the tasks that work under it:
 
 9. M0-19 and M0-41: every `uses:` line in `.github/workflows/` matches a row of section 9, SHA and
-   comment. A test fails otherwise.
-10. M0-24: the requirements in `go.mod` equal the block in 6.1. `go mod verify` and `go mod tidy -diff`
-    exit 0. A test fails when `modernc.org/libc` is not `v1.80.1`. No Signalbox package imports
-    `github.com/google/uuid`.
+   comment. A test fails otherwise. M0-19: the `go` job runs `go mod verify` and `go mod tidy -diff` with
+   `GOFLAGS=-mod=readonly`, once `tasks/foundation-ci/spec.md` lists the step (6.4, rule 4).
+10. M0-24: the requirements in `go.mod` equal the block in 6.1. `go mod verify`, `go mod tidy -diff` and
+    the audit block of 6.4 exit 0. A test fails when `modernc.org/libc` is not `v1.80.1`. No Signalbox
+    package imports `github.com/google/uuid`.
 11. M0-36: `web/package.json` names only rows of 7.1 at their exact versions, has the `engines.node` of
-    section 11 and no range. `web/.npmrc` equals the block in 7.4. `npm ci --ignore-scripts` succeeds from
-    the committed lockfile. The three audit commands of 7.4 exit 0. The lockfile meets rule 4 of 7.4. It
-    was created at or after 2026-12-31T05:16Z, or the owner chose otherwise.
+    section 11 and no range. `web/.npmrc` equals the block in 7.4. `web/tsconfig.json` sets
+    `skipLibCheck: true` (13.1). `npm ci --ignore-scripts` succeeds from the committed lockfile. The
+    three audit commands of 7.4 exit 0. The lockfile meets rule 4 of 7.4. It was created at or after
+    2026-12-31T05:16Z, or the owner chose otherwise.
 12. M0-40: the lockfile gains `@playwright/test` 1.66.1, `playwright` and `playwright-core` and nothing
     else. The browser is installed with the command of 8.1. No system package is installed. The task notes
-    say whether Playwright started the headless shell on the developer machine.
+    say whether Playwright started the headless shell on the developer machine. `make typecheck` reads no
+    file under `web/e2e/`, unless question 8 of section 18 added `@types/node`.
     `npm audit --audit-level=high` and `npm audit signatures` exit 0.
 13. M0-41: the `web` job installs with `npm ci --ignore-scripts`. The `e2e` job runs the command of 8.1
     before `make e2e`. `npm audit --audit-level=high` and `npm audit signatures` exit 0 for the lockfile
@@ -119,7 +123,8 @@ To check this sheet again on another day:
    curl -sS https://proxy.golang.org/modernc.org/sqlite/@v/v1.64.0.info
    ```
 
-4. Run the OSV request of 6.4. It returns `{"results":[{}]}`.
+4. Run the audit block of 6.4 in a module with the requirements of 6.1, which the repository is from M0-24
+   on. It prints one empty result for each module and exits 0.
 
 The checks that M0-08 ran on the two documents, with their results before and after, are in
 `tasks/M0-08/todo.md`. They compare every row with the registry answers saved on the check date, and the
@@ -155,8 +160,8 @@ them. It is not legal advice.
 
 | Profile | Pinned by | First install | Later installs | Verified by | Audited by |
 |---|---|---|---|---|---|
-| `go-module` | `go.mod` (exact versions) and `go.sum` (a hash of each module's files and of its `go.mod`, checked against `sum.golang.org`) | `go get modernc.org/sqlite@v1.64.0`, then `go mod tidy`, in M0-24. Downloading runs no code from a module: Go has no install scripts. | A build downloads what `go.mod` names. `-mod=readonly` is the default, so a build never changes `go.mod`. | `go mod verify`, and `go mod tidy -diff`, which exits non-zero when `go.mod` or `go.sum` would change | A query of the OSV database for each module ([6.4](#64-install-verify-and-audit)). No scanner is adopted; see question 5 in section 18. |
-| `npm-lockfile` | Exact versions in `web/package.json`, and `web/package-lock.json` (`lockfileVersion` 3, a sha512 of each tarball) | `npm install --package-lock-only --ignore-scripts` writes the lockfile and installs nothing. The lockfile diff is reviewed. Then `npm ci --ignore-scripts`. | `npm ci`. `web/.npmrc` disables scripts; CI passes `--ignore-scripts` as well. | `npm ci` stops when `package.json` and the lockfile disagree, and never writes either file | `npm audit --audit-level=high`, `npm audit --omit=dev --audit-level=high` and `npm audit signatures` ([7.4](#74-install-verify-and-audit)) |
+| `go-module` | `go.mod` (exact versions) and `go.sum` (a hash of each module's files and of its `go.mod`, checked against `sum.golang.org`) | `go get modernc.org/sqlite@v1.64.0`, then `go mod tidy`, in M0-24, once `internal/store` imports the driver ([6.4](#64-install-verify-and-audit)). Downloading runs no code from a module: Go has no install scripts. | A build downloads what `go.mod` names. `-mod=readonly` is the default, so a build never changes `go.mod`. | `go mod verify`, and `go mod tidy -diff`, which exits non-zero when `go.mod` or `go.sum` would change | The audit block of [6.4](#64-install-verify-and-audit): one OSV request with every module, and a pass rule. No scanner is adopted; see question 5 in section 18. |
+| `npm-lockfile` | Exact versions in `web/package.json`, and `web/package-lock.json` (`lockfileVersion` 3, a sha512 of each tarball) | `npm install --package-lock-only --ignore-scripts` writes the lockfile and installs nothing. The lockfile diff is reviewed. Then `npm ci --ignore-scripts`. | `npm ci --ignore-scripts` while the manifest is unchanged. To add or change a package, the sequence of [7.4](#74-install-verify-and-audit) again. `web/.npmrc` disables scripts as well. | `npm ci` stops when `package.json` and the lockfile disagree, and never writes either file | `npm audit --audit-level=high`, `npm audit --omit=dev --audit-level=high` and `npm audit signatures` ([7.4](#74-install-verify-and-audit)) |
 | `browser-download` | The version of `@playwright/test` in the lockfile. `playwright-core` 1.66.1 carries `browsers.json`, which names the browser revision. The archive itself is not hash-checked ([section 8](#8-browser-download)). | `npx playwright install --only-shell chromium`, in M0-40. Never with `--with-deps` on a developer machine. | The same command. It does nothing when the browser directory is already complete. | The smoke test of M0-40 starts the browser | Nothing separate: the revision changes only with the `@playwright/test` row |
 | `action-sha` | The 40-hex commit SHA in the workflow file, with the tag in a trailing comment | The runner fetches the action when a job starts. Nothing is stored in the repository. | The same | The `repocheck` test of M0-19 compares every `uses:` line with [section 9](#9-github-actions) | When a pin changes: resolve the new tag with `git ls-remote` and read the changes between the two commits |
 | `system-tool` | Not pinned by the repository | A developer or user installs it with the system's package manager. CI takes it from the runner image or from a `setup-*` action. | The same | The task that first needs it records `<tool> --version` in its notes; `engine-strict` checks Node | The system's package manager |
@@ -164,7 +169,7 @@ them. It is not legal advice.
 ### 5.3 How the facts were checked
 
 The check date in this sheet is 2026-12-26 Pacific time. Every version, licence, date and SHA below was
-read from its registry in the first two hours of 2026-12-27 UTC, from a Linux x86-64 machine. That is one
+read from its registry in the first three hours of 2026-12-27 UTC, from a Linux x86-64 machine. That is one
 day for every source in the table: no fact here is older. Requests were unauthenticated and carried only
 public package names and versions.
 
@@ -175,7 +180,7 @@ public package names and versions.
 | Go licences | The licence files of each module in that scratch module cache | Read |
 | npm versions, licences, publish times, engines, scripts, signatures | `https://registry.npmjs.org/<name>/<version>` and `https://registry.npmjs.org/<name>` | `curl` |
 | What the 14 packages resolve to | A lockfile-only resolution in a scratch directory | `npm install --package-lock-only --ignore-scripts` with npm 11.21.3, empty user and global configuration, its own cache |
-| Contents of `vite`, `playwright`, `playwright-core`, `@playwright/test`, `fsevents`, `tailwindcss`, `@vitejs/plugin-react`, `@biomejs/biome`, `@types/node` and `undici-types` | The tarballs the registry names | Downloaded to scratch, sha512 compared with the lockfile or the registry document, unpacked, never executed |
+| Contents of `vite`, `vitest`, `rolldown`, `@tailwindcss/vite`, `playwright`, `playwright-core`, `@playwright/test`, `fsevents`, `tailwindcss`, `@vitejs/plugin-react`, `@biomejs/biome`, `@types/node` and `undici-types` | The tarballs the registry names | Downloaded to scratch, sha512 compared with the lockfile or the registry document, unpacked, never executed |
 | Browser archives | `https://cdn.playwright.dev/…` | Listed with HTTP range requests; three files read. Not downloaded whole, not executed. |
 | GitHub Action SHAs, commit signatures, licences, inputs | `git ls-remote`, `https://api.github.com`, `https://raw.githubusercontent.com` | Read-only, unauthenticated |
 | Advisories | npm's advisory service, `https://api.osv.dev/v1/querybatch`, `https://www.sqlite.org/cves.html` | `npm audit --package-lock-only`, `curl` |
@@ -302,7 +307,9 @@ with it. No task in M0 to M2 publishes one; ADR-0026 (M2-65) owns that question.
 
 ### 6.4 Install, verify and audit
 
-M0-24 runs these from the repository root. They were run in the scratch module on the check date:
+M0-24 runs these from the repository root, after a file in `internal/store` imports `modernc.org/sqlite`.
+Without that import `go mod tidy` removes the driver and every other requirement again; a scratch module
+went from ten requirements to none. The commands were run in the scratch module on the check date:
 
 ```sh
 go get modernc.org/sqlite@v1.64.0
@@ -323,27 +330,45 @@ Rules:
    against.
 3. The driver and `modernc.org/libc` change together, in one commit, to the pair that the new driver's
    `go.mod` names.
-4. CI runs `go mod verify` and `go mod tidy -diff` on every build and sets `GOFLAGS=-mod=readonly`. Where
-   in the `go` job they run is `tasks/foundation-ci/spec.md`'s to say.
+4. `go mod verify` and `go mod tidy -diff` belong in CI on every build, with `GOFLAGS=-mod=readonly`:
+   finding V2-30 asks for "module verification and read-only module mode in CI". The plan gives the step to
+   no task. M0-19's card lists `fmt-check`, `vet`, `test`, `build` and `test-nocgo`, and neither it nor its
+   outline names the module checks. This sheet asks for them in the `go` job; `tasks/foundation-ci/spec.md`
+   (M0-09) lists the jobs and settles it. Until then only M0-24 runs them. Both exit 0 with that `GOFLAGS`,
+   in the scratch module and in a module that has no requirement yet, as at M0-19.
 5. Under default (a) there is no Go developer tool that is a module. If one is approved later, it is
    recorded with `go get -tool` and its own `-modfile`, so that the product's `go.mod` and `go.sum` do not
    change. Both flags exist in Go 1.27.5 (`go help get`, `go help build`); the combination was not run.
 
-Audit. The Go toolchain has no vulnerability command. The check on the date of this sheet was one request
-to the OSV database with every module of `go list -m all` in it. This is the same request for one module,
-and it returns `{"results":[{}]}` when there is no advisory:
+Audit. The Go toolchain has no vulnerability command. The audit is one request to the OSV database with
+every module of `go list -m all` except Signalbox itself. From the repository root, in `bash`:
 
 ```sh
-curl -sS -X POST -H 'Content-Type: application/json' \
-  -d '{"queries":[{"package":{"ecosystem":"Go","name":"modernc.org/sqlite"},"version":"1.64.0"}]}' \
-  https://api.osv.dev/v1/querybatch
+queries=$(go list -m -f '{{if not .Main}}{"package":{"ecosystem":"Go","name":"{{.Path}}"},"version":"{{.Version}}"}{{end}}' all | paste -sd, -)
+clean=$(go list -m -f '{{if not .Main}}{}{{end}}' all | paste -sd, -)
+answer=$(curl -sS -X POST -H 'Content-Type: application/json' \
+  -d "{\"queries\":[$queries]}" https://api.osv.dev/v1/querybatch)
+printf '%s\n' "$answer"
+test -n "$queries" && test "$answer" = "{\"results\":[$clean]}"
 ```
 
-`go mod verify` and `go mod tidy -diff` block M0-24 and CI. The OSV query blocks a change of a Go row: an
-advisory in its answer stops the task until the owner has decided. The query is repeated whenever a Go row
-changes ([section 15](#15-changing-the-sheet-after-approval)). That is not an audit on every CI build,
-which the Engineering Playbook asks for in section 2.5. Closing the gap needs one more tool row; it is
-question 5 in section 18.
+Pass rule: the answer holds as many results as there are modules, 25 for the rows of 6.1 and 6.2, and every
+one is `{}`. The last line tests that, so the exit status of the block is the gate. The exit status of
+`curl` is not: it is 0 when advisories are found. The results come in the order of `go list -m all`; one with
+a `vulns` list names the advisories of the module at that place.
+
+| Run of this block | Result |
+|---|---|
+| The scratch module with the 25 modules | 25 empty results, exit 0 |
+| A scratch module that requires `golang.org/x/net` v0.1.0, as a control | 41 advisories in its 4 modules, 38 of them for `golang.org/x/net`; exit 1 |
+| A directory without a `go.mod` | Exit 1 |
+
+`go mod verify` and `go mod tidy -diff` block M0-24, and also CI once the step of rule 4 exists. The
+audit block blocks M0-24 and every change of a Go row: an advisory in its answer stops the task until the
+owner has decided. It is repeated whenever a Go row changes ([section
+15](#15-changing-the-sheet-after-approval)). That is not an audit on every CI build, which the
+Engineering Playbook asks for in section 2.5. Closing the gap needs one more tool row; it is question 5
+in section 18.
 
 ## 7. npm packages
 
@@ -525,7 +550,9 @@ audit-level=high
 | `min-release-age=7` | When npm chooses versions, it chooses only versions published more than 7 days ago | npm's configuration reference, and the runs in [section 11](#11-node-and-npm-policy) |
 | `audit-level=high` | `npm audit` exits non-zero only for a high or critical advisory | npm's configuration reference |
 
-The commands, from `web/`. M0-36 runs the first two once; every later install is `npm ci`:
+The commands, from `web/`. They create the lockfile and they also change it. M0-36 runs them for its eleven
+packages. M0-40, M0-41 and M1-45 each add their one line to `web/package.json` by hand and then run the
+same five. The diff of the lockfile is read after the first command, before the second installs anything:
 
 ```sh
 npm install --package-lock-only --ignore-scripts
@@ -535,9 +562,13 @@ npm audit --omit=dev --audit-level=high
 npm audit signatures
 ```
 
+Every install that does not change the manifest is `npm ci --ignore-scripts` alone. `npm ci` cannot take in
+a new package: it stops when `package.json` and the lockfile disagree.
+
 | Command | Run for this sheet? | Result |
 |---|---|---|
 | `npm install --package-lock-only --ignore-scripts` | Yes, in a scratch directory | Exit 0; a lockfile with 147 packages |
+| The same, after one line was added to `package.json` by hand | Yes, in scratch, once each for `@playwright/test`, `@vitest/coverage-v8` and `@axe-core/playwright`, with the `.npmrc` above and a lockfile without that package | `npm ci --dry-run` first stopped with `EUSAGE` and left the lockfile alone. Then the command exited 0 and `npm ci --dry-run` passed. No version of another package changed; each result equals the full lockfile byte for byte. |
 | `npm ci --ignore-scripts` | Only as `npm ci --dry-run --ignore-scripts` | Exit 0; it would add 75 packages on Linux x86-64. A real install is unverified. |
 | `npm audit --audit-level=high` | As `npm audit --package-lock-only --audit-level=high` | `found 0 vulnerabilities` |
 | `npm audit --omit=dev --audit-level=high` | As above, with `--package-lock-only` | `found 0 vulnerabilities` |
@@ -560,7 +591,8 @@ Rules:
 
 1. `web/package.json` is written by hand. No remote scaffolder (`npm create …`) is run.
 2. Every direct dependency is an exact version.
-3. The lockfile is created without installing, its diff is read, and only then are packages installed.
+3. The lockfile is created and changed without installing, its diff is read, and only then are packages
+   installed.
 4. M0-36 asserts on the lockfile: every `resolved` value starts with `https://registry.npmjs.org/`, and
    every entry that has a `resolved` value has an `integrity` value that starts with `sha512-`.
 5. `web/package.json` does not rely on `pre` or `post` scripts. They do not run.
@@ -756,7 +788,7 @@ These are the values.
 | Lockfile | `web/package-lock.json`, committed, `lockfileVersion` 3 |
 | `engines.node` | `^22.12.0 \|\| ^24.0.0 \|\| >=26.0.0` |
 | Enforcement | `engine-strict=true` in `web/.npmrc` |
-| Install command | `npm ci`, everywhere after the first install |
+| Install command | `npm ci --ignore-scripts` for every install that does not change the manifest; the sequence of [7.4](#74-install-verify-and-audit) for one that does |
 | Scripts | Disabled: `ignore-scripts=true` |
 | Release-age window | 7 days: `min-release-age=7` |
 | Audit threshold | High: `audit-level=high` |
@@ -794,6 +826,12 @@ On the check date 33 of the 147 lockfile entries were younger than seven days: `
 16 platform packages, `magic-string`, `@vitejs/plugin-react`, `tinybench`, `@biomejs/biome` and its 10
 platform packages, and `@oxc-project/types`. The youngest is `vite` 8.4.6. It is seven days old at
 2026-12-31T05:15:29Z.
+
+Why seven days: finding V2-30 asks for a cool-down and names no length, so the length is a judgement of
+this sheet and not a measured value. The window helps only if somebody else notices a bad release and has it
+withdrawn before it ends. Seven days always hold five weekdays. Three days can fall on a weekend or a
+holiday, as they do now: `vite` 8.4.6 came out on 24 December. The price is the wait, here about four days
+for M0-36 and for every web task after it. A shorter window is question 3 in section 18.
 
 Rule: M0-36 creates the lockfile at or after 2026-12-31T05:16Z. If it is reached earlier, it is blocked
 until then and continues with work that does not need the lockfile. It does not remove the
@@ -849,28 +887,39 @@ renderer, list windowing) is its own small pull request with tests first.
 ### 13.1 `@types/node`
 
 `@types/node` is not in the baseline. The default of decision D-03 is 14 npm packages, and the plan's list
-(section 4) leaves this one out: M0-36 needs no Node API, because its Vite configuration uses none.
+(section 4) leaves this one out.
+
+M0-36 does not need it, on one condition: `web/tsconfig.json` sets `skipLibCheck: true`. Its
+`vite.config.ts` uses no Node API, but it imports the types of Vite, whose own type file begins with
+`/// <reference types="node" />` and imports `node:http`, `node:http2` and others. The setting leaves errors
+inside type files (`.d.ts`) unreported. With it the planned configuration passes; without it `tsc` asks for
+`@types/node`. The price is that a real mistake in a package's type file is not reported either. M0-36 stops
+and asks only if an error remains with the setting on.
 
 M0-40 does need Node APIs. Its global setup starts the built binary and creates a temporary data directory.
 That does not stop its tests from running, since Playwright "does not check the types and will run tests
 even if there are non-critical TypeScript compilation errors"
 (`https://playwright.dev/docs/test-typescript`). It does limit the type check. The TypeScript 7.1.2
-compiler, with `--strict` and `--module esnext`, gave this on two small files beside the unpacked
-`@playwright/test` 1.66.1:
+compiler, with `--strict` and `--module esnext`, gave this on small files beside the unpacked packages at
+the versions of 7.1:
 
 | File | `@types/node` | `skipLibCheck: true` | `skipLibCheck: false` |
 |---|---|---|---|
+| `vite.config.ts` as M0-36 plans it, with `vitest/config`, `@vitejs/plugin-react` and `@tailwindcss/vite` | absent | exit 0 | exit 2, 110 errors, all in type files of packages; 46 are `TS2591` and ask for `@types/node`. 16 are `TS2307`, for packages the scratch tree lacked. |
 | A test file that imports only `@playwright/test` | absent | exit 0 | exit 2, 100 errors, in Playwright's own type files |
 | A setup file that imports `node:child_process`, `node:fs/promises`, `node:os` and `node:path` | absent | exit 2, `TS2591: Cannot find name 'node:child_process'` and four more | exit 2, the same five errors |
+| A test file that imports such a setup file, with the setup file in the tsconfig's `exclude` | absent | exit 2, the same five errors, in the setup file | exit 2, 105 errors, those five among them |
 | Both files | 26.6.12, with `node` in the tsconfig's `types` | exit 0 | exit 0 |
 | Both files | 26.6.12, without that `types` entry | exit 2, 5 errors | exit 2, 105 errors |
 
 So until the owner approves the package:
 
-1. M0-40 keeps each file that uses a Node API out of the tsconfig that `make typecheck` reads. The other
-   files under `web/e2e/` can stay in it when `skipLibCheck` is `true`. Biome checks all of them.
+1. M0-40 keeps all of `web/e2e/` out of the tsconfig that `make typecheck` reads, as its card says. Leaving
+   out only the files that use Node APIs is not enough: `tsc` follows imports and checks an imported file
+   even when `exclude` names it, and `web/e2e/harness.spec.ts` tests the server helper. Biome checks the
+   whole directory. M1-45's tests in `web/e2e/` fall under the same rule.
 2. No agent adds the package. No file declares its own substitute types for Node modules.
-3. The gap is written in M0-40's notes: a type error in the setup file is found only when the suite runs.
+3. The gap is written in M0-40's notes: a type error under `web/e2e/` is found only when the suite runs.
 
 If the owner approves it (question 8 in section 18), this is the row. It is not one of the 51:
 
@@ -940,7 +989,7 @@ that is needed.
 |---|---|---|
 | 1 | A real `npm ci --ignore-scripts` from the lockfile, on Linux and on macOS | M0-36 on Linux. On macOS, the scheduled job of M2-65 if its `make test` installs the web packages; otherwise the first developer on macOS. |
 | 2 | `npm audit signatures` on the installed packages | M0-36 |
-| 3 | That `tsc --noEmit` of TypeScript 7.1.2 accepts the scaffold | M0-36 |
+| 3 | That `tsc --noEmit` of TypeScript 7.1.2 accepts the scaffold. The planned `vite.config.ts` passes with `skipLibCheck: true` in a scratch tree that lacked some transitive packages ([13.1](#131-typesnode)). | M0-36 |
 | 4 | That Vite's file watching works on macOS with `fsevents` installed and scripts disabled | The first developer who runs the dev server on macOS. The scheduled macOS job of M2-65 runs `make test`, not the dev server. |
 | 5 | What an npm older than 11.10.0 does with the `min-release-age` line, and `npm ci` on Node 22.12 | M0-36, if the owner wants Node 22 exercised; no CI job runs it |
 | 6 | That Playwright itself starts the headless shell on the Arch-based developer machine. The shell runs there when started directly ([8.1](#81-the-browser-in-make-ci-and-in-ci)). | M0-40 |
@@ -957,7 +1006,25 @@ that is needed.
 
 ## 18. Decisions asked of the owner at gate M0-17
 
-Each has a default, and the plan is written on the defaults. Gate M0-17 records the owner's answers.
+The plan, section 1, holds a standing approval of 2026-12-26 with the session's reading of it. That reading
+covers the approval list in plan section 4 and the default of each decision. This sheet goes further in
+places, so the 51 rows fall into three groups. The sort is an aid for the gate, which decides; this sheet
+records no approval.
+
+| Group | Names | What gate M0-17 needs |
+|---|---|---|
+| Named in plan section 4, at the version or range it gives, if it gives one: 21 rows | `modernc.org/sqlite`, `modernc.org/libc`; `react`, `react-dom`, `vite`, `@vitejs/plugin-react`, `tailwindcss`, `@tailwindcss/vite`, `typescript`, `@types/react`, `@types/react-dom`, `vitest`, `@biomejs/biome`, `@playwright/test`, `@axe-core/playwright`; the tools `go`, `gcc`, `node`, `npm`, `git`, `gh` | The record quotes the standing approval and names plan section 1 as its reading |
+| Covered by the wording of plan section 4, with the exact pin added by this sheet: 15 rows | `@vitest/coverage-v8`: the version. `actions/checkout`, `actions/setup-go`, `actions/setup-node`: the tag and the SHA. `chromium-headless-shell`: which Chromium build (question 4), and its version. The ten other modules in the driver's `go.mod`, with their versions: `modernc.org/mathutil`, `modernc.org/memory`, `modernc.org/fileutil`, `golang.org/x/sys`, `github.com/dustin/go-humanize`, `github.com/google/uuid`, `github.com/google/pprof`, `github.com/remyoudompheng/bigfft`, `github.com/mattn/go-isatty`, `github.com/ncruces/go-strftime` | Each pin written out in full and marked "pinned after the approval was given", so that the owner can object |
+| Outside the wording of plan section 4: 15 rows | The 13 modules that only the module graph names: `github.com/hashicorp/golang-lru/v2`, `golang.org/x/mod`, `golang.org/x/sync`, `golang.org/x/tools`, `modernc.org/cc/v4`, `modernc.org/ccgo/v4`, `modernc.org/gc/v2`, `modernc.org/gc/v3`, `modernc.org/goabi0`, `modernc.org/opt`, `modernc.org/sortutil`, `modernc.org/strutil`, `modernc.org/token`. `ffmpeg`, which comes with the browser install. `make` (question 6). | The owner's own words |
+
+The questions divide in the same way. Questions 1 and 2 are the default of D-03, and question 8 follows plan
+section 4, which leaves `@types/node` out. D-03 does not name the defaults of the other five, so each needs
+the owner's own answer: 3 (the seven-day window, which holds M0-36 back until 2026-12-31), 4 (the headless
+shell only), 5 (no Go audit on every CI build, against the playbook), 6 (GNU Make) and 7 (Node 26 in CI).
+Settings that bring in nothing, such as `engine-strict` or the oldest npm that may change the lockfile, are
+not in the groups; the owner can object to any of them in the same record.
+
+Each question has a default, and the plan is written on the defaults. Gate M0-17 records the owner's answers.
 
 | # | Question | Default | What changes otherwise |
 |---|---|---|---|
@@ -968,7 +1035,7 @@ Each has a default, and the plan is written on the defaults. Gate M0-17 records 
 | 5 | A vulnerability scanner for the Go modules? | None. The OSV query of 6.4 runs when a Go row changes. | `golang.org/x/vuln/cmd/govulncheck` v1.11.0 (licence not read) as a CI-only tool gives an audit on every build, as playbook section 2.5 asks. It needs a row and the tool handling of 6.4, rule 5. |
 | 6 | GNU Make, which the plan uses and its list does not name | Approved as a tool, as in 10.2 | Striking it means M0-45's `Makefile` and every `make` call in CI are replanned |
 | 7 | The Node line in CI | 26 | 24 is the other line that finding V4-08 allows. It bundles the same npm in its newest release. |
-| 8 | `@types/node` for the setup files of M0-40 | Not added. The files that use Node APIs are not type-checked. | One more development package, two lockfile entries, vetted in [13.1](#131-typesnode); `make typecheck` then covers all of `web/e2e/` |
+| 8 | `@types/node` for the setup files of M0-40 | Not added. Nothing under `web/e2e/` is type-checked. | One more development package, two lockfile entries, vetted in [13.1](#131-typesnode); `make typecheck` then covers all of `web/e2e/` |
 
 ## 19. Traceability
 
