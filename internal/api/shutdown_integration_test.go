@@ -88,9 +88,16 @@ func TestShutdownWithRequests(t *testing.T) {
 				io.WriteString(w, "done")
 			}
 		}
-		s := testServer(t, Options{}, metaRow, route{method: "GET", path: "/api/v1/work", handler: work})
+		var idle *connection
+		late := make(chan string, 1)
+		askLate := func() {
+			_, body, err := idle.ask(askMeta)
+			late <- body + errorText(err)
+		}
+		s := testServer(t, Options{CloseStreams: []func(){askLate}}, metaRow,
+			route{method: "GET", path: "/api/v1/work", handler: work})
 		address := start(t, s)
-		idle := dialIdle(t, address)
+		idle = dialIdle(t, address)
 		silent := dial(t, address) // accepted before the request below, and has sent nothing yet
 		answer := make(chan string, 1)
 		go func() {
@@ -100,10 +107,13 @@ func TestShutdownWithRequests(t *testing.T) {
 		receive(t, entered, "the request in flight")
 
 		result := inBackground(t.Context(), s)
+		if got := receive(t, late, "the late request"); envelopeCode(t, got) != domain.ErrorCodeShuttingDown {
+			t.Errorf("request before the drain = %q, want the code %s", got, domain.ErrorCodeShuttingDown)
+		}
 		waitForDrain(t, idle)
-		if status, body, err := silent.ask(askMeta); err != nil || status != http.StatusServiceUnavailable ||
-			envelopeCode(t, body) != domain.ErrorCodeShuttingDown {
-			t.Errorf("request during the drain = %d %q %v, want 503 %s", status, body, err, domain.ErrorCodeShuttingDown)
+		// net/http itself refuses a request that comes during the drain.
+		if status, body, err := silent.ask(askMeta); err == nil {
+			t.Errorf("request during the drain = %d %q, want no answer", status, body)
 		}
 		if conn, err := net.Dial("tcp", address); err == nil {
 			conn.Close()

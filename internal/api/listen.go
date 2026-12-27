@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"net/netip"
+	"sync"
 )
 
 // ErrNotLoopback is the error for an address that other machines could reach, or
@@ -22,6 +24,9 @@ func (s *Server) Listen(address string) (net.Addr, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.stopping.Load() {
+		return nil, http.ErrServerClosed
+	}
 	if s.listener != nil {
 		return nil, errors.New("api: the server listens already")
 	}
@@ -29,11 +34,21 @@ func (s *Server) Listen(address string) (net.Addr, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.listener = listener
+	s.listener = onceListener{listener, sync.OnceValue(listener.Close)}
 	return listener.Addr(), nil
 }
 
-// Serve answers requests until the listener ends.
+// onceListener closes once. Shutdown and net/http both close it, and the error
+// of a second close would become the result of Shutdown.
+type onceListener struct {
+	net.Listener
+	close func() error
+}
+
+func (l onceListener) Close() error { return l.close() }
+
+// Serve answers requests until Shutdown begins, and then returns nil. That is
+// before the requests in flight are done, so wait for Shutdown to return.
 func (s *Server) Serve() error {
 	s.mu.Lock()
 	listener := s.listener
@@ -41,5 +56,18 @@ func (s *Server) Serve() error {
 	if listener == nil {
 		return errors.New("api: Serve needs a Listen before it")
 	}
-	return s.http.Serve(listener)
+	err := s.http.Serve(listener)
+	if s.stopping.Load() {
+		return nil
+	}
+	return err
+}
+
+func (s *Server) closeListener() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.listener == nil {
+		return nil
+	}
+	return s.listener.Close()
 }

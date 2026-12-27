@@ -8,6 +8,8 @@
 //	s := api.New(options)
 //	address, err := s.Listen("127.0.0.1:0")
 //	go s.Serve()
+//	...
+//	err = s.Shutdown(ctx)
 //
 // The contract is tasks/wire-contract-v1/routes.md.
 package api
@@ -17,6 +19,7 @@ import (
 	"net"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/vscarpenter/Signalbox/internal/clock"
@@ -33,14 +36,17 @@ const (
 	defaultWriteDeadline = 90 * time.Second
 )
 
-// Options is what the server needs from the rest of the daemon. Both fields are
-// required.
+// Options is what the server needs from the rest of the daemon. Clock and
+// ReportPanic are required.
 type Options struct {
 	Clock clock.Clock
+
 	// ReportPanic gets each panic of a handler, on the goroutine of its request.
 	// The text of a panic can hold anything, and it goes nowhere else.
 	ReportPanic func(PanicReport)
 
+	// CloseStreams and CloseLast are the closers of steps 2 and 4 of Shutdown,
+	// each called in this order. A closer that never returns blocks Shutdown.
 	CloseStreams []func()
 	CloseLast    []func() error
 }
@@ -53,7 +59,16 @@ type Server struct {
 	mu       sync.Mutex // guards listener
 	listener net.Listener
 
-	longLived context.Context
+	// longLived ends in step 2 of Shutdown. A handler of a stream or a long poll
+	// waits on it beside the context of its request, which outlives step 2.
+	longLived    context.Context
+	endLongLived context.CancelFunc
+	base         context.Context // the parent of the context of every request
+	cancelBase   context.CancelFunc
+
+	stopping atomic.Bool   // Shutdown was called
+	stopped  chan struct{} // closed when stopErr is set
+	stopErr  error         // the result of Shutdown
 }
 
 // New returns a server with the route table of the package. It panics when an
@@ -68,9 +83,9 @@ func newServer(options Options) *Server {
 	if options.Clock == nil || options.ReportPanic == nil {
 		panic("api: Options needs a Clock and a ReportPanic")
 	}
-	return &Server{
-		options:   options,
-		longLived: context.Background(),
+	s := &Server{
+		options: options,
+		stopped: make(chan struct{}),
 		// It has no WriteTimeout and no ReadTimeout. Either would end every
 		// stream and every long poll.
 		http: &http.Server{
@@ -81,12 +96,17 @@ func newServer(options Options) *Server {
 			DisableGeneralOptionsHandler: true,
 		},
 	}
+	s.longLived, s.endLongLived = context.WithCancel(context.Background())
+	s.base, s.cancelBase = context.WithCancel(context.Background())
+	s.http.BaseContext = func(net.Listener) context.Context { return s.base }
+	return s
 }
 
 // install puts the middleware around a router for table. The last line is the
 // first that a request meets.
 func (s *Server) install(table []route) {
 	handler := newRouter(table)
+	handler = s.refuseWhenStopping(handler)
 	handler = s.recoverPanics(handler)
 	handler = s.setWriteDeadline(handler)
 	s.http.Handler = handler

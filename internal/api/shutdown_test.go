@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"slices"
 	"sync"
@@ -55,7 +56,23 @@ func (r *record) all() []string {
 	return slices.Clone(r.steps)
 }
 
+// stuckListener cannot be closed.
+type stuckListener struct {
+	net.Listener
+	err error
+}
+
+func (l stuckListener) Close() error { return l.err }
+
 func TestShutdownWithoutRequests(t *testing.T) {
+	t.Run("should_return_the_error_when_the_listener_does_not_close", func(t *testing.T) {
+		s := testServer(t, Options{})
+		stuck := errors.New("the port stays open")
+		s.listener = stuckListener{err: stuck}
+		if err := s.Shutdown(t.Context()); !errors.Is(err, stuck) {
+			t.Errorf("error = %v, want %v", err, stuck)
+		}
+	})
 	t.Run("should_run_every_final_closer_when_one_fails", func(t *testing.T) {
 		first, third := errors.New("first"), errors.New("third")
 		var steps record

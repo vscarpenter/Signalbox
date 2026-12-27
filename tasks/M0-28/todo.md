@@ -45,8 +45,8 @@ The list with owners is in `spec.md`.
 - [x] Task spec, committed alone
 - [x] Part 1, routing and errors: stubs, tests, red run; then the code
 - [x] Part 1, server, listener, recovery: stubs, tests, red run; then the code
-- [ ] Part 1, shutdown: stubs, tests, red run; then the code
-- [ ] Part 2, request id and body limit: stubs, tests, red run; then the code
+- [x] Part 2, shutdown: stubs, tests, red run; then the code
+- [ ] Part 3, request id and body limit: stubs, tests, red run; then the code
 - [ ] Every rule broken on purpose in a copy, and a test notices
 - [ ] Project checks; self-review; staged diff inspected; commits
 
@@ -96,12 +96,31 @@ has no settings, and a panic is swallowed. Exit 1, 17 tests fail, among them:
 - `should_set_header_and_idle_timeouts_and_no_write_timeout_when_server_is_built`: `header timeout 0s, idle timeout 0s,
   want 5s and 2m0s`
 
+Step 3, the shutdown: `Shutdown` does nothing and returns no error. Exit 1, 14 tests fail, among them:
+
+- `should_run_shutdown_steps_in_order_when_a_long_request_is_open` and
+  `should_cancel_base_context_when_drain_deadline_passes`: `read of an idle connection = ... i/o timeout, want it closed
+  by the drain`
+- `should_answer_shutting_down_when_a_request_arrives_between_the_first_and_the_third_step`: `answer = "", want the code
+  SHUTTING_DOWN`
+- `should_return_when_a_handler_ignores_its_context`: `Shutdown = <nil>, want the error of the deadline`
+- `should_run_every_final_closer_when_one_fails`: `steps = [], want ["stream 1" "stream 2" "last 1" "last 2" "last 3"]`
+- `should_run_each_step_once_when_shutdown_is_called_again`: `error = <nil>, want the one of the closer`
+- `should_refuse_to_listen_when_shutdown_has_begun`: `Listen = 127.0.0.1:46397, <nil>, want http: Server closed`
+
+The first run with the code showed that one test expected something `net/http` does not do:
+`should_finish_in_flight_request_and_refuse_new_ones_when_shutdown_starts` sent a request during the drain and got no
+answer in place of the envelope. The spec was corrected in a commit of its own, and then the test. One test was added
+later, before its code: `should_return_the_error_when_the_listener_does_not_close`, `error = <nil>, want the port stays
+open`.
+
 ## Green run
 
 The same command after the commit with the code, exit 0:
 
 - Step 1: all tests pass.
 - Step 2: all tests of both tiers pass.
+- Step 3: all tests of both tiers pass, also with `-count=40`.
 
 ## Open decisions
 
@@ -109,8 +128,8 @@ The same command after the commit with the code, exit 0:
 
 ## Last verified state
 
-Steps 1 and 2 of part 1: the tests of both tiers pass under the race detector.
+Parts 1 and 2: the tests of both tiers pass under the race detector.
 
 ## Next action
 
-Part 1: the shutdown.
+Part 3: the request id and the body limit.
