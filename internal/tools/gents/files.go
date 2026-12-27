@@ -33,3 +33,14 @@ func replaceFile(path string, content []byte) error {
 	}
 	return os.Rename(temp.Name(), path)
 }
+
+// driftError is a stub.
+type driftError struct{ line int }
+
+func (e *driftError) Error() string { return "" }
+
+// check is a stub.
+func check(path string, registry domain.WireRegistry) error { return nil }
+
+// compare is a stub.
+func compare(path string, committed, generated []byte) error { return nil }

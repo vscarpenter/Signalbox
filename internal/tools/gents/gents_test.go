@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json/jsontext"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -387,6 +388,82 @@ func TestOut(t *testing.T) {
 	})
 }
 
+func TestCheck(t *testing.T) {
+	t.Run("should_report_no_drift_when_committed_file_matches_the_real_registry", func(t *testing.T) {
+		if err := check("../../../web/src/types/api.ts", domain.WireContract()); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Run("should_fail_gen_check_when_a_go_field_is_added_without_regenerating", func(t *testing.T) {
+		before := domain.WireRegistry{Structs: []domain.WireStruct{{Type: reflect.TypeFor[Owner]()}}}
+		type Owner struct {
+			Name string  `json:"name"`
+			Team *string `json:"team"`
+		}
+		after := domain.WireRegistry{Structs: []domain.WireStruct{{Type: reflect.TypeFor[Owner]()}}}
+		path := filepath.Join(t.TempDir(), "api.ts")
+		committed := generated(t, before)
+		writeFile(t, path, committed)
+
+		if status, message := call(before, "-check", path); status != 0 || message != "" {
+			t.Errorf("before: exit status %d, message %q, want 0 and none", status, message)
+		}
+		status, message := call(after, "-check", path)
+		if status != 1 {
+			t.Errorf("after: exit status %d, want 1", status)
+		}
+		wantParts(t, message, path, "line 6", `"}"`, `"  team: string | null;"`, `run "make gen"`)
+		if drift, ok := errors.AsType[*driftError](check(path, after)); !ok || drift.line != 6 {
+			t.Errorf("drift = %+v, want one at line 6", drift)
+		}
+		wantOnlyFile(t, path, committed)
+	})
+	t.Run("should_fail_gen_check_when_the_file_is_missing", func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "api.ts")
+		if status, message := call(smallContract(), "-check", path); status != 1 || !strings.Contains(message, path) {
+			t.Errorf("exit status %d, message %q, want 1 and one that names %s", status, message, path)
+		}
+		wantEmpty(t, dir)
+	})
+	t.Run("should_leave_no_temporary_file_when_the_check_ends", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "api.ts")
+		writeFile(t, path, "old text\n")
+		temporary := t.TempDir()
+		t.Setenv("TMPDIR", temporary)
+		unsupported := registryOf(reflect.TypeFor[[]Owner]())
+		for _, registry := range []domain.WireRegistry{smallContract(), unsupported} {
+			if err := check(path, registry); err == nil {
+				t.Error("error = nil, want one")
+			}
+			wantEmpty(t, temporary)
+		}
+		wantOnlyFile(t, path, "old text\n")
+	})
+}
+
+func TestDriftMessage(t *testing.T) {
+	t.Run("should_name_the_first_differing_line_when_files_differ", func(t *testing.T) {
+		for _, test := range []struct{ name, committed, generated, want string }{
+			{"changed", "a\nb\nc\n", "a\nx\ny\n", `at line 2: the file has "b", the Go types give "x"`},
+			{"file ends early", "a\n", "a\nb\n", `at line 2: the file has "", the Go types give "b"`},
+			{"file goes on", "a\nb\n", "a\n", `at line 2: the file has "b", the Go types give ""`},
+			{"no newline at the end", "a\nb", "a\nb\n", `at line 3: the file has no such line, the Go types give ""`},
+			{"one newline too many", "a\n\n", "a\n", `at line 3: the file has "", the Go types give no such line`},
+			{"other line ends", "a\r\nb\r\n", "a\nb\n", `at line 1: the file has "a\r", the Go types give "a"`},
+			{"empty", "", "a\n", `at line 1: the file has "", the Go types give "a"`},
+		} {
+			err := compare("api.ts", []byte(test.committed), []byte(test.generated))
+			if err == nil || !strings.Contains(err.Error(), "api.ts differs from the Go types "+test.want+";") {
+				t.Errorf("%s: error %v, want one that holds %s", test.name, err, test.want)
+			}
+		}
+		if err := compare("api.ts", []byte("a\nb\n"), []byte("a\nb\n")); err != nil {
+			t.Errorf("equal files: %v", err)
+		}
+	})
+}
+
 func TestWrongCalls(t *testing.T) {
 	t.Run("should_exit_1_and_write_nothing_when_the_call_is_wrong", func(t *testing.T) {
 		dir := t.TempDir()
@@ -394,6 +471,8 @@ func TestWrongCalls(t *testing.T) {
 		for _, args := range [][]string{
 			{},
 			{"-out", ""},
+			{"-check", ""},
+			{"-out", path, "-check", path},
 			{"-out", path, "more"},
 			{"-out", path, "-unknown"},
 		} {
@@ -402,9 +481,7 @@ func TestWrongCalls(t *testing.T) {
 				t.Errorf("%q: exit status %d, message %q, want 1 and the usage", args, status, message)
 			}
 		}
-		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
-			t.Errorf("the directory holds %v, %v, want nothing", entries, err)
-		}
+		wantEmpty(t, dir)
 	})
 }
 
@@ -464,6 +541,13 @@ func wantNoOtherFile(t *testing.T, path string) {
 	}
 	if len(entries) != 1 || entries[0].Name() != filepath.Base(path) {
 		t.Errorf("the directory holds %v, want only %s", entries, filepath.Base(path))
+	}
+}
+
+func wantEmpty(t *testing.T, dir string) {
+	t.Helper()
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Errorf("the directory holds %v, %v, want nothing", entries, err)
 	}
 }
 

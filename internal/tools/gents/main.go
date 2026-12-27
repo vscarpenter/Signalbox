@@ -21,8 +21,13 @@ func run(args []string, registry domain.WireRegistry, stderr io.Writer) int {
 	flags := flag.NewFlagSet("gents", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	out := flags.String("out", "", "write the types to the file at `path`")
+	checked := flags.String("check", "", "fail unless the file at `path` holds what -out would write")
 	if err := flags.Parse(args); err != nil {
 		return 1 // Parse has printed the error and the usage
+	}
+	if *checked != "" {
+		check(*checked, registry)
+		return 0
 	}
 	if *out == "" || flags.NArg() > 0 {
 		flags.Usage()
