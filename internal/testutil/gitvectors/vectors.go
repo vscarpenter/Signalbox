@@ -97,8 +97,10 @@ var vectors = []Vector{
 	{ID: "V11", Condition: "index_entries_are_racily_clean", Programs: []string{"V11"},
 		Control: [][]string{{"diff-files", "--name-only"}}, plant: plantRacyEntries},
 	{ID: "V12", Condition: "a_promisor_object_is_missing", Programs: []string{"V12"},
-		Control: [][]string{{"diff-tree", "-r", "--numstat", BaseRef, "HEAD"}},
-		plant:   plantPromisor},
+		Control: numstat, plant: func(r *Repository) {
+			r.promisor("ssh://host.invalid/owner/name.git")
+			r.config(mainWorktree, "core.sshCommand", r.command("V12"))
+		}},
 	{ID: "V13", Condition: "show_signature_is_set", Programs: []string{"V13"},
 		Control: [][]string{{"log", "-1"}}, plant: plantSignature},
 	{ID: "V14", Condition: "a_worktree_holds_a_planted_bare_repository", Programs: []string{"V14"},
@@ -256,20 +258,6 @@ func plantRacyEntries(r *Repository) {
 	}
 	r.attributes("* filter=V11")
 	r.config(mainWorktree, "filter.V11.clean", r.command("V11"))
-}
-
-// plantPromisor removes the old content of a changed file, of a committed
-// rename and of a staged one, and names a remote that could have it. The ssh
-// command is the planted program, and the host does not exist.
-func plantPromisor(r *Repository) {
-	for _, name := range []string{"committed.txt", "old name.txt", "staged away.txt"} {
-		id := strings.TrimSpace(string(r.Git(mainWorktree, "rev-parse", BaseRef+":"+name)))
-		r.check(os.Remove(r.Path("repo/.git/objects/" + id[:2] + "/" + id[2:])))
-	}
-	r.config(mainWorktree, "remote.origin.url", "ssh://host.invalid/owner/name.git")
-	r.config(mainWorktree, "remote.origin.promisor", "true")
-	r.config(mainWorktree, "extensions.partialClone", "origin")
-	r.config(mainWorktree, "core.sshCommand", r.command("V12"))
 }
 
 // plantSignature gives the last commit of each worktree a signature. git checks

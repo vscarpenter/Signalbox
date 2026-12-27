@@ -30,6 +30,8 @@ const stagedWithRenames = "diff-index --cached -M -l1000 --raw -z"
 var shadowDirectory = strategy{
 	name: "A", rows: shadowRows,
 	open: openShadow, content: contentInPlace, staged: stagedWithRenames, names: shadowNames, counts: shadowCounts,
+	missing: []string{
+		"A10: 128", "A6: 128", "G12: 128", "G13: 128", "G14: 128", "G15: 128", "G17: 128", "G21: 128"},
 }
 
 // shadowForContent is A with one change: no command that reads the content of a
@@ -40,6 +42,8 @@ var shadowForContent = strategy{
 	name: "A+", rows: shadowRows,
 	open: openShadow, content: (*collector).inShadow, staged: "diff-index --cached --raw -z",
 	names: shadowNames, counts: shadowCounts,
+	missing: []string{
+		"A10: 128", "A5: 128", "A6: 128", "G12: 128", "G13: 128", "G14: 128", "G15: 128", "G21: 128"},
 }
 
 // privateIndex is strategy D of that section: the commands that read the
@@ -47,6 +51,7 @@ var shadowForContent = strategy{
 var privateIndex = strategy{
 	name: "D", rows: slices.Concat(inPlaceRows, []string{"G19", "G20"}),
 	open: func(*collector, *worktree) {}, content: contentInPlace, staged: stagedWithRenames, names: privateIndexNames,
+	missing: []string{"G12: 128", "G13: 128", "G14: 128", "G15: 128", "G17: 128", "G21: 128"},
 }
 
 func contentInPlace(c *collector, row string, w *worktree, args ...string) []byte {
@@ -68,7 +73,7 @@ func (c *collector) inShadow(row string, w *worktree, args ...string) []byte {
 	env := proc.GitEnv{
 		CeilingDirectories: filepath.Dir(w.root), Dir: dir, WorkTree: w.root, IndexFile: filepath.Join(dir, "index"),
 	}
-	return c.run(row, w.root, env, slices.Concat(globalFlags, w.copied, args)...)
+	return c.run(row, w.root, env, slices.Concat(c.flags, w.copied, args)...)
 }
 
 func openShadow(c *collector, w *worktree) {
@@ -78,7 +83,7 @@ func openShadow(c *collector, w *worktree) {
 		w.copied = append(w.copied, "-c", strings.Replace(setting, "\n", "=", 1))
 	}
 	if _, err := os.Stat(c.shadow(w)); err != nil {
-		c.run("A1", c.data, proc.GitEnv{}, slices.Concat(globalFlags,
+		c.run("A1", c.data, proc.GitEnv{}, slices.Concat(c.flags,
 			[]string{"init", "--quiet", "--bare", "--template=", c.shadow(w)})...)
 		info := filepath.Join(c.shadow(w), "objects", "info")
 		c.check(os.MkdirAll(info, 0o700))
@@ -135,7 +140,7 @@ func privateIndexNames(c *collector, w *worktree) {
 func (c *collector) withIndex(row string, w *worktree, index string, args ...string) []byte {
 	c.t.Helper()
 	env := proc.GitEnv{CeilingDirectories: filepath.Dir(w.root), IndexFile: index}
-	return c.run(row, w.root, env, slices.Concat(globalFlags, args)...)
+	return c.run(row, w.root, env, slices.Concat(c.flags, args)...)
 }
 
 // copyIndex copies the index of a worktree into the data directory and gives

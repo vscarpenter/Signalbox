@@ -175,16 +175,22 @@ func (r *Repository) walk(visit func(path string, info fs.FileInfo)) {
 // GitProgram returns the program that proc.Spec takes as Path. It is a script
 // that runs git with the variables that keep the configuration of this machine
 // out: those that internal/proc does not pass, and a HOME in the fixture in
-// place of the one that it does.
-func (r *Repository) GitProgram() string {
+// place of the one that it does. More variables, as "NAME=value", go before all
+// others.
+func (r *Repository) GitProgram(more ...string) string {
 	r.t.Helper()
 	git, err := proc.Find(proc.Git)
 	r.check(err)
 	home := filepath.Dir(r.Path(operatorConfig))
-	return r.script("bin/git", "export "+strings.Join([]string{
+	lines := []string{"export " + strings.Join([]string{
 		"HOME=" + quoted(home), "XDG_CONFIG_HOME=" + quoted(filepath.Join(home, ".config")),
 		"GIT_CONFIG_GLOBAL=" + quoted(r.globalConfig), "GIT_CONFIG_NOSYSTEM=1", "GIT_ATTR_NOSYSTEM=1",
-	}, " "), "exec "+quoted(git)+` "$@"`)
+	}, " ")}
+	for _, variable := range more {
+		lines = append(lines, "export "+quoted(variable))
+	}
+	name := fmt.Sprintf("bin/run-git-%x", sha256.Sum256([]byte(strings.Join(more, "\n"))))
+	return r.script(name, append(lines, "exec "+quoted(git)+` "$@"`)...)
 }
 
 func (r *Repository) check(err error) {

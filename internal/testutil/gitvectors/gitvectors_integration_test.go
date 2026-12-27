@@ -41,7 +41,7 @@ func checkControl(t *testing.T, r *gitvectors.Repository) {
 
 func vector(t *testing.T, id string) gitvectors.Vector {
 	t.Helper()
-	all := gitvectors.All()
+	all := slices.Concat(gitvectors.All(), gitvectors.LazyFetches())
 	i := slices.IndexFunc(all, func(v gitvectors.Vector) bool { return v.ID == id })
 	if i < 0 {
 		t.Fatalf("there is no vector %s", id)
@@ -60,7 +60,7 @@ func TestControls(t *testing.T) {
 			t.Errorf("a second look finds %q, want nothing", again)
 		}
 	})
-	for _, v := range slices.Concat(gitvectors.All(), gitvectors.OperatorPrograms()) {
+	for _, v := range slices.Concat(gitvectors.All(), gitvectors.LazyFetches(), gitvectors.OperatorPrograms()) {
 		t.Run("should_fire_marker_when_a_plain_command_runs_and_"+v.Condition, func(t *testing.T) {
 			r := v.Plant(t)
 			if fired := r.Fired(); len(fired) != 0 {

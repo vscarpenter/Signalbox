@@ -43,6 +43,12 @@ type strategy struct {
 	names func(*collector, *worktree)
 	// counts reads their lines and patches. It is nil when that is not possible.
 	counts func(*collector, *worktree)
+	// missing has the commands that fail in a repository like that of V12, as
+	// "row: exit code". They need a file that is gone.
+	missing []string
+
+	guarded bool // the commands run with the guard, except filterRows
+	lazy    bool // they run without --no-lazy-fetch
 }
 
 // collector runs the whole command set of a strategy, as a pass and a request
@@ -53,7 +59,10 @@ type collector struct {
 	strategy strategy
 	git      string
 	data     string // stands for the data directory of the daemon
-	blob     string // the content of committed.txt in the base
+
+	guardedGit string   // for the commands with the guard
+	flags      []string // before every command but G1
+	blob       string   // the content of committed.txt in the base
 
 	calls    []proc.Spec
 	failures []string            // "row: exit code"
@@ -92,9 +101,14 @@ func newCollector(t testing.TB, r *gitvectors.Repository, s strategy) *collector
 		t.Fatal(err)
 	}
 	blob := word(r.Git(gitfix.MainWorktree, "rev-parse", gitvectors.BaseRef+":committed.txt"))
-	return &collector{
+	c := &collector{
 		t: t, r: r, strategy: s, git: r.GitProgram(), data: data, blob: blob, loaded: map[string]string{},
+		guardedGit: r.GitProgram(guard...), flags: slices.Clone(globalFlags),
 	}
+	if s.lazy {
+		c.flags = slices.DeleteFunc(c.flags, func(flag string) bool { return flag == "--no-lazy-fetch" })
+	}
+	return c
 }
 
 // run starts git once and returns its standard output. A failure is recorded
@@ -104,6 +118,9 @@ func (c *collector) run(row, dir string, env proc.GitEnv, args ...string) []byte
 	spec := proc.Spec{
 		Method: row, Tool: proc.Git, Path: c.git, Args: args, Dir: dir, GitEnv: env,
 		Timeout: 30 * time.Second, MaxStdout: 1 << 26, MaxStderr: 1 << 16,
+	}
+	if c.strategy.guarded && !slices.Contains(filterRows, row) {
+		spec.Path = c.guardedGit
 	}
 	c.calls = append(c.calls, spec)
 	result, err := proc.Run(context.Background(), spec)
@@ -121,7 +138,7 @@ func (c *collector) run(row, dir string, env proc.GitEnv, args ...string) []byte
 func (c *collector) at(row, root string, args ...string) []byte {
 	c.t.Helper()
 	env := proc.GitEnv{CeilingDirectories: filepath.Dir(root)}
-	return c.run(row, root, env, slices.Concat(globalFlags, args)...)
+	return c.run(row, root, env, slices.Concat(c.flags, args)...)
 }
 
 // diffArgs puts the fixed flags of a diff command between its options and its

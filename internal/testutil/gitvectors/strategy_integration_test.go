@@ -18,7 +18,7 @@ import (
 	"github.com/vscarpenter/Signalbox/internal/testutil/gitvectors"
 )
 
-var strategies = []strategy{shadowDirectory, shadowForContent, privateIndex}
+var strategies = []strategy{shadowDirectory, shadowForContent, privateIndex, guarded(shadowDirectory)}
 
 // outcome is a row of the result table in ADR-0014.
 type outcome struct {
@@ -71,14 +71,6 @@ func checkClean(t *testing.T, c *collector, o outcome, failures ...string) {
 	}
 }
 
-// missingContent has the commands that fail under V12, because they read a file
-// that is gone. Every other command has to work.
-var missingContent = map[string][]string{
-	"V12 A":  {"A10: 128", "A6: 128", "G12: 128", "G13: 128", "G14: 128", "G15: 128", "G17: 128", "G21: 128"},
-	"V12 A+": {"A10: 128", "A5: 128", "A6: 128", "G12: 128", "G13: 128", "G14: 128", "G15: 128", "G21: 128"},
-	"V12 D":  {"G12: 128", "G13: 128", "G14: 128", "G15: 128", "G17: 128", "G21: 128"},
-}
-
 // TestLazyFetch is V12 for the strategies that read the content of commits in
 // place, as the area spec has them. A diff in git 2.45.0 fetches missing content
 // although --no-lazy-fetch forbids it. That starts core.sshCommand and writes the
@@ -104,7 +96,7 @@ func TestLazyFetch(t *testing.T) {
 			}
 			t.Log(o)
 			o.fired, o.changes = nil, nil // compared above
-			checkClean(t, c, o, missingContent["V12 "+s.name]...)
+			checkClean(t, c, o, s.missing...)
 			checkControl(t, r)
 		})
 	}
@@ -113,14 +105,18 @@ func TestLazyFetch(t *testing.T) {
 func TestStrategies(t *testing.T) {
 	for _, s := range strategies {
 		for _, v := range gitvectors.All() {
-			if v.ID == "V12" && s.name != "A+" {
-				continue // the result depends on the version of git: TestLazyFetch
+			var failures []string
+			if v.ID == "V12" {
+				if s.name == "A" || s.name == "D" {
+					continue // the result depends on the version of git: TestLazyFetch
+				}
+				failures = s.missing
 			}
 			t.Run(s.name+"/should_fire_no_marker_when_"+v.Condition, func(t *testing.T) {
 				t.Parallel()
 				r := v.Plant(t)
 				c, o := observe(t, r, s)
-				checkClean(t, c, o, missingContent[v.ID+" "+s.name]...)
+				checkClean(t, c, o, failures...)
 				checkControl(t, r) // the vector was live while the collector ran
 				t.Log(o)
 			})
@@ -229,7 +225,7 @@ func TestPlantedBareRepository(t *testing.T) {
 
 func TestOperatorPrograms(t *testing.T) {
 	for _, v := range gitvectors.OperatorPrograms() {
-		for _, s := range []strategy{shadowDirectory, shadowForContent} {
+		for _, s := range []strategy{shadowDirectory, shadowForContent, guarded(shadowDirectory)} {
 			t.Run(s.name+"/should_start_it_when_a_shadow_directory_is_used_and_"+v.Condition, func(t *testing.T) {
 				t.Parallel()
 				r := v.Plant(t)
