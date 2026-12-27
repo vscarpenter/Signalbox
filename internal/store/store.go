@@ -169,6 +169,22 @@ func readerDSN(path string) string {
 	})
 }
 
+// checkDSN names the database for the check of its content.
+func checkDSN(path string) string {
+	return dsn(path, url.Values{"mode": {"ro"}, "_pragma": {busyTimeout}})
+}
+
+// createDSN names an empty database for the connection that puts it in WAL mode.
+// It keeps no rollback journal. With one, a kill in the middle would leave the
+// journal, and no read-only connection could open the database again. Without
+// one it leaves the file empty or finished.
+func createDSN(path string) string {
+	return dsn(path, url.Values{
+		"mode":    {"rw"},
+		"_pragma": {busyTimeout, "journal_mode(OFF)", "journal_mode(WAL)"},
+	})
+}
+
 // dsn returns the name that the driver opens: a URI with path in it, whatever
 // characters path has. Each caller sets a mode without "c", because SQLite would
 // create a missing file with mode 0644.

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -21,16 +20,21 @@ import (
 type DamagedError struct {
 	Path   string
 	Reason string // one line from SQLite or from this package
-	Backup string // the path of the newest finished backup, or "" if there is none
+	Backup string // the path of the newest finished backup, or "" if none was found
+	Err    error  // why the backups cannot be listed, or nil
 }
 
 func (e *DamagedError) Error() string {
 	backup := "Newest backup: " + e.Backup
-	if e.Backup == "" {
+	if e.Err != nil {
+		backup = "Its backups cannot be listed: " + e.Err.Error()
+	} else if e.Backup == "" {
 		backup = "There is no backup in " + filepath.Join(filepath.Dir(e.Path), "backups")
 	}
 	return fmt.Sprintf("%s is damaged (%s); signalbox has not changed it. %s", e.Path, e.Reason, backup)
 }
+
+func (e *DamagedError) Unwrap() error { return e.Err }
 
 // checkContent returns a *DamagedError if the content of the database is broken,
 // and another error if SQLite cannot tell. It changes no byte of the database
@@ -45,10 +49,7 @@ func checkContent(ctx context.Context, path string) error {
 		return nil
 	}
 	backup, err := newestBackup(filepath.Dir(path))
-	if err != nil {
-		return fmt.Errorf("%s is damaged (%s); signalbox has not changed it. Its backups cannot be listed: %w", path, reason, err)
-	}
-	return &DamagedError{Path: path, Reason: reason, Backup: backup}
+	return &DamagedError{Path: path, Reason: reason, Backup: backup, Err: err}
 }
 
 // findDamage returns what is broken in the database, or "" if nothing is.
@@ -67,15 +68,15 @@ func findDamage(ctx context.Context, path string) (reason string, err error) {
 		return reason, err
 	}
 
-	db := openDB(dsn(path, url.Values{"mode": {"ro"}, "_pragma": {busyTimeout}}), 1)
+	db := openDB(checkDSN(path), 1)
 	defer func() { err = errors.Join(err, db.Close()) }()
-	var version int
-	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
-		return damageOrError(err)
-	}
 	var answer string
-	if err := db.QueryRowContext(ctx, "PRAGMA quick_check(1)").Scan(&answer); err != nil {
-		return damageOrError(err)
+	err = db.QueryRowContext(ctx, "PRAGMA quick_check(1)").Scan(&answer)
+	if saysDamaged(err) {
+		return err.Error(), nil
+	}
+	if err != nil {
+		return "", err
 	}
 	if answer == "ok" {
 		return "", nil
@@ -95,15 +96,6 @@ func fileSize(path string) (int64, error) {
 		return 0, err
 	}
 	return info.Size(), nil
-}
-
-// damageOrError returns err as the reason if SQLite says with it that the
-// content is broken, and as an error if not.
-func damageOrError(err error) (reason string, _ error) {
-	if saysDamaged(err) {
-		return err.Error(), nil
-	}
-	return "", err
 }
 
 // saysDamaged reports whether err is an answer of SQLite about the content of a

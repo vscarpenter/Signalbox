@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/url"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -137,10 +136,6 @@ func checkPrivate(dir string, uid int) error {
 // createDatabase makes the database file if it is missing, and puts an empty one
 // in WAL mode. A start that was killed right after it made the file leaves it
 // empty.
-//
-// The connection for this keeps no rollback journal. With one, a kill in the
-// middle would leave the journal, and no read-only connection could open the
-// database again. Without one it leaves the file empty or finished.
 func createDatabase(ctx context.Context, path string, uid int) error {
 	info, err := os.Lstat(path)
 	if err == nil && info.Size() > 0 {
@@ -152,10 +147,7 @@ func createDatabase(ctx context.Context, path string, uid int) error {
 	if err != nil {
 		return err
 	}
-	db := openDB(dsn(path, url.Values{
-		"mode":    {"rw"},
-		"_pragma": {busyTimeout, "journal_mode(OFF)", "journal_mode(WAL)"},
-	}), 1)
+	db := openDB(createDSN(path), 1)
 	if err := errors.Join(db.PingContext(ctx), db.Close()); err != nil {
 		return fmt.Errorf("create %s: %w", path, err)
 	}

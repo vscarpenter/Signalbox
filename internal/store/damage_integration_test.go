@@ -74,6 +74,7 @@ func TestDamagedDatabase(t *testing.T) {
 		}{
 			{"page", strings.Repeat("\xff", 100), "page 4", 3 * pageSize},
 			{"header", "no database", "file is not a database", 0},
+			{"first_page", "\xff", "database disk image is malformed", 100},
 			{"version_of_the_schema", "\x00\x00\x00\x63", "unsupported file format", 44},
 		} {
 			for _, withLog := range []bool{true, false} {
@@ -235,9 +236,9 @@ func TestNewestBackup(t *testing.T) {
 		writeFile(t, filepath.Join(dir, "backups"), "not a directory")
 		err := checkContent(t.Context(), path)
 		var pathError *fs.PathError
-		if !errors.As(err, &pathError) || pathError.Path != filepath.Join(dir, "backups") ||
-			!strings.HasPrefix(err.Error(), path+" is damaged (") || strings.Contains(err.Error(), "There is no backup") {
-			t.Errorf("error = %v, want that the database is damaged and that backups cannot be listed", err)
+		if !errors.As(err, &pathError) || pathError.Path != filepath.Join(dir, "backups") {
+			t.Fatalf("error = %v, want one for the path of the backups", err)
 		}
+		wantDamaged(t, err, dir, "file is not a database", "Its backups cannot be listed: "+pathError.Error())
 	})
 }

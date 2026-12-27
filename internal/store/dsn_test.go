@@ -24,6 +24,11 @@ func TestDSN(t *testing.T) {
 				"mode":    {"rw"},
 				"_pragma": {"busy_timeout(5000)", "foreign_keys(1)", "query_only(1)", "recursive_triggers(1)"},
 			}},
+			{"check", checkDSN(path), url.Values{"mode": {"ro"}, "_pragma": {"busy_timeout(5000)"}}},
+			{"create", createDSN(path), url.Values{
+				"mode":    {"rw"},
+				"_pragma": {"busy_timeout(5000)", "journal_mode(OFF)", "journal_mode(WAL)"},
+			}},
 		} {
 			parsed, err := url.Parse(tt.dsn)
 			if err != nil {
