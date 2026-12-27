@@ -82,6 +82,17 @@ var scanTests = []struct {
 			"func (r runner) start(proc.Spec) error { return r.run(r.spec) }"), nil},
 	{"should_report_nothing_when_the_name_of_a_field_is_tool", "a.go",
 		declares(".", "type job struct{ Tool string }\n\nvar spec = Spec{Tool: Git}\n\nvar tool = spec.Tool"), nil},
+	{"should_report_the_line_when_the_constant_is_a_key", "a.go",
+		declares("proc", "var names = map[any]string{proc.GitHubCLI: \"x\"}"), []string{"a.go:5"}},
+	{"should_report_the_line_when_the_constant_is_a_key_beside_a_dot_import", "a.go",
+		declares(".", "var names = map[any]string{GitHubCLI: \"x\"}"), []string{"a.go:5"}},
+	{"should_report_nothing_when_a_member_has_the_name_of_the_constant", "a.go",
+		declares("proc", "type health struct{ GitHubCLI string }\n\nvar all = health{GitHubCLI: \"ok\"}\n\n"+
+			"var one = all.GitHubCLI\n\nfunc (h health) read() string { return h.GitHubCLI }"), nil},
+	{"should_report_nothing_when_a_member_has_the_name_beside_a_dot_import", "a.go",
+		declares(".", "type health struct{ GitHubCLI string }\n\nfunc (h health) read() string { return h.GitHubCLI }"), nil},
+	{"should_report_nothing_when_the_constant_is_of_another_package", "a.go",
+		declares("proc", "var source = domain.GitHubCLI"), nil},
 	{"should_report_nothing_when_the_type_tool_is_of_another_package", "a.go", declares("proc", "func Start(tool other.Tool) {}"), nil},
 	{"should_report_nothing_when_the_runner_takes_a_tool", "internal/collectors/ghrun/a.go",
 		declares("proc", "type spec = proc.Spec\n\nfunc start(tool proc.Tool, s spec) {}"), nil},
@@ -165,6 +176,8 @@ var missedTests = []struct {
 			"internal/a/a.go": "package a\n\nimport (\n\t\"" + procImport + "\"\n\t\"example.com/names\"\n)\n\n" +
 				"var spec = proc.Spec{Tool: names.CLI}\n",
 		}},
+	{"should_miss_the_name_when_the_wrapper_itself_has_a_helper",
+		map[string]string{"internal/proc/gh.go": "package proc\n\nfunc GH(args ...string) { Run(Spec{Tool: GitHubCLI}) }\n"}},
 	{"should_miss_the_name_when_a_package_without_the_import_sets_the_field_of_a_spec",
 		map[string]string{
 			"internal/a/a.go": "package a\n\n" + imports + "\nfunc Default() proc.Spec { return proc.Spec{Tool: proc.Git} }\n",
@@ -183,10 +196,14 @@ var missedTests = []struct {
 	{"should_miss_the_name_when_reflection_writes_it",
 		map[string]string{"a.go": "package a\n\nimport (\n\t\"encoding/json\"\n\n\t\"" + procImport + "\"\n)\n\n" +
 			"func read(data []byte, spec *proc.Spec) error { return json.Unmarshal(data, spec) }\n"}},
+	{"should_miss_the_name_when_it_is_written_through_a_pointer",
+		map[string]string{"a.go": declares("proc", "func set(spec *proc.Spec, name string) { *(*string)(&spec.Tool) = name }")}},
 	{"should_miss_the_program_when_the_path_is_not_that_of_the_tool",
 		map[string]string{"a.go": declares("proc", "func spec(gh string) proc.Spec { return proc.Spec{Tool: proc.Git, Path: gh} }")}},
 	{"should_miss_the_package_when_it_is_in_testdata",
 		map[string]string{"internal/a/testdata/b/b.go": usesConstant}},
+	{"should_miss_the_package_when_its_directory_begins_with_a_dot",
+		map[string]string{"internal/a/.b/b.go": usesConstant}},
 }
 
 func TestMissedCallSites(t *testing.T) {

@@ -1,6 +1,7 @@
 package ghrun
 
 import (
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -275,6 +276,53 @@ func TestInvalidPullRequest(t *testing.T) {
 			}
 		}
 	})
+}
+
+// What an answer says is not there is believed only when gh ended with exit code 0.
+func TestNothingOfAFailedCall(t *testing.T) {
+	open, merged := fakegh.Canned("open_pull_requests.json"), fakegh.Canned("merged_pull_requests.json")
+	view := fakegh.Canned("pull_request.json")
+	viewWithChecks := func(checks string) string {
+		return strings.Replace(view, `"statusCheckRollup": [`, `"statusCheckRollup": `+checks+`, "unknown": [`, 1)
+	}
+	for name, tt := range map[string]struct {
+		method, output string
+		limit          int // of the merged list
+		anyExitCode    bool
+	}{
+		"should_ask_for_exit_code_0_when_the_open_list_is_empty":                 {"OpenPullRequests", "[]", 100, false},
+		"should_ask_for_exit_code_0_when_an_open_pull_request_has_no_checks":     {"OpenPullRequests", open, 100, false},
+		"should_take_any_exit_code_when_each_open_pull_request_has_a_check":      {"OpenPullRequests", withoutGaps(open), 100, true},
+		"should_ask_for_exit_code_0_when_the_merged_list_is_empty":               {"MergedPullRequests", "[]", 100, false},
+		"should_ask_for_exit_code_0_when_the_merged_list_is_below_its_limit":     {"MergedPullRequests", merged, mergedInAnswer + 1, false},
+		"should_take_any_exit_code_when_the_merged_list_is_as_long_as_its_limit": {"MergedPullRequests", merged, mergedInAnswer, true},
+		"should_ask_for_exit_code_0_when_the_checks_of_a_pull_request_are_null":  {"PullRequest", viewWithChecks("null"), 100, false},
+		"should_ask_for_exit_code_0_when_the_checks_of_a_pull_request_are_empty": {"PullRequest", viewWithChecks("[]"), 100, false},
+		"should_take_any_exit_code_when_the_pull_request_has_a_check":            {"PullRequest", view, 100, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, end := range []struct {
+				exitCode int
+				stderr   string
+				kind     Kind
+			}{{0, "", ""}, {1, "HTTP 502: Bad Gateway\n", KindFailed}, {-1, "", KindFailed}, {1, "API rate limit exceeded\n", KindRateLimited}} {
+				r := printing(fakegh.Answer{Stdout: tt.output, Stderr: end.stderr, ExitCode: end.exitCode})
+				r.options.MergedListLimit = tt.limit
+				got, err := methods[tt.method].call(t.Context(), r, identity(t))
+				if tt.anyExitCode || end.exitCode == 0 {
+					if err != nil || reflect.ValueOf(got).IsZero() {
+						t.Errorf("exit code %d: answer = %+v, %v; want the answer", end.exitCode, got, err)
+					}
+					continue
+				}
+				checkKind(t, err, end.kind)
+				checkZero(t, got)
+				if cause, ok := errors.AsType[*proc.Error](err); !ok || cause.ExitCode != end.exitCode {
+					t.Errorf("error = %v, want one with the exit code %d in its chain", err, end.exitCode)
+				}
+			}
+		})
+	}
 }
 
 func TestListLimits(t *testing.T) {
