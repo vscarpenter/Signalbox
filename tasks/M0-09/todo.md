@@ -226,8 +226,8 @@ Nothing is pushed.
 
 ## Open decisions
 
-- **The control "Pause live updates" has no task.** ADR-0025 requires it, because WCAG 2.2.2 is Level A. No card builds it;
-  the card of M1-45 only records the gap. The plan needs a task before gate M1-47, or the owner accepts the gap.
+- Settled on 2026-12-26 by the first upkeep of the plan: the control "Pause live updates" has a task, M1-50. ADR-0025
+  requires the control, because WCAG 2.2.2 is Level A. When this spec was drafted no card built it.
 - The six choices of the spec that no decision names (section 18), for gate M0-18.
 - The names in the `status` table are those of the wire contract (M0-10), compared with its sections 3.3, 3.4, 6 and 7.1
   to 7.4. If gate M0-18 changes the contract, section 8.6 is corrected.

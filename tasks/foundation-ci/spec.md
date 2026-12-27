@@ -123,8 +123,8 @@ Every target runs from the repository root. GNU Make is the only supported make.
 | `release-check` | `make web`, then `go test -count=1 -v -tags=release ./internal/tools/releasecheck` ([5.3](#53-release-check)) | Node | M2-65 |
 | `ci` | One `$(MAKE) <target>` line for each step of [5.2](#52-make-ci), in that order | all of the above | M0-19; extended by M0-41 and M2-65 |
 
-The plan's list (its section 5) has no `mod-check`, `adr-check`, `web-install`, `e2e-browser`, `web-audit`, `cover` or
-`web-cover`. This spec adds them so that a CI job and `make ci` run the same command.
+This spec added `mod-check`, `adr-check`, `web-install`, `e2e-browser`, `web-audit`, `cover` and `web-cover`, so that a CI
+job and `make ci` run the same command. The plan's list (its section 5) has had them since 2026-12-26.
 
 Rules:
 
@@ -748,9 +748,8 @@ The baseline is [ADR-0025](../../docs/adr/0025-accessibility-baseline.md). For M
   Makefile and the workflow do not change, so no workflow request is needed.
 - The scan uses the axe tags that ADR-0025 lists and fails on impact serious or critical. A lower impact is reported.
 - No rule is turned off and no element is excluded without a reason beside it in the code.
-- **Open:** no task builds the control "Pause live updates" that ADR-0025 requires (WCAG 2.2.2, Level A). V1 does not meet
-  the baseline until one does. The plan needs that task before gate M1-47, or the owner accepts the gap. M1-45 records it and
-  does not close it.
+- Task M1-50 builds the control "Pause live updates" that ADR-0025 requires (WCAG 2.2.2, Level A). The plan got that task
+  on 2026-12-26, after this spec was drafted. M1-45 checks each route while updates are paused.
 - `docs/acceptance.md` gets the row `EX-M1-6`. `docs/manual/accessibility-checklist.md` is the checklist for the person at
   gate M1-47.
 
@@ -864,7 +863,7 @@ Choices of this spec that no decision names. The owner can object to each at M0-
 | V2-31, scaffolding | 4, 5, 6, 13. The ignore file and the first targets exist (M0-45). README: M0-44. Traces: not uploaded, 6.2. Proposed `AGENTS.md` edit: M0-41. |
 | V4-06, test architecture | ADR-0012, 9, 10, 11. The clock and the tiers exist (M0-03). Git and `gh` fixtures: M1-13. |
 | V4-03, web tests | ADR-0012, 9.2, 5.1. The browser harness: M0-40. The Milestone 1 browser tests: M1-45, M1-46. |
-| V3-28, accessibility | ADR-0025, 12. Contrast test: M1-32. Scans: M1-45. Manual pass: M1-47. **Open:** the control that pauses live updates has no task (ADR-0025). |
+| V3-28, accessibility | ADR-0025, 12. Contrast test: M1-32. Scans: M1-45. Manual pass: M1-47. The control that pauses live updates: M1-50 (ADR-0025). |
 | V4-10, specs before code | This document, one spec for nine tasks; 3, 18 |
 | D-01, D-03, D-05 | 18 |
 

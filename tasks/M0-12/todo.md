@@ -94,7 +94,7 @@ Facts probed in temporary repositories with git 2.56.1 and SQLite 3.54.1: `lifec
 - The card says a duplicate registration is refused. M1-17 returns the existing repository. `lifecycle.md` follows M1-17; there is no second row either way.
 - The card calls the remote configurable. No request type has a member for it, so V1 uses `origin`.
 - `tool_activity` also comes from PostToolUseFailure, as M2-46 says; the card lists three hook events.
-- `lifecycle.md` is 732 lines; the card estimated 310. The turn table, 33 examples, the turn sequences and the hand-over make the difference.
+- `lifecycle.md` is 742 lines; the card estimated 310. The turn table, 33 examples, the turn sequences and the hand-over make the difference.
 - `spec.md` is changed in five places after the review, because the two documents would contradict each other at the gate: the meaning of `TaskCard.branch` (7.3), the rule for the cost of a card (7.3), and three sentences that repeat that rule (4.2, 4.3, 13.2). No type, field, owner or enum changes, and the parts written by a script are untouched.
 - D-06 names the path in the key of a card. TI-11 lets the path of an unfinished card change when its branch moves to another worktree. The id stays.
 

@@ -259,8 +259,9 @@ of that step again before item 3. The document's own checks ran again after both
 - The card wants a flag or field that the review does not quote marked "unverified: copy it from the hooks reference and
   save that page with the evidence". The document does not use that mark. It names a page and section next to the text about
   `statusLine`, `--strict-mcp-config`, `--debug-file`, `--mcp-config` and `--allowedTools` (Preparation steps 4 and 6). The
-  flags `--permission-mode`, `--output-format`, `--resume` and `--model` stand in commands without a source of their own. All
-  eight flags are in the CLI reference, "CLI flags", as downloaded on 2026-12-26. Step 8 saves the hooks reference only.
+  flags `--permission-mode`, `--output-format`, `--resume` and `--model` stood in commands without a source of their own,
+  until a sentence in Preparation step 4 named the section for them (After the final verification). All eight flags are
+  in the CLI reference, "CLI flags", as downloaded on 2026-12-26. Step 8 saves the hooks reference only.
 - Waking an idle session with `asyncRewake` is documented. S4-Q5 still asks it, for the text and the events of the wake.
 
 ## Resuming From Here
