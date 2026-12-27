@@ -13,11 +13,12 @@ where the version is kept, what an old binary does with a newer database, the ba
 The database is on the machine of the user, and nobody operates it. An update of the binary migrates it at the next
 start, without anyone watching. It holds things that cannot be collected again: holds, decisions, audit rows, policy.
 
-What SQLite gives (plan review, SQLite 3.54.1):
+What SQLite 3.54.1 gives (plan review; the second point was run for the store spec):
 
 - `PRAGMA user_version` is part of the transaction: a rollback takes it back.
-- `ALTER TABLE` can rename a table, and rename, add or drop a column. Any other change is a rebuild that ends by
-  removing the old table, which `AGENTS.md` lists as a protected operation.
+- `ALTER TABLE` can rename a table, rename, add or drop a column, set or drop `NOT NULL`, add a `CHECK`, and drop one
+  that has a name. Other changes, such as a new type or a new key, are a rebuild that ends by removing the old table,
+  which `AGENTS.md` lists as a protected operation.
 - `VACUUM INTO` writes a consistent copy while the database is open. A copy of the main file alone is not one, because
   a WAL database is up to three files.
 
@@ -28,12 +29,14 @@ What SQLite gives (plan review, SQLite 3.54.1):
 3. Migrations only add: tables, indexes, triggers, columns. A change that rewrites or removes rows, or rebuilds a
    table, needs its own approved spec with a recovery plan.
 4. Before the first pending migration changes a database that has tables, the daemon writes a backup with
-   `VACUUM INTO`. If the backup fails, nothing is migrated and the daemon does not start.
+   `VACUUM INTO`. The copy gets the name of a backup only after it was checked and synced, so an interrupted one is
+   never taken for a backup. If the backup fails, nothing is migrated and the daemon does not start.
 5. A database that is newer than the binary is refused. So is one that fails `quick_check`. The daemon repairs nothing
    and moves nothing.
 6. The way back is a person who restores the backup by the written steps.
 7. A merged migration file is never edited.
-8. Enum values are not listed in a `CHECK`, because a `CHECK` can only be changed by a rebuild.
+8. No `CHECK` lists the values of an enum: the Go types own them, and a new value needs no migration. A `CHECK` about
+   a single enum value has a name, so that it can be replaced later without a rebuild.
 
 The rules in detail, the file names, the messages and the restore steps are in
 [`tasks/store-schema-v1/spec.md`](../../tasks/store-schema-v1/spec.md#4-migrations-backup-retention-purge), sections

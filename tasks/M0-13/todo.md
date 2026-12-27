@@ -166,7 +166,7 @@ Run on 2026-12-26 with the documents in place. This task changes no Go file.
 
 ## Deviations
 
-1. The spec has about 1,400 lines, not 600. About 480 are the SQL of the three migrations. The card asks for every
+1. The spec has about 1,600 lines, not 600. About 520 are SQL. The card asks for every
    column, key and index, and for restore steps that a person can follow.
 2. Migration 0003 has two tables that the card does not name: `hold_acks` (the place for the acknowledgement of a
    standing hold) and `control_state` (the control counter, which no other row keeps).
@@ -184,17 +184,86 @@ For the owner at gate M0-18:
   standing approval does not cover it.
 - **Needs decision: a damaged database.** Default: refuse to start and change nothing. Alternative: move it aside and
   start empty with a banner (section 3.4).
-- The 21 defaults of section 9.2.
+- The 30 defaults of section 9.2. Nine came with the review: they are the rows on unfinished copies, on the purge (two),
+  on refusals without a target, on the spend increment, on the control counter, on the columns for M2-46 and M2-52, on
+  `RepoHealth.updatedAt` and on a repeated `repo add`.
 
-For other tasks: section 12 of the spec lists the follow-ups. Those for M0-24, M0-25 and M1-07 change what a card
-says, so the orchestrating session should carry them into the cards.
+## Follow-ups
+
+Section 12 of the spec lists them by task. No finding of the review was deferred, but these tasks have to build or test
+what the fixes say, and their cards do not mention it yet. The orchestrating session should carry them into the cards.
+
+| Task | What the card lacks |
+|---|---|
+| M0-24 | The WAL test first and on its own file; `quick_check` read-only; the check of `backups/` |
+| M0-25 | The `.partial` name, the check, the syncs and the link; tests with a killed copy and an empty file; messages 6 to 9 |
+| M0-35, M2-63 | Nine start-up failures, not five |
+| M0-15, M1-19 | One escaped form for a path that is not valid UTF-8, also inside the JSON columns |
+| M1-01 | Members for `permissionMode` and the tool outcome of an escalation; the counter also rises at a start |
+| M1-07 | The tables `hold_acks` and `control_state`; the spend increment and its trigger |
+| M1-08 | The schema scan leaves out `timeline_events.conflict_task_ids` |
+| M1-10, M2-10, M2-15 | The audit row of a refusal whose target does not exist |
+| M1-17 | What a repeated `repo add` writes, and merges of a former GitHub repository |
+| M1-29 | Spend of a day is a sum of increments |
+| M2-14, M2-16 | The start raises the control counter |
+| M2-18 to M2-20 | Health flags are added and removed, never written as a list |
+| M2-46, M2-52 | Their columns exist |
+| M2-62 | The text before the confirmation, the busy checkpoint, the reset of the audit values, the version that `backup` prints |
+
+## Review
+
+An independent reviewer read commit `ba8236d` and reported 14 findings: 1 BLOCKING, 11 IMPORTANT, 2 NIT. All 14 were
+reproduced or found in the files, and all are fixed. None was declined or deferred.
+
+| Finding | Severity | Action | Evidence |
+|---|---|---|---|
+| R-1 Interrupted backup | BLOCKING | Fixed: 4.2, 3.3, 3.4, 8.1 to 8.3, ADR-0008 | Before: a copy killed after 2 ms, an empty file and a copy of version 1 each replaced the database, exit 0. Now each is refused and nothing is moved. |
+| R-2 Refusal for an unknown target | IMPORTANT | Fixed: 5.1, 5.4, 5.5, 7.2, 7.3 | Four such refusals are stored; seven wrong rows are refused, among them a done action without a repository. |
+| R-3 `CHECK` can be changed | IMPORTANT | Fixed: 4.1, 5.2, 9.2, ADR-0008 | `DROP CONSTRAINT` and `ADD CONSTRAINT` run through the driver. A check without a name cannot be dropped, so the 16 checks on an enum value have names now, and each was dropped once. |
+| R-4 What cannot be rebuilt | IMPORTANT | Fixed: 8.1 | A table with every one of the 18 tables, compared with the schema. |
+| R-5 Counter after a restore | IMPORTANT | Fixed: 5.5, 3.3, 8.3, 8.4 | Every start raises the counter to the clock. Tried with a restored row, with a version 2 backup and with a clock set back. |
+| R-6 Text that a purge leaves | IMPORTANT | Fixed: 4.4, 8.4 | Busy checkpoint run through the driver: 5 s, busy 1, text left; none left after a clean close. |
+| R-7 Audit values after a purge | IMPORTANT | Fixed: 4.4 | All five read `not_checked` afterwards; the other repository keeps its values. |
+| R-8 Values without a column | IMPORTANT | Fixed: 5.3, 5.4, 6.3 | `escalations.tool_outcome`, `tool_outcome_at`, `tasks.outside_gate_paths`. |
+| R-9 Patches | IMPORTANT | Fixed: 7.4 | Health flags are added and removed. Every column of `tasks`, `repos` and `sessions` is in one patch. |
+| R-10 Start-up failures | IMPORTANT | Fixed: 1.3, 2.3, 3.3, 3.4, 8.2 | Nine failures with messages; criterion 5 agrees with step 8; step 4 checks `backups/`. |
+| R-11 Spend of a day | IMPORTANT | Fixed: 5.5, 4.4 | The figure of the second repository is 150,000 before and after the purge of the first. One limit is stated. |
+| R-12 `RepoHealth.updatedAt` | IMPORTANT | Fixed: 6.1, 5.5 | The time of registration while no row exists. |
+| R-13 Paths in JSON | NIT | Fixed: 5.4, 5.6, 12 | `encoding/json/v2` refuses such a string (Go 1.27.5). The form itself is for M0-15. |
+| R-14 Schema scan of M1-08 | NIT | Fixed: 12 | Row for M1-08. |
+
+**Red run.** 2026-12-26, 21:26 PST, on `ba8236d`, before any edit: `python3 -I <scratch>/check_fixes.py`, one check for
+each finding. Result: `0 of 14 checks pass`, exit 1. Key lines: `an empty file: exit 0, output '0\nok\n', database
+replaced: True` and `unknown repo: refused: ... CHECK constraint failed`.
+
+**Green run.** 2026-12-26, 21:32 PST, on the fixed documents: `14 of 14 checks pass`, and `19 of 19 checks pass` for the
+first script. Between the runs two checks of the new script were corrected (a marker that matched two SQL blocks, and
+table rows counted twice) and one was made stricter. The first script was adapted to the new column, to `N` in the
+restore block and to nine failures; it now also restores from an empty file.
+
+**Mutations.** 16 changes to a copy of the fixed documents, one at a time: each is reported by the check that should
+find it. The first round missed one, an unfinished copy with the name of a backup, which is why that check is stricter
+now.
+
+**Facts run for the fixes**, with the driver and versions named above, offline, on tmpfs:
+
+| Fact | Result |
+|---|---|
+| `VACUUM INTO` killed at once, after 20 ms, after 100 ms | A file of 0 bytes with version 0; then 8 MB and 66 MB with a `-journal`, and every read with `mode=ro` fails |
+| The steps of section 4.2, twice with the same name | The first gives a 0600 file; in the second `os.Link` fails because the name exists |
+| `ALTER TABLE` with `DROP CONSTRAINT`, `ADD CONSTRAINT ... CHECK` | Work; a new check that a row breaks is refused; `DROP CHECK (...)` is a syntax error |
+| `ALTER COLUMN ... SET NOT NULL` and `DROP NOT NULL` (`sqlite3`) | Work |
+| `wal_checkpoint(TRUNCATE)` while `sqlite3` holds a read transaction | Busy 1 after 5 s; the deleted text is still in the main file |
+| The three migrations with the new columns, 200,000 spend rows | Version 3, `quick_check` ok; 311 bytes a row with ids of full length |
+
+The project checks were run again after the fixes, with the results of the table above.
 
 ## Last verified state
 
-What the implementer verified: the green run, the facts and the project checks above, on the files of this branch. Not
-verified: the statements in section 11 of the spec, and anything on macOS. An independent review and a verification
-follow this task; whoever fixes findings or records the result adds it below this line.
+2026-12-26, 21:32 PST, on the files of this branch: both check scripts, the project checks, the four commands of the
+plan card and the checks of `docs/adr/README.md`. Not verified: the statements in section 11 of the spec, among them a
+power loss during a backup, and anything on macOS. The fixes have not been read by a second reviewer.
 
 ## Next action
 
-The review of this branch. After that gate M0-18, where a person answers the two "Needs decision" points.
+A verification of the fixes. After that gate M0-18, where a person answers the two "Needs decision" points.
