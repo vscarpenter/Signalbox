@@ -164,10 +164,10 @@ newer one is stored and never published.
 
 - The card has all tests in `broker_test.go`. The tests of the coalescing are in `heartbeat_test.go`, beside
   `heartbeat.go`, because one file would have over 700 lines.
-- 21 tests more than the ten of the card.
+- 22 tests more than the ten of the card.
 - No difference between the card and `stream.md` was found.
 
-Size: 319 lines of production Go with comments and blank lines (238 in `broker.go`, 81 in `heartbeat.go`), 190 without.
+Size: 320 lines of production Go with comments and blank lines (239 in `broker.go`, 81 in `heartbeat.go`), 190 without.
 Beside it: 752 lines of test code and this file. No dependency.
 
 ## Review
@@ -187,6 +187,14 @@ copy; the tests noticed 33, and the last one is no required behaviour.
 The new case passed at once, because the code was right. Seen failing in a copy whose windows forget what they hold after an
 event of a held heartbeat:
 `events of the late subscriber = ["held"], want ["held" "newer"]`.
+
+## Verification
+
+An Opus agent that neither wrote nor reviewed the branch verified it at `c45e21d` on 2026-12-27. Verdict: pass, 17 of 17
+criteria, with four minor points: the order of the clock and the call in the note for M1-31, the difference between that
+note and the cards, one word in the comment of `EntityID`, and a number in this file. All are taken up. A handler written as
+the package comment says stopped after an overflow and noticed a client that had left. On a trial merge onto `develop` at
+`6d076c6`, `make ci` and `make test-nocgo` exit 0.
 
 ## Assumptions
 
@@ -209,8 +217,9 @@ None is confirmed by the owner.
   client that has left. On a closed broker the helper returns the snapshot and a subscription that has ended.
 - M1-31, M1-49 and M2-62 end all streams while the broker stays open. That call also has to drop the heartbeats that
   are held. Otherwise the card of a task that was just removed goes out up to a second later, after the new snapshot,
-  and appears again on every page. M1-49 needs the call first and builds it here, with a test; M1-31 and M2-62 use it. It
-  comes after the commit and inside the ordering mutex of M0-32. It has two traps:
+  and appears again on every page. M1-49 needs the call first and builds it here, with a test; M1-31 and M2-62 use it.
+  Section 3.3 of `stream.md` and the cards of M1-31 and M2-62 still say that M1-31 adds it, and the card of M1-49 does not
+  list it. The call comes after the commit and inside the ordering mutex of M0-32. It has two traps:
   - A window that is only taken out of the map leaves its goroutine running, which then ends the next window of that task
     too early.
   - A window that stays in the map with `held` set to nil waits for its old timer. When M1-31 resets the clock to its base
@@ -220,15 +229,19 @@ None is confirmed by the owner.
   clear the windows. `runWindow` gets its window and its `done` as arguments, and `endWindow` does nothing unless the map
   still holds that very window. It took 15 more lines in `broker.go` and 8 changed ones in `heartbeat.go`.
 
+  M1-31 sets the clock back before this call, and does both inside the ordering mutex. A heartbeat between the call and the
+  reset would open a window on the old clock, and the second trap is back.
+
 ## Open decisions
 
-None.
+- Owed: a second verification by Fable before a merge into `main` is proposed. The owner let Opus do the final
+  verification until Fable is available again on 2027-01-01.
 
 ## Last verified state
 
-The commit that takes up the findings of the review: `make ci`, `make test-nocgo` and 100 runs of the package under the race
+The commit that records the verification: `make ci`, `make test-nocgo` and 20 runs of the package under the race
 detector, run by the orchestrating session. No statement of the program changed after `b895618`, only comments and one test.
 
 ## Next action
 
-A verification by an agent that wrote no part of the branch and did not review it. Then the merge into `develop`.
+The merge into `develop`. M0-32 and M0-33 build on it.

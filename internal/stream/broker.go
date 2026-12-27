@@ -46,7 +46,8 @@ type Change struct {
 	// EntityID is the id of the entity in Event. Together with the name of
 	// the event it says which entity this is. It is empty only for an entity
 	// that exists once, such as the freeze state. Entities that share an id
-	// share a window, and the heartbeat of one replaces that of another.
+	// and the name of the event share a window, and the heartbeat of one
+	// replaces that of another.
 	EntityID string
 	// Heartbeat marks a change of nothing but times, activity and spend. An
 	// entity sends at most one event of this kind per second: the first at
