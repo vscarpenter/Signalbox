@@ -78,8 +78,8 @@ manager, which has 2.56.1 here. No row names a source for 2.45.0. So the step st
 - Nothing is pushed, and no GitHub setting is read or changed. A person sets the required checks at gate M0-43.
 - The job names are exactly `go`, `nocgo` and `fresh-clone`, with no `name:`, `if:`, `needs:` or matrix (section 6.2).
 - Only `fresh-clone` calls a bare `go vet` or `go test`. No job sets `TMPDIR` or `GOTMPDIR`.
-- No YAML parser is approved, so the scan reads lines. Where a line has a form that the scan does not know, it reports a
-  problem. It never passes over it.
+- No YAML parser is approved, so the scan reads lines. A key that it looks for has one accepted form, and any other form
+  is a problem. It does not see a key written with an escape, such as `"\x75ses":`. The review has to notice that.
 - A unit test takes less than 100 ms and starts no subprocess.
 - Production code stays below 400 lines. If not, the comparison with the sheet moves to a follow-up branch.
 

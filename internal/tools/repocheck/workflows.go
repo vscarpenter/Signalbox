@@ -34,8 +34,9 @@ var nodeChecks = []string{"command -v node", "command -v npm", "node --version",
 // CheckWorkflows returns one line for each rule of tasks/foundation-ci/spec.md, section 6, that a
 // workflow of repo breaks. tasks/M0-19/spec.md lists the rules it knows.
 //
-// No YAML parser is an approved dependency, so it reads lines. A line that it cannot read in the
-// one accepted form is a problem, never something to pass over.
+// No YAML parser is an approved dependency, so it reads lines. A key that it looks for has one
+// accepted form, and any other form is a problem. It does not see a key written with an escape,
+// such as "\x75ses".
 func CheckWorkflows(repo fs.FS) ([]string, error) {
 	pins, err := readPins(repo)
 	if err != nil {
