@@ -164,8 +164,24 @@ directory. Section 11.2, 4.6, 7.1 and 9.4 of the spec use these.
 - No line that a script writes was changed (section 5.3, section 15 and the counts line of that file).
 - The stored answer of an idempotency key is not filtered. The card of M2-10 filters it (finding R-6).
 - A patch is cut before the filter and a tool input after it, with a bound on what the filter reads (finding R-2).
+- Section 3.9 of `tasks/wire-contract-v1/spec.md` has a third changed row, beside "Final numbers" and "Links": "Forbidden
+  characters" (`61c01df`). "Direction-override characters" became "direction characters", with a pointer to the heading "Refused
+  characters", because the list has all 12 characters of `Bidi_Control` and not only the overrides. Scope item 3 does not name it.
+- The branch is larger than 400 lines: 1,534 insertions and 2 deletions at `335ae25`, 1,536 and 2 at `0cc16f2`
+  (`git diff --shortstat develop...HEAD`), all Markdown, none generated or recorded: 0 lines of production code and 0 lines of
+  tests. At `0cc16f2` the spec has 1,144 lines where the card estimates 610, ADR-0010 has 75 and ADR-0011 73 where it estimates
+  140 for both, these notes have 241, and `tasks/wire-contract-v1/spec.md` gains 3 lines and loses 2. The commit after it changes
+  these notes only and brings them to 279 lines. Reason: the plan counts production code toward the limit (D-01), and there is
+  none. The spec is nearly twice the estimate because three parts are tables that later tasks copy from: the class of each of
+  the 136 string fields (section 10, 135 lines), the patterns with their examples, limits and gaps (section 9, 209 lines), and
+  the defaults, open decisions and hand-over (sections 14, 16 and 17, 106 lines). The first version had 1,012 lines (`5d4b8eb`);
+  the fixes of the review added 192 and removed 62 (`5572c00`).
 
 ## Review
+
+Two rounds: a review of the first version (R-1 to R-14) and the verification of the whole branch (V-1 to V-3).
+
+### Round 1: review
 
 An independent reviewer examined the branch on 2026-12-26: no BLOCKING finding, 11 IMPORTANT, 3 NIT. All 14 were valid and are
 fixed in the spec and, for R-1, R-2, R-3 and R-6, in the two records.
@@ -201,7 +217,29 @@ Three things came out of the scratch model itself:
 - With the tail of a cut value only dropped, nothing could be left of it. So the marker stands in its place.
 - After `json.UnmarshalDecode` an empty body is `io.EOF` and no syntax error.
 
-The bound holds for passwords of up to 4096 bytes; section 9.8 names the rest. The times are from one machine.
+The bound holds for secrets of up to 4096 bytes; section 9.8 names the rest. The times are from one machine.
+
+### Round 2: verification
+
+An independent verifier examined the branch at `335ae25` and did not pass it: one BLOCKING finding, two NIT. All three were valid.
+
+| Id | Severity | Action | Evidence |
+|---|---|---|---|
+| V-1 | BLOCKING | Fixed: Deviations | The size stood nowhere in these notes. Measured again with `git diff --shortstat` and `--numstat`; the numbers of the finding are right |
+| V-2 | NIT | Fixed: Deviations | `git show 61c01df` changes the row "Forbidden characters". The contract is right and stays |
+| V-3 | NIT | Fixed: 9.8 (`0cc16f2`) | The scratch model with 13 kinds of long secret, each cut at five places. See below |
+
+V-3 was wider than reported. Cut 5500 to 5503 bytes behind their start, six kinds leave 1404 to 1407 bytes: a password in double
+quotes, in single quotes and in a URL, a JSON web token cut before its second dot, an unquoted value whose first digit stands
+behind the cut, and `Basic` credentials at one of the four places, where the part is no valid base64. Seven leave nothing: a
+token cut behind its second dot, an unquoted value with a digit, a shell assignment, a Bearer value, a `ghs_` token with dots, an
+`sk-` key and a key block. Cut at 4090 bytes, none leaves anything. The rule of section 9.7 did not change.
+
+| Run, 2026-12-26 PST | Red | Green |
+|---|---|---|
+| The script of this task; its check of the gaps now wants all of these kinds | 23:52, the text as verified: 38 of 39 | 23:52, the new text: 39 of 39 |
+
+V-1 and V-2 concern these notes only and have no test.
 
 ## Follow-ups
 
@@ -218,10 +256,10 @@ The bound holds for passwords of up to 4096 bytes; section 9.8 names the rest. T
 
 ## Last verified state
 
-On 2026-12-26 at 23:22 PST, after the fixes of the review, on the text of this branch: 39 of 39 of the script of this task, 29
-of 29, 21 of 21 and 15 of 15 for the wire contract, nothing printed by the record checks and by the commands of the card, and exit
-0 for `gofmt`, `go vet`, `go build` and the five `make` targets of the table above. `go test -race -count=1 ./...` ran on the commit
-of the fixes, also with exit 0. A verification of the fixes follows; the orchestrating session records its result.
+On 2026-12-26 at 23:54 PST, after the fixes of the verification, on the text of `0cc16f2`: 39 of 39 of the script of this task,
+45 of 45 planted faults caught, 29 of 29, 21 of 21 and 15 of 15 for the wire contract, nothing printed by the record checks and by
+the commands of the card, and exit 0 for `gofmt`, `go vet`, `go build` with and without cgo, `go test -race -count=1 ./...` and the
+five `make` targets of the table above. The commit after it changes these notes only; the script of this task ran again on them.
 
 ## Open decisions
 
@@ -237,5 +275,5 @@ task. Those that change another document:
 
 ## Next action
 
-The verification of the review fixes, then the merge into `develop` by the orchestrating session, then the owner's decision at
-gate M0-18.
+The merge into `develop` by the orchestrating session, once it has the result of a second look at V-1 to V-3, then the owner's
+decision at gate M0-18.
