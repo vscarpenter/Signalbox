@@ -46,8 +46,9 @@ import (
 // doubleStar is the pattern segment that stands for any number of segments.
 const doubleStar = "**"
 
-// A Pattern is a compiled pattern. Compile makes one. It is never changed
-// after that, so several goroutines may use it at once.
+// A Pattern is a compiled pattern. Only Compile makes a usable one: the zero
+// Pattern matches every path, and Match panics on a nil *Pattern. A Pattern
+// never changes, so several goroutines may use it at once.
 type Pattern struct {
 	// segments is the pattern in the form that matchSegments takes. See
 	// normalize.
@@ -65,6 +66,7 @@ const (
 	KindAbsolute       Kind = "leading slash: a pattern is relative to the repository root"
 	KindNegation       Kind = `leading "!": negation is not supported`
 	KindParentSegment  Kind = `".." segment: a pattern cannot leave the repository`
+	KindDotSegment     Kind = `"." segment: write the pattern without it`
 	KindEmptySegment   Kind = "empty segment: two slashes in a row"
 	KindBackslash      Kind = `backslash: the separator is "/", and nothing can be escaped`
 	KindCharacterClass Kind = `"[": character classes are not supported`
@@ -88,13 +90,11 @@ func (e *PatternError) Error() string {
 // Compile checks pattern and returns it in compiled form. Its error is always
 // a *PatternError, which names the leftmost problem.
 //
-// Compile refuses an empty pattern, a leading slash, an empty segment, a ".."
-// segment, and the syntax of other glob dialects: a backslash, "[", "{", a
-// leading "!", and "**" next to other characters. The mistake then shows when
-// the pattern is saved, and not as a path that silently fails to match.
-//
-// It does not refuse a "." segment. That is an ordinary name here, and no
-// cleaned path has a segment of that name, so "./src/**" matches nothing.
+// Compile refuses an empty pattern, a leading slash, an empty segment, a "."
+// or ".." segment, and the syntax of other glob dialects: a backslash, "[",
+// "{", a leading "!", and "**" next to other characters. The mistake then
+// shows when the pattern is saved, and not as a path that silently fails to
+// match. A cleaned path has no "." segment, so "./src/**" would match nothing.
 func Compile(pattern string) (*Pattern, error) {
 	fail := func(kind Kind, offset int) (*Pattern, error) {
 		return nil, &PatternError{Pattern: pattern, Kind: kind, Offset: offset}
@@ -127,6 +127,8 @@ func segmentProblem(segment string) (kind Kind, at int) {
 		return KindEmptySegment, 0
 	case "..":
 		return KindParentSegment, 0
+	case ".":
+		return KindDotSegment, 0
 	case doubleStar:
 		return "", 0
 	}
@@ -171,6 +173,10 @@ func normalize(segments []string, directoryOnly bool) []string {
 // repository root. The path is cleaned first, as CleanRel does it, so
 // "./a/b", "a//b" and "a/x/../b" all match as "a/b". A path that CleanRel
 // rejects matches nothing.
+//
+// The work is at most the length of the pattern times the length of the path.
+// The package limits neither length. A caller that takes both from outside
+// has to, because a pattern and a path of 100 KB each take seconds.
 func (p *Pattern) Match(relPath string) bool {
 	cleaned, err := CleanRel(relPath)
 	if err != nil {
@@ -187,6 +193,9 @@ func (p *Pattern) Match(relPath string) bool {
 // "**" never helps: if the earlier one took more, the later one would be left
 // with the same choices or fewer. So the work is at most the product of the
 // two lengths, however many "**" the pattern has.
+//
+// The "**" case has to come first: a directory may be named "**" too, and
+// comparing the names would then use up the "**" of the pattern on it.
 func matchSegments(pattern, segments []string) bool {
 	p, s := 0, 0
 	resumeP, resumeS := -1, 0 // where each list goes on after the last "**"
@@ -212,7 +221,8 @@ func matchSegments(pattern, segments []string) bool {
 // segment of a pattern. It works as matchSegments does, with "*" in the place
 // of "**" and characters in the place of segments, except that the whole
 // name has to match. "?" takes one whole character, and "*" gives way by
-// whole characters, so the bytes of one character never count as two.
+// whole characters, so the bytes of one character never count as two. The
+// wildcard cases come first here as well: "*" is legal in a file name.
 func matchName(glob, name string) bool {
 	g, n := 0, 0
 	resumeG, resumeN := -1, 0 // where each string goes on after the last "*"

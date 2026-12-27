@@ -48,6 +48,8 @@ var matchTests = []struct {
 			},
 			// The first "a" is not followed by "b", so the matcher has to go on to the second.
 			{pattern: "**/a/b", matches: []string{"a/x/a/b", "a/a/b"}, misses: []string{"a/x/b"}},
+			// The match starts inside the first attempt, one segment after its start.
+			{pattern: "**/a/a/b", matches: []string{"a/a/a/b"}, misses: []string{"a/b"}},
 		},
 	},
 
@@ -68,6 +70,8 @@ var matchTests = []struct {
 			{pattern: "config/*", matches: []string{"config/.env"}, misses: []string{"config"}},
 			// The first "b" is not followed by "c", so the matcher has to go on to the second.
 			{pattern: "a*bc*", matches: []string{"abxbc", "abc"}, misses: []string{"abxb", "xabc"}},
+			// The match starts inside the first attempt, one character after its start.
+			{pattern: "*aab", matches: []string{"aaab"}, misses: []string{"ab"}},
 		},
 	},
 	{
@@ -78,6 +82,14 @@ var matchTests = []struct {
 			// "*" gives way by whole characters, so the three bytes of a euro sign never count as two.
 			{pattern: "*??", matches: []string{"ab", "\u20ac\u20ac"}, misses: []string{"a", "\u20ac"}},
 			{pattern: "*??ab", matches: []string{"xyab", "\u20ac\u20acab"}, misses: []string{"xab", "\u20acab"}},
+		},
+	},
+	{
+		// "*" is a legal character in a file name. Only a star in the pattern is special.
+		name: "should_match_as_usual_when_path_has_stars_in_its_names",
+		cases: []matchCase{
+			{pattern: "config/*", matches: []string{"config/*ab"}, misses: []string{"*/ab"}},
+			{pattern: "docs/**/x", matches: []string{"docs/**/y/x"}, misses: []string{"docs/**"}},
 		},
 	},
 
@@ -103,6 +115,7 @@ var matchTests = []struct {
 			// A trailing slash: what lies below, at any depth, and never the name itself.
 			{pattern: "secrets/", matches: []string{"secrets/a", "app/secrets/a/b"}, misses: []string{"secrets", "app/secrets", "secrets.txt"}},
 			{pattern: "prisma/migrations/", matches: []string{"prisma/migrations/001.sql"}, misses: []string{"prisma/migrations", "app/prisma/migrations/001.sql"}},
+			{pattern: "a/**/", matches: []string{"a/b/c"}, misses: []string{"a/b"}},
 			// No trailing slash: the name itself as well.
 			{pattern: "prisma/migrations", matches: []string{"prisma/migrations", "prisma/migrations/2026/init.sql"}, misses: []string{"prisma/migrations2/001.sql", "prisma"}},
 			// "docs/*" matches the directory docs/api, and with it what lies below.
@@ -156,14 +169,6 @@ var matchTests = []struct {
 			{pattern: "a/b", matches: []string{"./a/b", "a//b", "a/./b", "a/x/../b", "a/b/"}, misses: []string{"a/b/.."}},
 			// ".." is resolved first, so the second path is not below secrets.
 			{pattern: "secrets/**", matches: []string{"public/../secrets/key"}, misses: []string{"secrets/../public/key"}},
-		},
-	},
-	{
-		// "." is an ordinary name in a pattern, and a cleaned path has no segment of that name.
-		name: "should_match_nothing_when_pattern_has_a_dot_segment",
-		cases: []matchCase{
-			{pattern: "./a/b", misses: []string{"a/b", "./a/b"}},
-			{pattern: "a/./b", misses: []string{"a/b", "a/./b", "a/x/b"}},
 		},
 	},
 	{
@@ -263,6 +268,18 @@ var compileTests = []struct {
 		accepts: []string{"...", "a..b", "..a/b", "a/b.."},
 	},
 	{
+		// A cleaned path has no "." segment, so such a pattern would match nothing.
+		name: "should_reject_pattern_when_it_contains_dot_segment",
+		rejects: []rejection{
+			{".", KindDotSegment, 0},
+			{"./.github/workflows/**", KindDotSegment, 0},
+			{"a/./b", KindDotSegment, 2},
+			{"a/.", KindDotSegment, 2},
+			{"a/./", KindDotSegment, 2},
+		},
+		accepts: []string{".a", "a.", "a/.b/c"},
+	},
+	{
 		// One row for each kind, and a second where the position differs.
 		name: "should_return_typed_error_when_pattern_is_empty_absolute_backslashed_or_unsupported",
 		rejects: []rejection{
@@ -279,7 +296,7 @@ var compileTests = []struct {
 			{"a//b", KindEmptySegment, 2},
 			{"a//", KindEmptySegment, 2},
 		},
-		accepts: []string{"a]b", "a}b", "a!b", ".a", "a.", "./a", "a/./b", "*", "?", "**", "a/**/b/"},
+		accepts: []string{"a]b", "a}b", "a!b", "a/!x", "*", "?", "**", "a/**/b/"},
 	},
 	{
 		name: "should_name_the_leftmost_problem_when_pattern_has_several",
@@ -441,6 +458,7 @@ func FuzzMatch(f *testing.F) {
 			checkPatternError(t, pattern, compiled, err)
 			return
 		}
+		checkCanMatch(t, pattern, compiled)
 		matched := compiled.Match(relPath)
 		switch {
 		case cleanErr != nil && matched:
@@ -451,6 +469,17 @@ func FuzzMatch(f *testing.F) {
 			t.Errorf("Compile(%q) matches %q and not %q below it", pattern, cleaned, cleaned+"/below")
 		}
 	})
+}
+
+// checkCanMatch reports a pattern that Compile accepts and that matches no
+// path. With an "x" for each star and question mark, and one more name below,
+// a pattern spells a path that it has to match.
+func checkCanMatch(t *testing.T, pattern string, compiled *Pattern) {
+	t.Helper()
+	relPath := strings.NewReplacer("*", "x", "?", "x").Replace(pattern) + "/x"
+	if !compiled.Match(relPath) {
+		t.Errorf("Compile(%q).Match(%q) = false, want true", pattern, relPath)
+	}
 }
 
 // checkCleaned reports a result of CleanRel that is not in the one spelling:

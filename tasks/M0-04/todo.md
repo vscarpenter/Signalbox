@@ -20,7 +20,8 @@ product spec are not in the repository yet, so each reason is written out here. 
 Resumed on 2026-12-26. The first implementer was stopped part-way with the code, the tests and this file
 written, nothing committed, and no red or green run noted here. The second one read all of it, ran the
 checks again, compared the code with the final task card and finished the work. "Work taken over" says what
-was checked.
+was checked. An independent review of commit `a208286` followed, and a third agent worked through its findings;
+see "Review".
 
 ## Goal
 
@@ -65,16 +66,15 @@ The dialect:
 - `Compile` rejects, with a `*PatternError`: an empty pattern, a leading slash, a `..` segment and a
   backslash, which the task outline lists; and also syntax this dialect does not have, so that a pattern
   which could never do what its author meant is refused when it is saved and does not silently match
-  nothing: `[`, `{`, a leading `!`, a `**` that shares a segment with other characters, and an empty segment
-  (`a//b`).
-- A `.` segment in a pattern is not an error. It is an ordinary name, and no cleaned path has a segment of
-  that name, so `./src/**` matches nothing. See "Open decisions".
+  nothing: `[`, `{`, a leading `!`, a `**` that shares a segment with other characters, an empty segment
+  (`a//b`) and a `.` segment. No cleaned path has a `.` segment, so `./src/**` could never match.
+- Every pattern that `Compile` accepts matches at least one path. `FuzzMatch` checks this.
 - `CleanRel` works on the text alone. It drops `.` segments, doubled slashes and a trailing slash, resolves
   `..`, and returns an error for an empty path, an absolute path, a path that climbs above the root and a
   path that names the root itself. A backslash in a path is an ordinary byte.
 - `Match` cleans the path the same way first. A path that `CleanRel` rejects matches nothing.
-- Cost: matching takes at most pattern length times path length steps. No pattern, however many stars it
-  has, can stall a caller.
+- Cost: matching takes at most pattern length times path length steps, however many stars the pattern has.
+  The package limits neither length, so a caller that takes both from outside has to. See "Follow-ups".
 
 ## Out of scope
 
@@ -135,9 +135,12 @@ The dialect:
   estimate.
 - `{` is rejected. The card lists brace lists as "rejected by `Compile`" under what is out of scope, and does
   not list `{` among the unsupported syntax.
-- Each cause has a kind of its own (nine in all). The card names the causes and does not say whether the
+- Each cause has a kind of its own (ten in all). The card names the causes and does not say whether the
   unsupported syntax shares one kind. The kind is what the person who saved the pattern is shown, and
   "character classes are not supported" helps more than "unsupported syntax".
+- A `.` segment is rejected, although the card's list of errors does not name it. The outline is silent on it.
+  The card gives the reason for its own wide reading as "a protected path that fails to match fails open", and
+  an accepted `./.github/workflows/**` is exactly such a path. See R-1 under "Review".
 - `?` matches one character, not one byte, so `caf?.txt` matches `café.txt`. `path.Match` reads `?` the same
   way. It was still not used for the work inside a segment: its `*` skips single bytes, so
   `path.Match("*??", "€")` is true although `€` is one character (measured on Go 1.27.5), and its error
@@ -163,7 +166,7 @@ What the second implementer found and checked before changing anything:
 | No slash: any depth. Slash before the end: anchored. Trailing slash: only what lies below | the same | nothing |
 | A match on a leading directory covers the path | the same | nothing |
 | Errors: empty, leading slash, `..`, backslash, `[`, leading `!`, joined `**`, empty segment | the same | nothing |
-| Nothing else is special, so a `.` segment is not an error | **rejected `.` with a kind of its own** | changed to the card, test first |
+| Nothing else is special, so a `.` segment is not an error | **rejected `.` with a kind of its own** | changed to the card, test first; undone after the review, see R-1 |
 | Brace lists rejected by `Compile` | the same (`{` is the error) | nothing |
 | Typed error with a kind and a byte position | the same, one kind for each cause | kept, see Assumptions |
 | `CleanRel` rules; `Match` cleans first; a rejected path never matches | the same | nothing |
@@ -177,6 +180,8 @@ What the second implementer found and checked before changing anything:
 ## Red run
 
 Command: `go test -count=1 ./internal/glob`
+
+Runs 1 and 2 belong to commit `a208286`, runs 3 and 4 to the fixes after the review.
 
 1. The whole suite against a stub (`Compile` accepts everything, `Match` is always false, `CleanRel` returns
    an empty string). The first implementer's log has it, and the second one ran it again with the final tests
@@ -201,53 +206,82 @@ Command: `go test -count=1 ./internal/glob`
        Compile("a/./b") error = glob: pattern "a/./b", byte 2: "." segment: write the pattern without it, want none
    ```
 
+3. R-1, the new tests against the committed code, to which only the unused constant `KindDotSegment` was added
+   so that they compile. Exit status 1. The new subtest fails for all five patterns, and so does the new check
+   in `FuzzMatch` that an accepted pattern can match:
+
+   ```
+   --- FAIL: TestCompile/should_reject_pattern_when_it_contains_dot_segment
+       Compile("./.github/workflows/**") error = <nil>, want a *PatternError
+   --- FAIL: FuzzMatch/seed#127
+       Compile("./.github/workflows/**").Match("./.github/workflows/xx/x") = false, want true
+   ```
+
+4. R-2, R-3 and R-4 are gaps in the tests; the code was right. So the new rows were never red against the
+   shipped code. The six changes to `glob.go` that the review describes were applied one at a time in a scratch
+   copy. With the committed tests all six pass. With the new rows each one fails on its assertion:
+
+   | Change | Test that now fails |
+   |---|---|
+   | R-2 (1) `matchName` resumes at the mismatch | `should_match_any_run_of_characters_when_segment_has_stars` |
+   | R-2 (2) `matchSegments` resumes at the mismatch | `should_match_any_number_of_directories_when_double_star_is_in_the_middle` |
+   | R-3 (1) literal comparison before the `*` case | `should_match_as_usual_when_path_has_stars_in_its_names` |
+   | R-3 (2) `**` not special when the path segment is `**` | `should_match_as_usual_when_path_has_stars_in_its_names` |
+   | R-4 (1) last `**` kept before a trailing slash | `should_match_everything_below_when_pattern_names_a_directory` |
+   | R-4 (2) `!` refused at the start of a later segment | `should_return_typed_error_when_pattern_is_empty_absolute_backslashed_or_unsupported` |
+
 ## Green run
 
-Same command, exit status 0: `ok github.com/vscarpenter/Signalbox/internal/glob`. With `-v`, all 25 subtests
-and all 138 fuzz seeds pass, and nothing is skipped. No test takes 100 ms, also under `-race`.
+Same command after the fixes, exit status 0: `ok github.com/vscarpenter/Signalbox/internal/glob`. With `-v`, all
+26 subtests and all 148 fuzz seeds pass, and nothing is skipped.
 
 ## Checks
 
-All on the final code, Go 1.27.5 on linux/amd64:
+All run again on the code after the review fixes, Go 1.27.5 on linux/amd64:
 
 - `gofmt -l cmd internal` prints nothing. `go vet ./...`, `go build ./...`, `go test -race -count=1 ./...` and
   `CGO_ENABLED=0 go build -o /dev/null ./cmd/signalbox` exit 0.
-- `go test -run='^$' -fuzz=FuzzMatch -fuzztime=30s ./internal/glob`: PASS, 3,775,686 executions, no failure,
+- `go test -run='^$' -fuzz=FuzzMatch -fuzztime=30s ./internal/glob`: PASS, 4,157,254 executions, no failure,
   no file left in the worktree.
 - Statement coverage of `internal/glob`: 100 percent. Imports: `errors`, `fmt`, `path`, `strings`,
   `unicode/utf8`.
 - Two reference matchers, kept outside the repository: one is plain recursion over the rules, the other a
-  regular expression built from the pattern. They agree with `Match` on 11,356,188 random pairs (1,476,499 of
-  them matches) and on 748,264 pairs from every short pattern over a small alphabet (66,137 matches).
-- 61 single changes to `glob.go`, one at a time in a scratch copy: the tests notice every one. Two of them
-  are the naive backtracking versions, which the two `TestMatchCost` rows stop by the time limit.
-- Longest function: 34 lines (`FuzzMatch`); in `glob.go` 24 lines.
+  regular expression built from the pattern. They agree with `Match` on 10,749,256 random pairs (1,399,685 of
+  them matches), now with `*` and `**` in the paths as well, and on 748,264 pairs from every short pattern over
+  a small alphabet (66,137 matches).
+- 68 single changes to `glob.go`, one at a time in a scratch copy: the tests notice every one. The list is the
+  earlier one of 61, adapted to the rejected `.` segment, with the six from the review. That the earlier list
+  was noticed in full did not show that the tests were complete: the review found six changes outside it.
+- Longest function: 35 lines (`FuzzMatch`); in `glob.go` 25 lines.
 - Not run: `make fmt-check && make test`, which the card names. There is no Makefile on this branch yet. The
   commands above are what those targets are planned to run.
 
 ## Deviations
 
-- Size. `glob.go` has 276 lines (162 without comments and blank lines) and `glob_test.go` 489 (424), so the
+- Size. `glob.go` has 286 lines (165 without comments and blank lines) and `glob_test.go` 518 (446), so the
   task passes the limit of 400 changed lines. The reasons are the tables, which hold one path that matches and
   one that does not for each rule, and the doc comments that state the dialect for the callers. The card's
   split point (`CleanRel` and its tests second) was not used: `Match` cannot be right without the cleaning
-  step, and one subject is easier to review in one piece. No test was cut.
+  step, and one subject is easier to review in one piece. No test was cut. The ruling is the owner's; see R-7.
+- The card's list of `Compile` errors does not name the `.` segment and the `{`. Both are rejected here. The
+  card should be amended, because M2-21 shows the kinds to the person who saves a pattern.
 - The card mentions a line in `tasks/v1-plan/todo.md`. That file is not in the repository, so nothing was
   ticked off there.
 
 ## Last verified state
 
-2026-12-26, branch `feat/glob-matcher`, on top of `develop` at `12b845c`. The code, the tests and this file
-are committed together, and every check above passed on that content. Nothing calls the package yet.
+2026-12-26, branch `feat/glob-matcher`, on top of `develop` at `12b845c`: commit `a208286` and the review fixes
+after it. The code, the tests and this file are committed together, and every check above passed on that
+content. Nothing calls the package yet.
 
 ## Open decisions
 
 None blocks this task.
 
-- Should `Compile` reject a `.` segment? By the card it is legal, and then `./src/**`, which is easy to type,
-  is saved without a complaint and protects nothing. That is the kind of silent miss this package exists to
-  prevent. Recommended: reject it, before patterns are checked on save (M2-21). The first implementer had it
-  so; it is one constant, one case and two test rows.
+- Rejecting a `.` segment goes beyond the letter of the card (R-1). It was decided here as the review
+  recommends, because it is the choice that fails loudly. To change it, drop leading `.` segments from the
+  pattern in `Compile`; accepting them unchanged would bring the silent miss back.
+- Size over the limit of 400 changed lines (R-7): the owner's answer to plan decision D-01 is still open.
 - Case on volumes that ignore case. Matching is case-sensitive, so on a default macOS volume
   `.GitHub/workflows/ci.yml` may name a protected file and not match. The review of the spec left this
   undecided and unverified, and no task in the plan has it. It has to be settled where paths are made
@@ -255,5 +289,36 @@ None blocks this task.
 
 ## Next action
 
-Independent review of the branch against the outline and the card. Then the merge into `develop`, which is not
-this task's to do.
+A look at the review fixes, if the coordinator wants one. Then the merge into `develop`, which is not this
+task's to do.
+
+## Review
+
+Independent review of commit `a208286` on 2026-12-26: no blocking finding, three important, four nits. R-1 to R-4
+were reproduced on the committed code. R-5 and R-6 were reproduced on the fixed code, whose matching is the same.
+
+| Id | Severity | Action | Evidence |
+|---|---|---|---|
+| R-1 `.` segment accepted, and the pattern then protects nothing | important | fixed: rejected with `KindDotSegment`; the two rows that pinned the old behaviour are now rejections; `FuzzMatch` checks that every accepted pattern can match | red run 3 |
+| R-2 a wrong backtracking step passes the tests | important | fixed: the rows `**/a/a/b` on `a/a/a/b` and `*aab` on `aaab` | red run 4 |
+| R-3 no path in the tests contains a star | important | fixed: a subtest with `config/*ab` and `docs/**/y/x`, and comments that say why the wildcard cases come first | red run 4 |
+| R-4 `a/**/` and `a/!x` untested | nit | fixed: one row each | red run 4 |
+| R-5 "no pattern can stall a caller" is too strong | nit | fixed in the doc comment of `Match` and in this file; the limit itself is deferred to M2-21 | measured, see below |
+| R-6 the zero `Pattern` matches everything, a nil one panics | nit | fixed: the type comment says so. The behaviour is unchanged | reproduced in a scratch test |
+| R-7 over 400 lines | nit | deferred to the owner (plan decision D-01) | 804 lines of code and tests after the fixes |
+
+R-2: the optional reference matcher inside `FuzzMatch` was not added. It would add to a change that is already
+over the size limit, and the rows notice both faults. The reference comparison was repeated outside the
+repository instead.
+
+R-5, measured here: `**/` + `a/` 50,000 times + `b` (100 KB) on a path of 200 KB took 22 s. `*` + 50,000 `a` +
+`b` on a name of 100 KB took 4.3 s. 10 KB on 20 KB took 0.26 s, 1 KB on 2 KB took 4 ms, and `**/auth/**` on a
+path of 1 MB took 29 ms. The message of commit `a208286` still says that a pattern with many stars cannot stall
+a caller. That holds for the number of stars and not for the length; the commit is not rewritten.
+
+## Follow-ups
+
+- M2-21 (the policy routes, which check each pattern with `glob.Compile` on save): also limit the length of a
+  pattern and the number of patterns in a list. `Compile` limits neither. A limit of 1 KB for a pattern keeps
+  one match on a path of 2 KB at about 4 ms. The task that adds path claims (M3-02) plans such limits already.
+- The card of M0-04, for the coordinator: add the `.` segment and `{` to its list of `Compile` errors.
