@@ -218,6 +218,11 @@ Run again after the changes: `check.py` 170 checks (one more block), `review_che
 failed; the run of all `sh` blocks with the stand-in, 61 sessions, all with a debug log; the greps and the link loop of Checks.
 No Go file changed, so the Go checks were not run again.
 
+Two sentences were added after that, by the orchestrating session, from what the closing of the five points had noted
+as outside them. Preparation step 4 now says that `--permission-mode`, `--output-format`, `--resume` and `--model` are
+in the same section of the CLI reference as the other flags. Preparation step 9, item 2 now says to start the session
+of that step again before item 3. The document's own checks ran again after both: 170 checks, 0 failed.
+
 ## Requirements and where they are met
 
 | Id | Where |
@@ -245,7 +250,7 @@ No Go file changed, so the Go checks were not run again.
 
 ## Deviations
 
-- Size: the card expects about 400 lines, and the document has 1,426 lines. It holds the full commands, the helper functions
+- Size: the card expects about 400 lines, and the document has 1,428 lines. It holds the full commands, the helper functions
   and one row for each of the 39 questions. No split point was named, so it stays one file.
 - The run is much longer than the "about an hour" that the plan gives gate M0-42.
 - The checklist copies transcripts from the paths that the recordings name. Those files lie in Claude Code's own

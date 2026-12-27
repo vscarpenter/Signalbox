@@ -275,7 +275,9 @@ began it. `DISABLE_AUTOUPDATER` keeps the version the same during the run, and `
 Claude from storing notes about the fixture (environment variables page, "Variables"). In `session`, `--strict-mcp-config`
 skips the MCP servers that you have configured, and `--debug-file` writes the debug log to a file of the scenario. Some
 later steps add `--mcp-config`, which loads the MCP server of a file, or `--allowedTools`, which lets the named calls run
-without a prompt (CLI reference, "CLI flags"). `haiku` is Haiku 5.5 on the Anthropic API, which supports auto mode and Code
+without a prompt (CLI reference, "CLI flags"). The flags `--permission-mode`, `--output-format`, `--resume` and `--model`,
+which other commands of this checklist use, are in the same section.
+`haiku` is Haiku 5.5 on the Anthropic API, which supports auto mode and Code
 Mode. On a cloud provider the name can mean Haiku 4.5, which supports neither: set `SPIKE_MODEL=sonnet` there (model
 configuration page, "Model aliases"; permission modes page, "Eliminate permission prompts with auto mode"; Code Mode page,
 "Requirements").
@@ -483,7 +485,7 @@ session record.json --permission-mode default
 1. Accept the trust dialog for the fixture repository.
 2. If a dialog with the title **Settings Warning** says that an event is unknown (settings page, "Fix a broken settings
    file"), note the event as "not supported on this version", exit, take it out of `record.json` with the block below this
-   list, and paste the second block of step 6 again.
+   list, paste the second block of step 6 again, and start the session of this step again before you go on to item 3.
 3. Type `/hooks`, and look at where each hook is defined (hooks reference, "The `/hooks` menu"). Only the spike hooks may be
    there. Type `/status`, and read the line `Setting sources`: settings passed with the flag show as `Command line arguments`
    (settings page, "Confirm what loaded"). Hooks of a managed policy cannot be switched off this way (hooks reference, "Hook
