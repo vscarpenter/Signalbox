@@ -87,7 +87,8 @@ the operator session and the local socket work, and how text is redacted, decode
 ## The checks
 
 A Python script in the session's scratch directory reads the spec, the two records, the wire contract and the plan. It is not
-in the repository. It has 27 checks. The ones the orchestrating session asked for:
+in the repository. It had 27 checks before the review and has 39 now (section Review). The ones the orchestrating session
+asked for:
 
 | Asked for | What the script does |
 |---|---|
@@ -150,7 +151,8 @@ directory. Section 11.2, 4.6, 7.1 and 9.4 of the spec use these.
   of 107 bytes works, one of 108 fails. For darwin the function is not in `syscall`; that was a build only, nothing ran there.
 - The pattern list: 43 positive and 48 negative texts pass, each with a second pass; 54,763 dictionary words after "Basic", none
   replaced; 40 seconds of fuzzing without a failure.
-- Not run: any browser, any other platform, any real token, the JSON walker of section 9.5.
+- Not run: any browser, any other platform, any real token. The JSON walker of section 9.5 ran only after the review, as a
+  scratch model (section Review).
 
 ## Deviations
 
@@ -160,19 +162,66 @@ directory. Section 11.2, 4.6, 7.1 and 9.4 of the spec use these.
 - The pattern list goes beyond the start list of the card: URL passwords, JSON web tokens, `Basic` and the prefix `ASIA`.
 - The stored input of a pinned call needed no correction in `tasks/wire-contract-v1/spec.md`: its section 4.2 already says it.
 - No line that a script writes was changed (section 5.3, section 15 and the counts line of that file).
+- The stored answer of an idempotency key is not filtered. The card of M2-10 filters it (finding R-6).
+- A patch is cut before the filter and a tool input after it, with a bound on what the filter reads (finding R-2).
+
+## Review
+
+An independent reviewer examined the branch on 2026-12-26: no BLOCKING finding, 11 IMPORTANT, 3 NIT. All 14 were valid and are
+fixed in the spec and, for R-1, R-2, R-3 and R-6, in the two records.
+
+| Id | Severity | Action | Evidence |
+|---|---|---|---|
+| R-1 | IMPORTANT | Fixed: 7.3, 9.2, 12.2 | Filter, then remove: a token with one of four characters at three of four places was stored whole. Remove, then filter: none |
+| R-2 | IMPORTANT | Fixed: 9.2, 9.6, 9.7 | 4 MiB took 6.3 s. With the bound 0.26 s, and a payload of 26 MiB about 0.5 s in all |
+| R-3 | IMPORTANT | Fixed: 2.5, 4.1, 4.2, 4.5 | `OPTIONS *` with a foreign host: 200 without the floor; with the option set, 403 from the floor |
+| R-4 | IMPORTANT | Fixed: 4.3 | The card of M2-09 has the wait route write the expiry as well as the delivery; the text names both |
+| R-5 | IMPORTANT | Fixed: 9.2, 10.1, 10.4 | `routes.md` 5.1 and `internal/glob` read. `%q` escapes every refused character (run) |
+| R-6 | IMPORTANT | Fixed: 9.2, 9.5 | The script finds the names with two classes: `agentId`, `label`, `reason` |
+| R-7 | IMPORTANT | Fixed: 9.5, 9.6, 9.8 | 19 texts confirm the listed gaps; a JSON member with `$` is replaced now; the end line of a key withholds a patch |
+| R-8 | IMPORTANT | Fixed: 5.2 | The values of `Actor` in the table are compared with the contract |
+| R-9 | IMPORTANT | Fixed: 12.3 | The cards of M1-23 and M1-24 read |
+| R-10 | IMPORTANT | Fixed: 5.1, 8, 16 | `routes.md` 2.2 read; the text for it is proposed |
+| R-11 | IMPORTANT | Fixed: 11.1, 11.2, 16 | `null` decoded without an error, `[]` and a string without a member; the check of the first token refuses all |
+| R-12 | NIT | Fixed: 9.2 | A URL password of one character is replaced |
+| R-13 | NIT | Fixed: 12.2, 14 | Three marks, three rows |
+| R-14 | NIT | Fixed: 8 | `HeartbeatRequest` in the contract read |
+
+Runs for the review, 2026-12-26 PST:
+
+| Run | Red | Green |
+|---|---|---|
+| Scratch tests of the rules (order, bound, half secrets, member names, patches, floor, top-level value) | 23:07, the rules as reviewed: six of the seven fail for the stated reason. The seventh, half secrets, needs the bound: with the bound and without rule 3 of section 9.7, five kinds of secret leave a part | 23:15: all pass |
+| The script of this task, with 12 new checks | 23:18, the text as reviewed: 27 of 39 | 23:21: 39 of 39. 15 of 15 new planted faults are caught, and the 30 old ones |
+
+Three things came out of the scratch model itself:
+
+- My first model lost its output when the walker stopped early, so one test passed on an empty text. The test now asks for
+  text that has to stay.
+- With the tail of a cut value only dropped, nothing could be left of it. So the marker stands in its place.
+- After `json.UnmarshalDecode` an empty body is `io.EOF` and no syntax error.
+
+The bound holds for passwords of up to 4096 bytes; section 9.8 names the rest. The times are from one machine.
 
 ## Follow-ups
 
-- The nine tests marked "(new)" in the spec are not in the cards of M0-27, M0-29, M1-28, M2-03, M2-04 and M2-07. Their task
-  specs take them from section 17 of the spec.
+- The 17 tests marked "(new)" in the spec are not in the cards of M0-27, M0-29, M1-04, M1-09, M1-24, M1-28, M2-03, M2-04, M2-07
+  and M2-10. Their task specs take them from section 17 of the spec.
+- M2-10: its card filters the text of the stored answer; the spec does not (section 9.2). The task spec of M2-10 follows the
+  spec once gate M0-18 has approved it.
+- M0-15: the value of `maxPatchBytes`, with the cost of the filter in mind (section 9.6), and the outcome for a collected link
+  that breaks the rule (section 12.3).
+- M0-28: `http.Server.DisableGeneralOptionsHandler` is not in its card (section 4.2).
 - The card of M2-05 names an unreadable session file as a case for the internal-error code, and the card of M2-03 says that no
   session is valid then. The spec follows M2-03 (its section 17).
-- The three texts proposed for `routes.md` need a hand of the orchestrating session or of M0-18.
+- The six texts proposed for `routes.md` need a hand of the orchestrating session or of M0-18.
 
 ## Last verified state
 
-On 2026-12-26 I ran every check of the table above on the text of this branch and saw the results given there. An
-independent review and a verification follow; the orchestrating session records their results.
+On 2026-12-26 at 23:22 PST, after the fixes of the review, on the text of this branch: 39 of 39 of the script of this task, 29
+of 29, 21 of 21 and 15 of 15 for the wire contract, nothing printed by the record checks and by the commands of the card, and exit
+0 for `gofmt`, `go vet`, `go build` and the five `make` targets of the table above. `go test -race -count=1 ./...` ran on the commit
+of the fixes, also with exit 0. A verification of the fixes follows; the orchestrating session records its result.
 
 ## Open decisions
 
@@ -182,8 +231,11 @@ task. Those that change another document:
 1. `routes.md`: `SessionLink.expiresAt` always has a value (15 minutes).
 2. `routes.md`: the trigger of `UNSUPPORTED_MEDIA_TYPE` names four methods.
 3. `routes.md`: the caching header under `/api`.
+4. `routes.md`: a call without a credential on two rows is judged at step 9.
+5. `routes.md`: `INVALID_JSON` covers a body that is no object.
+6. `routes.md`: what `net/http` answers itself, now run.
 
 ## Next action
 
-The independent review of the branch, then the merge into `develop` by the orchestrating session, then the owner's decision at
+The verification of the review fixes, then the merge into `develop` by the orchestrating session, then the owner's decision at
 gate M0-18.
