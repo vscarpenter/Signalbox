@@ -144,9 +144,11 @@ the same path as the others, so their place in the order is kept. Two rules belo
 ### 3.3 Removals
 
 There is no removal event (**default**). In V1 a card does not go away while it matters: a removed worktree cancels its card and
-keeps it (`lifecycle.md`). Two things remove data. The daily retention trims old timeline rows, and an open page may keep showing
-them until its next snapshot. A purge (M2-62) removes the cards of a repository, so the daemon ends every open stream after the
-commit, with the call that M1-31 adds for the stream drop, and each client starts from a snapshot without them.
+keeps it (`lifecycle.md`). The snapshot and the task list leave cards out as `lifecycle.md` section 9.2 says. A card that drops
+out of them gets no event for that, and a connected client keeps it until its next snapshot. Two things remove data. The daily
+retention trims old timeline rows, and an open page may keep showing them until its next snapshot. A purge (M2-62) removes the
+cards of a repository, so the daemon ends every open stream after the commit, with the call that M1-31 adds for the stream drop,
+and each client starts from a snapshot without them.
 
 ## 4. Client rules
 
