@@ -2,9 +2,7 @@ package gitvectors
 
 import (
 	"os"
-	"path/filepath"
 	"slices"
-	"strings"
 )
 
 // LazyFetches returns more repositories like that of V12: content is missing,
@@ -80,8 +78,7 @@ const FileNamedGit = "file-named-git"
 func (r *Repository) promisor(url string, more ...string) {
 	r.t.Helper()
 	for _, name := range append([]string{"committed.txt", "old name.txt", "staged away.txt"}, more...) {
-		id := strings.TrimSpace(string(r.Git(mainWorktree, "rev-parse", BaseRef+":"+name)))
-		r.check(os.Remove(r.Path(filepath.Join(mainWorktree, ".git/objects", id[:2], id[2:]))))
+		r.Lose(BaseRef + ":" + name)
 	}
 	r.promise(url)
 }

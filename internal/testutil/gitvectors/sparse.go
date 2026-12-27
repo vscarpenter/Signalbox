@@ -1,6 +1,10 @@
 package gitvectors
 
-import "path/filepath"
+import (
+	"os"
+	"path/filepath"
+	"strings"
+)
 
 // OutsideDirectory is not checked out in a repository with a sparse index. The
 // index has one entry for it in place of its files.
@@ -53,6 +57,8 @@ func (r *Repository) plantPartialClone(sparseIndex bool) {
 // fetched it. The revision names it in the main worktree.
 func (r *Repository) Lose(revision string) {
 	r.t.Helper()
+	id := strings.TrimSpace(string(r.Git(mainWorktree, "rev-parse", "--verify", revision)))
+	r.check(os.Remove(r.Path(filepath.Join(mainWorktree, ".git/objects", id[:2], id[2:]))))
 }
 
 func addDirectories(r *Repository) {
