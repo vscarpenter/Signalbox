@@ -319,12 +319,16 @@ Every answer with a status of 400 or above, on any path under `/api`, is `applic
 | Unknown code | A client treats it as a generic failure and shows `message` (M2-26). |
 | One writer | Each shape has one writer. One function writes the `ErrorEnvelope` of every code that has no extra members (M0-28). Each type of a code with extra members has one function that writes it (M1-03; M0-28 has the one for `PAYLOAD_TOO_LARGE`). Every writer takes the status from the one table that holds the status of each code (M1-03). No handler builds an error body by hand. |
 
-Two failures lie outside this rule, because no handler runs. `net/http` answers a request itself, and not as JSON, when
-its headers are malformed or too large, or when an HTTP/1.1 request has no `Host`, two of them or a malformed one: a
-plain 400, and 431 for headers that are too large. Such an answer has no envelope, no `X-Request-Id` and none of the
-response headers of the security baseline. This was run for `tasks/security-baseline/spec.md` section 4.2; M0-28 repeats
-it with its own header limit and notes the status. And a stream that has started cannot answer an error any more: it
-ends, and the client connects again.
+Three failures lie outside this rule. The first: `net/http` answers a request that it cannot accept before any handler
+runs, with 400, 417, 431, 501 or 505 and without an envelope. Examples are malformed headers, headers that are too large
+(431), and an HTTP/1.1 request that has no `Host`, two of them or a malformed one. Such an answer has no `X-Request-Id`
+and none of the response headers of the security baseline. The list can change with a release of Go, so a client treats an
+answer that is not JSON as a generic failure. `tasks/M0-28/spec.md` has the requests that were run, with the header limit
+of the daemon.
+
+The second: once the daemon drains, a request on an open connection gets no answer and the connection closes. A client
+treats that like `SHUTTING_DOWN`. The third: a stream that has started cannot answer an error any more. It ends, and the
+client connects again.
 
 ## 5. Error codes
 
