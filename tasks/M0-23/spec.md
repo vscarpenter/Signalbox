@@ -81,6 +81,7 @@ them. `repo` and `status` will call `ReadRuntime` alone.
 | The path is a file, or relative | Refused; an error. |
 | Two daemons start at the same time in a new directory | Both may find or create it. One gets the lock, the other `*LockHeldError`. |
 | A second `Open` while the lock is held | `*LockHeldError`, and the runtime file of the first daemon stays. |
+| The umask takes reading or writing from the owner, such as 0777 | The new lock file is open once and not again: the next `Open` fails until a person repairs its mode. Nothing is open to others. |
 | The process is killed | The kernel frees the lock. The next `Open` removes what is left. A live process with the pid of the old one changes nothing. |
 | A program that the daemon started outlives it | It does not hold the lock: Go opens files with close-on-exec. |
 | `WriteRuntime` or `RemoveRuntime` after `Close` | An error. Another daemon can hold the directory by then. |
@@ -121,7 +122,7 @@ files, but until it is confirmed nobody proposes to merge store code into `main`
 
 Tests are in `internal/datadir`, in the integration tier unless marked "unit". All run under the guard.
 
-1. A missing directory is created with mode 0700 and the lock file with 0600, whatever the umask.
+1. A missing directory is created with mode 0700 and the lock file with 0600, under a strict and a permissive umask.
    `should_create_directory_with_mode_0700_when_missing`: umask 022, 000 and 0177. The last one takes a bit of the owner
    away, so only the explicit chmod gives 0700.
 2. A directory with a group or other bit is refused. The error has the path, the mode and the command to run, and nothing
@@ -130,14 +131,20 @@ Tests are in `internal/datadir`, in the integration tier unless marked "unit". A
    `should_refuse_when_directory_is_a_symlink_or_owned_by_another_user`; the test passes the user id to the check. So are
    a file, a relative path and a path whose parent is missing: `should_fail_when_path_cannot_be_the_directory`.
 4. While one handle holds the lock a second `Open` returns `*LockHeldError` and leaves the runtime file, and a further one
-   succeeds after `Close`. `should_fail_with_lock_held_error_when_second_instance_starts`
+   succeeds after `Close`. `should_fail_with_lock_held_error_when_second_instance_starts`. Of several that start at once
+   in a new directory one gets the lock: `should_give_the_lock_to_one_when_several_start_in_a_new_directory`. An `Open`
+   that fails after it took the lock releases it: `should_free_the_lock_when_the_start_fails`. A lock file that is a
+   symbolic link is not followed: `should_fail_when_the_lock_file_is_a_symlink`.
 5. The same holds between two processes, and a killed one frees the lock at once.
    `should_free_the_lock_when_the_daemon_is_killed`: the test starts its own binary again, and kills it.
 6. A child process does not keep the lock. `should_not_leave_the_lock_with_a_child_when_the_daemon_closes`
 7. A stale runtime file, and a temporary one, is gone after the next `Open`, also when it names a live pid.
    `should_replace_stale_runtime_file_when_lock_is_free_after_a_crash`
 8. The runtime file has exactly the four members in the documented form, mode 0600 under umask 000, and no temporary file
-   remains. `should_write_runtime_file_with_mode_0600_when_umask_is_permissive`
+   remains. `should_write_runtime_file_with_mode_0600_when_umask_is_permissive`. A second write puts a new file in place,
+   so no reader sees a part: `should_put_a_new_file_in_place_when_the_runtime_file_is_written_again`. A write that fails
+   leaves nothing new: `should_leave_no_temporary_file_when_the_runtime_file_cannot_be_replaced`,
+   `should_write_nothing_when_the_address_has_no_bound_port`.
 9. After `RemoveRuntime` and `Close` only the lock file is left, and a second `RemoveRuntime` is no error.
    `should_remove_runtime_file_when_shutdown_completes`
 10. A closed handle changes no runtime file. `should_leave_runtime_file_alone_when_handle_is_closed`
@@ -150,9 +157,11 @@ Tests are in `internal/datadir`, in the integration tier unless marked "unit". A
 13. A flag value or a `SIGNALBOX_ADDR` that is not `host:port` is an error and does not fall through. Unit:
     `should_return_error_when_a_given_address_is_not_host_and_port`
 14. A malformed runtime file means "no runtime file", and the address falls back to the default.
-    `should_fall_back_to_default_address_when_runtime_file_is_malformed`
+    `should_fall_back_to_default_address_when_runtime_file_is_malformed`. A member that the reader does not know does not
+   make it malformed: `should_ignore_members_when_the_reader_does_not_know_them`.
 15. A path outside the temporary directory fails the test that has the guard, and nothing is created there.
-    `should_fail_test_run_when_resolved_directory_is_outside_the_temp_root`
+    `should_fail_test_run_when_resolved_directory_is_outside_the_temp_root`. The guard of an outer test holds again when
+    an inner one ends: `should_guard_the_outer_directory_again_when_an_inner_test_ends`.
 16. No test listens on or dials port 4310, and none touches the real home directory. Check: read the tests; run the
     compiled tests with a `HOME` of their own and see that it stays empty.
 17. The package builds with cgo off for Linux and macOS.
