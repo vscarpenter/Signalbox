@@ -20,7 +20,7 @@ before the first edit.
 
 By `wc -l`, against `feat/http-skeleton`: 230 lines of production code more, from 360 to 590. `git diff --numstat`
 counts 249 added and 19 removed: `shutdown.go` 85, `body.go` 48, `request_id.go` 29, and 87 added lines in `server.go`,
-`listen.go`, `errors.go`, `recovery.go` and `routes.go`. Tests: 849 lines more, from 930 to 1779.
+`listen.go`, `errors.go`, `recovery.go` and `routes.go`. Tests: 850 lines more, from 930 to 1780.
 
 ## Red run
 
@@ -87,10 +87,10 @@ notes of M0-28 have the runs before the split. After the revert, on the whole, t
 each, and of the 32 changes of the reviewer 25 do. The 113 changes of the implementer ran on `f5beea0`, which differs
 from this code only in the place of one test, and each failed a test.
 
-One more is noticed since then: "a status counts as sent just before it is sent". `net/http` panics for a status over 999,
-and with that change the client got a cut connection in place of the 500. The orchestrating session added the row "status
-that net/http refuses" to `should_return_internal_error_when_an_error_answer_cannot_be_written`. It passes on the code and
-fails on a copy with the change (status 200, want 500). So 26 of the 32 are noticed.
+One more is noticed since then: "a status counts as sent just before it is sent". `net/http` panics for a status over
+999, and with that change the client got a cut connection in place of the 500. The orchestrating session added the row
+"status that net/http refuses" to `should_return_internal_error_when_an_error_answer_cannot_be_written`. It passes on
+the code and fails on a copy with the change (status 200, want 500). So 26 of the 32 are noticed.
 
 No test notices the other 6 changes of the reviewer's list. They stay:
 
@@ -132,8 +132,8 @@ On this branch, with the code of the commit that adds this file, all exit 0: `go
 
 These print nothing: `gofmt -l cmd internal tools`, `grep -rn 'http\.Error(' internal/api`,
 `grep -rn '4310' internal/api`, `go list -deps ./internal/api | grep -E 'internal/(store|stream)'`,
-`git diff --stat develop...HEAD -- go.mod go.sum`, and `git diff a831c37 HEAD -- internal/api`: the code is the one from
-before the split, with its package comment.
+and `git diff --stat develop...HEAD -- go.mod go.sum`. `git diff a831c37 HEAD -- internal/api` prints one row of a test
+table and nothing else: the code is the one from before the split, with its package comment.
 
 `git merge-tree` merges each of the two branches into `develop` at `3292098` without a conflict. On both merged trees
 `go vet ./...`, `go build ./...`, `go test -race -count=1 ./...` and the integration tests of `internal/api` exit 0.
@@ -145,6 +145,7 @@ Not checked: macOS, where the read of a connection that the drain closed may giv
 
 - There is no second red run on this branch. The tests of this part do not compile without its code, and the red runs
   above are the ones of M0-28, against stubs or against the code before a fix.
+- The row "status that net/http refuses" was added after the code, by the orchestrating session and not by the fixer.
 - No dependency was added.
 
 ## Notes for later tasks
@@ -167,9 +168,10 @@ Not checked: macOS, where the read of a connection that the drain closed may giv
 
 ## Last verified state
 
-`b3579ed`, the code. The fixer ran the checks and the trials above on it. The commits after it change only this file.
-The review read this code before its fixes. Nobody but the fixer has read the fixes and the split yet.
+`6135f42`, verified on 2026-12-27 together with M0-28 by an Opus agent that wrote no part of them. Verdict: pass;
+`tasks/M0-28/todo.md` has the result. The commit after it changes only the texts of this task, and nobody else has read
+it.
 
 ## Next action
 
-A verification of both parts by an agent that wrote no part of them. Then both merges into `develop` and one push.
+The orchestrating session merges this branch directly after M0-28 and pushes once. M0-29 comes next.

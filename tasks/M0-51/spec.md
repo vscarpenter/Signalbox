@@ -31,6 +31,7 @@ Rollback: revert the merge of this task before the one of M0-28.
 
 1. The criteria under "Criteria of M0-51" in `tasks/M0-28/spec.md`, with the tests named there.
 2. `git diff a831c37 HEAD -- internal/api` prints nothing on this branch: the revert brought back the code that the
-   review and its fixes ended with. A later fix of the verification is the only thing that may show up there.
+   review and its fixes ended with. The one exception is a test row that the orchestrating session added in `6135f42`
+   (`todo.md`, "Trials").
 3. The checks at the end of the section "Acceptance criteria and verification steps" there pass on this branch, and
    `make test-nocgo` too.
