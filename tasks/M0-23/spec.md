@@ -64,8 +64,8 @@ no V1 command calls it, goes with the follow-up. The owner has not struck it.
 
 ## Beyond the area spec
 
-The independent review found cases that the area spec leaves open. The behavior here is stricter or says more, and the
-area spec is not changed. Nobody has confirmed these points.
+The independent review and the verification found cases that the area spec leaves open. The behavior here is stricter or
+says more, and the area spec is not changed. Nobody has confirmed these points.
 
 | Case | Area spec | Here | Reason |
 |---|---|---|---|
@@ -73,6 +73,7 @@ area spec is not changed. Nobody has confirmed these points.
 | The parent of the directory is missing | Says nothing | Refused: `<path> cannot be created, because <parent> does not exist; create that directory first, or choose another one with --data-dir or SIGNALBOX_HOME` | A chain of directories would need modes of its own, and a typing error would make one. |
 | The directory lacks a bit of its owner, such as mode 0500 | 2.3: refused for a group or other bit | Refused with the same message: the mode must be 0700 | The daemon could not create files in it. Before, the person saw only `permission denied`. |
 | The path in `chmod 700 <path>` has a space or another character that a shell treats specially | 3.4: the path as it is | In single quotes. A plain path stays as it is. | Without them the command names other paths. `Library/Application Support` on macOS is such a path. |
+| A new directory does not have the mode 0700 and the user of the daemon as its owner after the chmod | 2.3: created with 0700 and an explicit chmod. Says nothing about a chmod without effect. | Refused, and the new directory is removed: `<path> cannot be private, because the file system there does not keep permissions; choose a place on another file system with --data-dir or SIGNALBOX_HOME` | The daemon would write its database where others can read it. The message of section 3.4 would not help: its `chmod` changes nothing there. |
 | `signalbox.lock` is a symbolic link | Says nothing | `<path of the lock file> is a symbolic link; signalbox does not use it` | The words of section 3.4 in place of `too many levels of symbolic links`. |
 
 ## Constraints
@@ -80,7 +81,9 @@ area spec is not changed. Nobody has confirmed these points.
 - Standard library only. `flock` is `syscall.Flock`, which exists on Linux and macOS, so the package builds with cgo off
   for both (finding V2-22). It does not build for Windows, which V1 does not support.
 - The mode of a directory that exists is never changed. The error says what to run.
-- A new directory gets mode 0700 at once and then an explicit chmod, so no moment and no umask leaves it open.
+- A new directory gets mode 0700 at once and then an explicit chmod, so no moment and no umask leaves it open on a file
+  system that keeps modes. Others exist, so `Open` then checks a new directory with the same rules as an existing one.
+  What counts is the mode that the directory has, not whether the chmod reports an error.
 - A new file gets 0600 with its creation, before the first byte.
 - The time comes from `internal/clock`. The package does not import `internal/domain`, which another branch creates.
 - Whether a daemon runs is decided by the lock alone. No code reads the pid.
@@ -96,8 +99,12 @@ area spec is not changed. Nobody has confirmed these points.
 | The path is a file, or relative | Refused; an error. |
 | The path begins with `~` | `Resolve` refuses it. `./~` and an absolute path with a directory `~` in it are accepted. |
 | Two daemons start at the same time in a new directory | Both may find or create it. One gets the lock, the other `*LockHeldError`. |
+| The same under a umask that takes a bit from the owner, such as 0177 | The directory lacks that bit until the chmod of the daemon that makes it. A start that comes in between gets a `*RefusedError` with the mode and the chmod command, not `*LockHeldError`. A crash in between leaves such a directory, and the command repairs it. |
+| The file system takes the chmod of a new directory and ignores it, or fails it, so that others can read it. FAT and exFAT disks and SMB shares without Unix extensions should be such; none was tried. | Refused, with the message under "Beyond the area spec". Nothing stays on disk: `Open` has removed the directory, which is empty, so there is nothing to repair and the next start says the same. If the removal fails, the error says that too, and the directory stays. A disk that is mounted so that its directories show 0700 and the right owner is accepted. |
+| The directory exists on such a file system: a person has made it, a kill came before the removal, or another start is about to remove it | Refused with the message for its mode, as anywhere. Known case: the command in it changes nothing there. `Open` changes no directory that exists, so it cannot find out. When the directory is removed, the next start names the reason. |
+| The parent is a symbolic link to nothing | Refused as a missing parent, with the path of the link. Known case: `mkdir` with that path then says `File exists`. The person has to make the target of the link or name another path. |
 | A second `Open` while the lock is held | `*LockHeldError`, and the runtime file of the first daemon stays. |
-| The umask takes reading or writing from the owner, such as 0777 | The new lock file is open once and not again: the next `Open` fails until a person repairs its mode. Nothing is open to others. |
+| The umask, or a default ACL of the parent, takes reading or writing from the owner, such as 0777 or `default:user::r-x` | The new lock file is open once and not again: the next `Open` fails until a person repairs its mode. Nothing is open to others. |
 | The process is killed | The kernel frees the lock. The next `Open` removes what is left. A live process with the pid of the old one changes nothing. |
 | A program that the daemon started outlives it | It does not hold the lock: Go opens files with close-on-exec. |
 | `WriteRuntime` or `RemoveRuntime` after `Close` | An error. Another daemon can hold the directory by then. |
@@ -132,7 +139,8 @@ area spec is not changed. Nobody has confirmed these points.
 
 The task stores no user data. The lock file is empty and `runtime.json` describes a running process, so losing either
 loses nothing. After a crash the next `Open` is the whole recovery. The only files it removes are `runtime.json` and
-`runtime.json.tmp`, in a directory it has checked and while it holds the lock.
+`runtime.json.tmp`, in a directory it has checked and while it holds the lock. The only directory it removes is one that
+the same call has made and refuses, and only if it is empty.
 
 The recovery plan of the store (section 8 of the area spec) is not confirmed by a person. It does not cover this task's
 files, but until it is confirmed nobody proposes to merge store code into `main`.
@@ -143,7 +151,10 @@ Tests are in `internal/datadir`, in the integration tier unless marked "unit". A
 
 1. A missing directory is created with mode 0700 and the lock file with 0600, under a strict and a permissive umask.
    `should_create_directory_with_mode_0700_when_missing`: umask 022, 000 and 0177. The last one takes a bit of the owner
-   away, so only the explicit chmod gives 0700.
+   away, so only the explicit chmod gives 0700. A new directory that is not private after the chmod is refused and
+   removed: `should_refuse_and_remove_a_new_directory_when_it_is_not_private`. No file system of a test ignores a chmod,
+   so the test passes another user id, which fails the same check. A run by hand on a file system that ignores it, and on
+   one that fails it, is in [`todo.md`](todo.md).
 2. A directory with a group or other bit is refused. The error has the path, the mode and the command to run, and nothing
    on disk changes. `should_refuse_to_start_when_directory_is_group_or_world_accessible`: 0750, 0705, 0777, each of the
    six bits alone, and 0500, which lacks a bit of the owner. A shell can run the command for any path:
@@ -166,9 +177,10 @@ Tests are in `internal/datadir`, in the integration tier unless marked "unit". A
    so no reader sees a part: `should_put_a_new_file_in_place_when_the_runtime_file_is_written_again`. A write that fails
    leaves nothing new: `should_leave_no_temporary_file_when_the_runtime_file_cannot_be_replaced`,
    `should_write_nothing_when_the_address_is_not_host_and_port`. One that stops half way keeps the former file whole:
-   `should_keep_the_former_file_when_the_new_one_is_written_only_in_part`. A link in the place of the temporary file is not
-   followed: `should_not_write_through_a_link_when_one_has_the_name_of_the_temporary_file`. An IPv6 address and the port
-   65535 come back as written: `should_give_back_the_address_when_it_is_ipv6_with_the_highest_port`.
+   `should_keep_the_former_file_when_the_new_one_is_written_only_in_part`, which limits the size of files in a child
+   process, because the limit holds for all files of a process. A link in the place of the temporary file is not followed:
+   `should_not_write_through_a_link_when_one_has_the_name_of_the_temporary_file`. An IPv6 address and the port 65535 come
+   back as written: `should_give_back_the_address_when_it_is_ipv6_with_the_highest_port`.
 9. After `RemoveRuntime` and `Close` only the lock file is left, and a second `RemoveRuntime` is no error.
    `should_remove_runtime_file_when_shutdown_completes`
 10. A closed handle changes no runtime file. `should_leave_runtime_file_alone_when_handle_is_closed`
