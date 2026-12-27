@@ -314,6 +314,8 @@ func TestLeftovers(t *testing.T) {
 		temp, home := t.TempDir(), t.TempDir()
 		checkout := list(t, ".")
 		t.Setenv("TMPDIR", temp)
+		// t.TempDir prefers this one to TMPDIR, and the caller can have set it.
+		t.Setenv("GOTMPDIR", temp)
 		t.Setenv("HOME", home)
 
 		t.Run("fixture", func(t *testing.T) {
