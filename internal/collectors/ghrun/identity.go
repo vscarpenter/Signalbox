@@ -43,9 +43,6 @@ func NewIdentity(host, owner, name string) (Identity, error) {
 
 func validName(name string) bool { return nameForm.MatchString(name) && name != "." && name != ".." }
 
-// flag names the repository to a command of gh.
-func (i Identity) flag() string { return "--repo=" + i.host + "/" + i.owner + "/" + i.name }
-
 func (i Identity) Host() string  { return i.host }
 func (i Identity) Owner() string { return i.owner }
 func (i Identity) Name() string  { return i.name }

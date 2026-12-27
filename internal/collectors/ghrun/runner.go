@@ -3,8 +3,8 @@
 //
 // It has one method for each command of section 6.3 of tasks/collectors/spec.md,
 // and all of them only read. The repository comes from an Identity and is named
-// in every call, so that nothing depends on a directory or a variable. No method
-// takes an argument of gh.
+// in every call, and never comes from a directory or a variable. No method takes
+// an argument of gh. The operator's own configuration of gh stays in force.
 //
 // gh uses its own credential store. This package never reads, passes or keeps a
 // token, and no error of it repeats what gh printed.

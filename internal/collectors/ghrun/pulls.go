@@ -190,6 +190,9 @@ func (k CheckKind) nameOf(name, context string) string {
 	return ""
 }
 
+// flag names the repository to gh pr.
+func (i Identity) flag() string { return "--repo=" + i.host + "/" + i.owner + "/" + i.name }
+
 // OpenPullRequests lists the open pull requests of repo, at most OpenListLimit.
 func (r *Runner) OpenPullRequests(ctx context.Context, repo Identity) (list []OpenPullRequest, err error) {
 	args := []string{"pr", "list", repo.flag(), "--state=open",
