@@ -111,7 +111,9 @@ git diff web/src/types/api.ts
 ```
 
 `make gen-check` fails when the file is not what `make gen` would write, and so does a test of the unit tier. Neither
-needs Node. The tests of `gents` are in the unit tier although they write to temporary directories.
+needs Node. When `make gen` is killed, it can leave a file `web/src/types/.api.ts.*.tmp`, which git ignores and you can
+delete. The tests of `gents` are in the unit tier although they write to temporary directories; only the one that builds
+the program is an integration test.
 
 ## Coverage
 
