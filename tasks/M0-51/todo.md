@@ -126,12 +126,13 @@ On this branch, with the code of the commit that adds this file, all exit 0: `go
 `-count=40`, `CGO_ENABLED=0 go build -o /dev/null ./cmd/signalbox`, `make fmt-check`, `make vet`, `make test`,
 `make test-nocgo`, `make mod-check`, `make adr-check`, `make ci`.
 
-These print nothing: `gofmt -l cmd internal tools`, `grep -rn 'http\.Error(' internal/api`, `grep -rn '4310'
-internal/api`, `go list -deps ./internal/api | grep -E 'internal/(store|stream)'`, `git diff --stat develop...HEAD --
-go.mod go.sum`, and `git diff a831c37 -- internal/api`: the code is the one from before the split, with its package
-comment.
+These print nothing: `gofmt -l cmd internal tools`, `grep -rn 'http\.Error(' internal/api`,
+`grep -rn '4310' internal/api`, `go list -deps ./internal/api | grep -E 'internal/(store|stream)'`,
+`git diff --stat develop...HEAD -- go.mod go.sum`, and `git diff a831c37 HEAD -- internal/api`: the code is the one from
+before the split, with its package comment.
 
-`git merge-tree` merges both branches into `develop` at `3292098` without a conflict.
+`git merge-tree` merges each of the two branches into `develop` at `3292098` without a conflict. On both merged trees
+`go vet ./...`, `go build ./...`, `go test -race -count=1 ./...` and the integration tests of `internal/api` exit 0.
 
 Not checked: macOS, where the read of a connection that the drain closed may give `ECONNRESET` in place of the end
 (`waitForDrain` in the tests), and a release of Go other than 1.27.5.
@@ -162,7 +163,7 @@ Not checked: macOS, where the read of a connection that the drain closed may giv
 
 ## Last verified state
 
-The commit that adds this file. The fixer ran the checks and the trials above on its code. The review read this code
+`b3579ed`, the code. The fixer ran the checks and the trials above on it. The commit after it changes only this file. The review read this code
 before its fixes. Nobody but the fixer has read the fixes and the split yet.
 
 ## Next action
