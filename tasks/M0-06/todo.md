@@ -94,9 +94,14 @@ the reply file, the environment and the exit status. A test failed for all 54, a
 first round had one survivor, a relative directory that was not made absolute; the test of that case now starts two
 levels below `.git` and notices it.
 
+The 54 had a gap: none of them touched a recording that fails half way, and no test covered that path. The review found
+it (R-1). The set now has 12 more, among them the five changes that the review names. All 66 were run on the code after
+the fixes. A test failed for each of them, and the control passed.
+
 ## Checks
 
-All exit 0 in the worktree: `gofmt -l cmd internal tools` (prints nothing), `go vet ./...`, `go build ./...`,
+Run again after the fixes of the review. All exit 0 in the worktree:
+`gofmt -l cmd internal tools` (prints nothing), `go vet ./...`, `go build ./...`,
 `CGO_ENABLED=0 go build -o /dev/null ./cmd/signalbox`, `go mod tidy -diff`, `go test -race -count=1 ./...`,
 `make fmt-check`, `make vet`, `make test`, `make test-nocgo`, `make build`, `make recorder`, and
 `go test -race -count=20 -tags=integration ./tools/hookrecorder`. `go list -deps ./cmd/signalbox | grep -c hookrecorder`
@@ -110,6 +115,39 @@ Not verified:
 - That Claude Code passes the payload on stdin as its hooks reference says, that a hook process sees the variables, and
   what Claude Code does with a reply. The spikes settle this.
 - macOS.
+- A real file system without modes, such as vfat. A failing `fchmod` was simulated with a seccomp filter. A file system
+  that accepts the call and ignores it would go unnoticed.
+
+## Review
+
+An independent review of commit `803caf9` had one important finding and four nits. All five were reproduced and fixed.
+
+| Finding | Severity | Action | Evidence |
+|---|---|---|---|
+| R-1: no test covers a recording that fails half way | IMPORTANT | Fixed, tests only | The shipped behavior was right. Each of the five changes now fails a test: payload cut by a file size limit, sidecar that cannot be written, stdin that breaks off after the cap, and the unit test `TestFill` for the errors of write and close |
+| R-2: the payload is written although its mode could not be set | NIT | Fixed | With `fchmod` failing, the file held 32 bytes before and holds 0 now |
+| R-3: a cut payload that names its event is filed as `unknown`, with an untrue note | NIT | Fixed | The note is now `ignored: the payload was cut`. The file name still comes from the first argument or is `unknown`, and the comment at the top of `main.go` says so |
+| R-4: the reply file is read without a limit | NIT | Fixed | Only a regular file of at most 1 MiB is read. A FIFO (it hung) and `/dev/zero` (out of memory, exit 2) now give exit 0, a full recording and the note `ignored: the reply file cannot be read` |
+| R-5: the integration tests fail without a hint when `TMPDIR` is in a work tree | NIT | Fixed | `TestMain` stops with the directory, the reason and what to do; before, 35 tests failed |
+
+Red run, `go test -race -count=1 -tags=integration -v ./tools/hookrecorder/...` with the new tests against the behavior of
+`803caf9`. That behavior already had the function `fill`, moved out of `writeNew` unchanged, so that the tests compile:
+
+- `should_write_nothing_when_the_mode_cannot_be_set`: `written = "data", want ""`
+- `should_ignore_the_reply_and_say_why_when_the_payload_was_cut`: the reply is
+  `ignored: the payload does not name the event of the reply`
+- `should_ignore_the_reply_file_when_it_is_larger_than_1_MiB`: `reply file of 1048577 bytes: exit code = 2, want 0`
+- `should_record_and_stay_silent_when_the_reply_file_is_a_fifo`: `exit code = -1`, killed after 10 seconds
+
+The tests for R-1 passed in that run, as expected; the broken copies show that they can fail. The first version of two
+tests built its input wrongly (`fmt` refuses a width over a million). The green run showed it for one of them. Both were
+corrected before the red run above.
+
+Green run: the same command passes with the fixes.
+
+## Follow-ups
+
+None. No finding was declined or deferred.
 
 ## Deviations
 
@@ -120,9 +158,9 @@ Not verified:
 - The card goes further than the outline block and is followed: the prefix is `CLAUDE` and not `CLAUDE_`, and the value
   of `AI_AGENT` is written.
 
-Size: 348 lines of production Go with comments (250 without comments and blank lines) and 6 in the `Makefile`, under the
-limit of 400. Not counted: 681 lines of test code. That is more than the card's estimate of 540, because the silent
-paths need a case each.
+Size: 394 lines of production Go with comments (280 without comments and blank lines) and 6 in the `Makefile`. That is
+the limit of 400, so a new function needs a reason or a removal. Not counted: 849 lines of test code. That is more than
+the card's estimate of 540, because the silent paths and the failures half way need a case each.
 
 ## Assumptions
 
@@ -131,20 +169,22 @@ None is confirmed by the owner.
 - A reply needs all three fields. A misspelled `exit_code` is then reported as malformed and not taken as 0.
 - Only an event that the payload names can match a reply. One that comes from the first argument does not.
 - A payload that cannot be read to the end is not recorded. One over 32 MiB is read to the end, so that the sender does
-  not see a broken pipe, and `payload_bytes` is its full size.
+  not see a broken pipe, and `payload_bytes` is its full size. It never gets a reply.
 - The argument list is recorded as it is. A person who puts the value of a variable into the hook command records it.
 
 ## Resuming From Here
 
-- Last verified state: 2026-12-26, branch `chore/hook-recorder`, on top of `6d27daf`. The implementer ran the checks
-  above on the committed code. An independent review and a verification follow; their results are recorded by whoever
-  acts on them. Nothing is pushed.
+- Last verified state: 2026-12-26, branch `chore/hook-recorder`, on top of `6d27daf`. The findings of the independent
+  review are fixed, and the checks above ran on the code with the fixes. A verification follows; its results are
+  recorded by whoever acts on them. Nothing is pushed.
 - Open decisions: none that block this task.
-- Next action: independent review of `git diff develop...chore/hook-recorder`.
+- Next action: verification of `git diff develop...chore/hook-recorder`.
 - Notes for later tasks:
   - The comment at the top of `tools/hookrecorder/main.go` describes the use, and the type `sidecar` in `files.go` the
     fields. `reply` is `used`, or a text that starts with `none:` or `ignored:` and gives the reason.
-  - A payload without a sidecar is a recording that failed half way. The sanitiser should not take it as a fixture.
+  - A payload without a sidecar is a recording that failed half way, and it can be empty. The sanitiser should not take it
+    as a fixture.
+  - A reply file has to be a regular file of at most 1 MiB. The sidecar says when it was not used, and why.
   - A relative `SIGNALBOX_RECORD_DIR` counts from the working directory of the hook, so the checklist should ask for an
     absolute path.
   - In a shell command that Claude Code 2.1.358 started, `AI_AGENT` was set to `claude-code_2-1-358_agent`. That is not
