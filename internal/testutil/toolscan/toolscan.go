@@ -44,15 +44,18 @@ type Tool struct {
 //
 //   - a name that is put together, as in proc.Spec{Tool: "g" + "h"}
 //   - a constant of a package that does not import internal/proc
+//   - internal/proc itself, which has no such import: a helper there can name gh
 //   - in such a package, a proc.Tool that it reaches without the name of a type:
 //     the field of a Spec that it gets from a function, a variable or a struct of
 //     another package, or the parameter of a function that is handed on, as in
 //     var Find = proc.Find
 //   - a type parameter: a conversion to one, and a generic type of proc.Spec
 //   - a Tool that reflection writes, as encoding/json does
+//   - a Tool that is written through a pointer, as in *(*string)(&spec.Tool) = name
 //   - a Spec of another tool that starts gh all the same, by its Path or because
 //     that program does
 //   - a package in a directory testdata, which another one can import
+//   - a package in a directory that begins with a dot, for the same reason
 func CallSites(tree fs.FS, tool Tool) ([]string, error) {
 	var sites []string
 	err := fs.WalkDir(tree, ".", func(name string, entry fs.DirEntry, err error) error {
