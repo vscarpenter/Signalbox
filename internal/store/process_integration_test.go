@@ -10,8 +10,11 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -30,6 +33,11 @@ const (
 
 	// childLeavesFirstJournal does so in a new file, where nothing is committed.
 	childLeavesFirstJournal = "leave-first-journal"
+
+	// childIsLimited, with a number of bytes after it, opens the store where no
+	// file can get longer than that, and prints the error. The limit is for a
+	// whole process, and go test writes files too.
+	childIsLimited = "limit="
 
 	// insertManyRows adds 300 rows, which take many pages.
 	insertManyRows = "INSERT INTO rows WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300)" +
@@ -142,6 +150,16 @@ func runChild(t *testing.T, task, dir string) {
 	case childLocks:
 		_, err := rawDB(t, filepath.Join(dir, "signalbox.db"), "busy_timeout(0)").Exec("BEGIN IMMEDIATE")
 		line = fmt.Sprint(err)
+	default:
+		limit, err := strconv.ParseUint(strings.TrimPrefix(task, childIsLimited), 10, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		signal.Ignore(syscall.SIGXFSZ) // it would end the process
+		if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: limit, Max: limit}); err != nil {
+			t.Fatal(err)
+		}
+		line = fmt.Sprint(openWith(t, systemEnvironment(), dir))
 	}
 	fmt.Println(line)
 	_, _ = io.Copy(io.Discard, os.Stdin) // ends when the parent does

@@ -9,10 +9,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 
 	"github.com/vscarpenter/Signalbox/internal/private"
@@ -200,39 +199,19 @@ func TestWALCheckFails(t *testing.T) {
 	t.Run("should_name_no_other_directory_when_nothing_can_be_written", func(t *testing.T) {
 		// A limit on the size of files stands for a full disk, which only root can
 		// make. SQLite answers here with an error while it writes.
-		for _, limit := range []uint64{0, pageSize, 5 * pageSize} {
+		for _, limit := range []int{0, pageSize, 5 * pageSize} {
 			t.Run(fmt.Sprintf("after_%d_bytes", limit), func(t *testing.T) {
 				dir, empty := newDir(t), newDir(t)
 				leaveLog(t, dir)
 				before := snapshot(t, dir)
-				limitFileSize(t, limit)
-				wantCannotWrite(t, openWith(t, systemEnvironment(), dir), dir)
+				task := childIsLimited + strconv.Itoa(limit)
+				wantCannotWrite(t, errors.New(startChild(t, task, dir)), dir)
 				wantUnchanged(t, before, snapshot(t, dir))
-				wantCannotWrite(t, openWith(t, systemEnvironment(), empty), empty)
+				wantCannotWrite(t, errors.New(startChild(t, task, empty)), empty)
 				wantNames(t, empty, "signalbox.lock")
 			})
 		}
 	})
-}
-
-// limitFileSize makes each write fail that would make a file longer than limit,
-// in the whole process and until the test ends.
-func limitFileSize(t *testing.T, limit uint64) {
-	t.Helper()
-	var before syscall.Rlimit
-	if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &before); err != nil {
-		t.Fatal(err)
-	}
-	signal.Ignore(syscall.SIGXFSZ) // it would end the process
-	t.Cleanup(func() {
-		if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &before); err != nil {
-			t.Error(err)
-		}
-		signal.Reset(syscall.SIGXFSZ)
-	})
-	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: limit, Max: before.Max}); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func TestLogWithoutDatabase(t *testing.T) {
