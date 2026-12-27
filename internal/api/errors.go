@@ -14,7 +14,9 @@ import (
 var statusOf = map[domain.ErrorCode]int{
 	domain.ErrorCodeNotFound:         http.StatusNotFound,
 	domain.ErrorCodeMethodNotAllowed: http.StatusMethodNotAllowed,
+	domain.ErrorCodePayloadTooLarge:  http.StatusRequestEntityTooLarge,
 	domain.ErrorCodeInternalError:    http.StatusInternalServerError,
+	domain.ErrorCodeShuttingDown:     http.StatusServiceUnavailable,
 }
 
 // writeError answers with a code that has no members of its own. The message
@@ -22,6 +24,14 @@ var statusOf = map[domain.ErrorCode]int{
 // or a path that the client did not send.
 func writeError(w http.ResponseWriter, code domain.ErrorCode, message string) {
 	writeErrorBody(w, code, domain.ErrorEnvelope{Error: code, Message: message})
+}
+
+func writePayloadTooLarge(w http.ResponseWriter, limit int64) {
+	writeErrorBody(w, domain.ErrorCodePayloadTooLarge, domain.PayloadTooLargeError{
+		Error:      domain.ErrorCodePayloadTooLarge,
+		Message:    fmt.Sprintf("This path takes a body of at most %d bytes.", limit),
+		LimitBytes: limit,
+	})
 }
 
 // writeErrorBody is what the writers of the error types have in common. It
