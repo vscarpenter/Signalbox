@@ -379,7 +379,9 @@ Three calls run before a list exists. Each takes its path from the operator, nev
 5. `Repo.localPath` is the root that G2 printed when the git directory is the common directory. Otherwise it is the path
    of the first list entry, if G2 run there passes the check of section 3.9 for that path. For a submodule and for
    `--separate-git-dir` that entry names the git directory and not the working tree, and the check fails (checked). The
-   answer is then "register it from its main worktree".
+   answer is then "register it from its main worktree". A separate git directory that is itself named `.git`, registered
+   from a linked worktree, is a known limit: it passes for a main worktree, to git as well, and its files then look
+   deleted (checked; U-10).
 
 **Default branch.** The first that exists: the target of G7; `refs/remotes/origin/main`; `refs/remotes/origin/master`;
 `refs/heads/main`; `refs/heads/master`; the branch of the main worktree. The short name must pass G5. If none exists,
@@ -467,8 +469,9 @@ the path set, the numbers, the basis or `truncated` changed.
 ### 4.6 File status
 
 The diff route (M1-28) reads the letter from the raw form: G13 for the committed group; for the uncommitted one A5 with
-G17 under A, and G17 with G20 under D. M1-28 adds the parser. In the raw form a rename is one record with a score,
-`R087`, an old and a new name (checked).
+G17 under A, and G17 with G20 under D. M1-16 adds the parser of the raw records, `ParseRaw` in `internal/gitparse`,
+because A9 needs the mode, the blob and the name of the records of G17 (section 3.7); M1-28 reuses it. In the raw form a
+rename is one record with a score, `R087`, an old and a new name (checked).
 
 | Letter | `FileStatus` | Note |
 |---|---|---|
@@ -599,8 +602,10 @@ member carries it.
 
 ### 4.12 Author identity
 
-G9 gives the name and the email that git would use in the worktree, from all configuration levels. The last value of
+G9 gives the `user.name` and `user.email` in effect in the worktree, from all configuration levels. The last value of
 each key counts. No value is null, not an error. They are stored as facts of the card (M1-48) and compared with nothing.
+A commit can carry other values: `author.name` and `author.email` go before them, and `GIT_AUTHOR_NAME` and
+`GIT_AUTHOR_EMAIL` in the environment of the agent go before both (checked).
 
 ## 5. Cadence, caps and health
 
@@ -660,11 +665,11 @@ worktrees make two to four children per second on average.
 
 ### 5.3 Failures
 
-A timeout, an exit code that is not expected, a cut list or a parse error fails the pass of that repository, with one
-exception: a failed change pass of one worktree leaves the others running and sets the reason. A failure sets the health
-entry and delays the next pass by the back-off. The next success clears the entry of its own source only and resets the
-delay. The entry is written when it changes, not on every failure. A panic is recovered in its goroutine and counts as a
-failure.
+A timeout, an exit code that is not expected, a cut list or a parse error fails the pass of that repository, with two
+exceptions. A failed change pass of one worktree leaves the others running and sets the reason. A failed or cut answer
+of H2 or H6 does not fail the pass and sets no reason (sections 6.7 and 6.8). A failed pass sets the health entry and
+delays the next pass by the back-off. The next success clears the entry of its own source only and resets the delay. The
+entry is written when it changes, not on every failure. A panic is recovered in its goroutine and counts as a failure.
 
 ### 5.4 Health reasons
 
@@ -807,7 +812,9 @@ One H6 per tick asks for at most `RequiredQueryPulls` pull requests: first those
 read longest ago. With more attached open ones the rest follow in the next ticks.
 
 If the query fails or its answer is cut, the last known set holds. If there is none, a synthetic required row named
-"Required checks" has the status `unknown`. **Default.**
+"Required checks" has the status `unknown`. **Default.** This is no failure of the pass, as for H2 in section 6.8:
+polling goes on, the log says so once, the health entry names no failure, local-only mode does not start, and the rules
+for rate-limit errors protect the host.
 
 ### 6.8 Rate and retry
 
@@ -911,8 +918,11 @@ off, M2-12 shows them as a warning (D-14).
 
 A synthetic row has source `signalbox`, category `custom` and a null commit. Where it blocks (section 7.1), it does so
 although it matches no head. The row goes away when the situation ends. In local-only mode the stored `github` proofs
-are rewritten to `missing`, so that an old `pass` does not stay; the next good pass writes them again. A card without a
-pull request has no check rows.
+are rewritten to `missing`, so that an old `pass` does not stay; the next good pass writes them again.
+
+**Cards without a pull request.** The synthetic rows are written for cards with an attached pull request, in local-only
+mode too. A card without one has no row of source `github` or `signalbox`; a runner may still report rows of its own
+(M2-07). So where `gh` never worked, such a card has the health banner of its repository and no "CI" row. **Default.**
 
 **Checks without a required one.** This is the usual state of a repository without branch protection. Without the row
 nothing would block there, not even a failed check. With it each merge review waits for an override, until GitHub or the
@@ -1093,6 +1103,7 @@ Values that the product spec, the review and the plan leave open. Each stands un
 | CD-22 | The caps on strings | 9 | Any of them, before the freeze |
 | CD-23 | Checks of which none is required give a `missing` row that blocks while `requireCiForMerge` is on, its default | 7.3 | In a repository without branch protection a failed check would not block a merge review |
 | CD-24 | Merged pull requests are listed by last update, through the search of GitHub | 6.6 | By creation date a full list proves nothing about a day, so the merge figures of a busy repository stay unknown |
+| CD-25 | Only a card with an attached pull request gets synthetic check rows, in local-only mode too | 7.3 | M1-24 writes the "CI" row on every card of a repository whose `gh` is unavailable |
 
 ## 12. Unverified statements
 
@@ -1107,6 +1118,7 @@ Values that the product spec, the review and the plan leave open. Each stands un
 | U-7 | A required check that never reported appears in the rollup | M1-24 records it; M1-47 |
 | U-8 | What a read-only token can read for the audit | M3-09 |
 | U-9 | The limit an Enterprise host reports, and what `rate_limit` answers there when limits are off | M1-47, if the owner has such a host; else it stays open, and section 6.8 polls without a budget |
+| U-10 | Whether registration can tell a separate git directory that is itself named `.git` from a main worktree. The limit itself was run (section 4.1, step 5); no way to detect it is known | M1-17 meets it; until then it is a known limit |
 
 ## 13. Hand-over
 
@@ -1116,17 +1128,18 @@ Values that the product spec, the review and the plan leave open. Each stands un
 | M0-13, M0-23 | A `shadow` directory in the data directory, removed with `purge` (section 3.7). The escaped form for JSON columns (section 4.8). Per path a mark for committed and uncommitted (section 4.4). The required names per pull request (section 6.7). |
 | M0-14 | The list of direction characters (section 4.8), the redaction of patches (section 4.9), the numbers of section 9 |
 | M1-13 | Fixtures for a racily clean index and for a submodule |
-| M1-16 | The index with the staged new files, `loaded` and the lock (section 3.7). The index time of 0 with its read-back (section 3.6). Tests: `should_fail_the_pass_when_the_index_time_is_not_zero`, `should_reload_the_shadow_when_a_request_reads_a_new_head`, `should_keep_the_shadow_when_a_caller_times_out_on_its_lock` |
+| M1-16 | The index with the staged new files, `loaded` and the lock (section 3.7). The parser of the raw records, `ParseRaw` in `internal/gitparse` (section 4.6). The index time of 0 with its read-back (section 3.6). Tests: `should_fail_the_pass_when_the_index_time_is_not_zero`, `should_reload_the_shadow_when_a_request_reads_a_new_head`, `should_keep_the_shadow_when_a_caller_times_out_on_its_lock` |
 | M1-17 | Test: `should_refuse_registration_when_the_path_holds_a_newline` |
 | M1-18 | G2 before G3 (sections 3.9 and 4.2). Tests: `should_change_no_card_when_the_main_git_file_names_another_repository` (nothing is registered either), `should_fail_the_pass_when_core_worktree_names_another_directory`, `should_use_local_path_when_the_first_entry_names_a_git_directory` |
 | M1-19 | Tests under A: `should_count_no_changed_line_when_a_rename_is_only_staged`, `should_count_lines_when_a_new_file_is_staged` |
-| M1-28 | Tests: `should_report_renamed_when_a_rename_is_only_staged` (no entry for the old name), `should_leave_out_a_file_when_it_was_staged_and_then_deleted`, `should_serve_a_rename_patch_when_a_rename_is_only_staged` (under A), `should_show_no_committed_work_as_uncommitted_when_head_moved_since_the_last_pass`. The card's cap on total bytes has no value (section 5.1) |
+| M1-28 | Tests: `should_report_renamed_when_a_rename_is_only_staged` (no entry for the old name), `should_leave_out_a_file_when_it_was_staged_and_then_deleted`, `should_serve_a_rename_patch_when_a_rename_is_only_staged` (under A), `should_show_no_committed_work_as_uncommitted_when_head_moved_since_the_last_pass`. The card's cap on total bytes has no value (section 5.1). The parser of the raw records comes from M1-16, although the card has M1-28 add it (section 4.6) |
 | M1-19, M1-46 | Under D a test that edits a file right after a commit has to change its size, or the edit falls into the blind spot (section 3.6) |
 | M1-14 | Three pools (section 2.1) and the environment of section 2.2 |
 | M1-15 | V11, the live controls of section 3.8, the private index, the row for a filter of the operator, and no `status`, `update-ref`, `cat-file --batch` or `for-each-ref` in either command set |
 | M1-22 | The fake accepts `--repo=` as the long form of `-R`. The probe looks `gh` up each time (section 2.1) |
 | M1-23, M1-29 | The order, the test of it and the covered period of the merged list (section 6.6). Test: `should_leave_merge_figures_unknown_when_a_full_list_is_out_of_order` |
-| M1-24 | The row for checks of which none is required (section 7.3). Which pull requests H6 asks for, and when a check leaves the kept set (section 6.7) |
+| M1-24 | The row for checks of which none is required (section 7.3). Which pull requests H6 asks for, and when a check leaves the kept set (section 6.7). On which cards the synthetic rows land: those with an attached pull request (section 7.3, CD-25) |
+| M1-46 | The three scenarios of AC-M1-3 in which `gh` is absent, unauthenticated or timing out attach or seed a pull request first; without one the card has no "CI" row (section 7.3) |
 | M1-25 | One record per host, the share as reserve, and polling without a readable budget (section 6.8). Its card speaks of `remaining` and `reset` only; `limit` is read too |
 | M1-26 | The `reason` of a false `personalLoginMergesDetected` names the covered period of the merged list (sections 6.6 and 7.5) |
 | M2-12 | `requireCiForMerge` decides only about the `missing` rows "CI" and "Required checks" (section 7.1) |
