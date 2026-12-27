@@ -18,7 +18,7 @@
 //	for event := range sub.Events() {
 //		send(event.Data())
 //	}
-//	// The broker ended the subscription: sub.EndReason() says why.
+//	// The subscription has ended: sub.EndReason() says why.
 package stream
 
 import (
@@ -30,7 +30,7 @@ import (
 
 // DefaultBufferSize is the number of events that a subscriber can be behind.
 // Section 2.5 of tasks/wire-contract-v1/stream.md derives it from the burst of
-// events that stopping a whole fleet causes.
+// events that a hold of the whole fleet causes.
 const DefaultBufferSize = 1024
 
 // Change is an entity that was stored, as a publisher passes it on.
@@ -47,8 +47,8 @@ type Change struct {
 // Event is a change as a subscriber receives it.
 type Event struct {
 	domain.StreamEvent
-	// Sequence counts the events of the broker. It is one more than that of
-	// the event before. The count starts again with each process.
+	// Sequence counts the events of the broker, so it is one more than in the
+	// event before. The count starts again with each process.
 	Sequence uint64
 }
 
@@ -65,51 +65,151 @@ const (
 // Broker passes each published change on to all subscribers. Its methods may
 // be called from several goroutines at once.
 type Broker struct {
+	clock      clock.Clock
+	bufferSize int
+
+	// mu guards the fields below and the reason of every subscription. Events
+	// are sent and channels are closed only while it is held, so that no send
+	// can meet a closed channel. Nothing waits while it is held.
 	mu          sync.Mutex
+	closed      bool
+	sequence    uint64 // of the event that was sent last
 	subscribers map[*Subscription]struct{}
 }
 
 // NewBroker returns a broker whose subscribers have a buffer of bufferSize
 // events each. It panics when bufferSize is not positive.
 func NewBroker(c clock.Clock, bufferSize int) *Broker {
-	return &Broker{}
+	if bufferSize <= 0 {
+		panic("stream: the buffer of a subscriber must hold at least one event")
+	}
+	return &Broker{
+		clock:       c,
+		bufferSize:  bufferSize,
+		subscribers: map[*Subscription]struct{}{},
+	}
 }
 
-// Publish passes change on to every subscriber and never waits for one.
-func (b *Broker) Publish(change Change) {}
+// Publish passes change on to every subscriber. It never waits for one: a
+// subscriber whose buffer is full is ended instead. After Close it does
+// nothing.
+func (b *Broker) Publish(change Change) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return
+	}
+	b.send(change.Event)
+}
 
-// Subscribe returns a subscription to every event from now on.
+// Subscribe returns a subscription to every event from now on. When the broker
+// is closed, the subscription has already ended.
+//
+// To start from a snapshot, use SubscribeThenSnapshot.
 func (b *Broker) Subscribe() *Subscription {
-	return &Subscription{}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	sub := &Subscription{
+		broker:   b,
+		events:   make(chan Event, b.bufferSize),
+		position: b.sequence,
+	}
+	b.subscribers[sub] = struct{}{}
+	if b.closed {
+		b.end(sub, EndedByClose)
+	}
+	return sub
 }
 
-// Close ends every subscription.
-func (b *Broker) Close() {}
+// Close ends every subscription. A second call does nothing.
+func (b *Broker) Close() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.closed = true
+	for sub := range b.subscribers {
+		b.end(sub, EndedByClose)
+	}
+}
 
-// Subscription is the place of one subscriber in the broker.
-type Subscription struct{}
+// send gives event the next number and puts it into every buffer. The caller
+// holds mu.
+func (b *Broker) send(event domain.StreamEvent) {
+	b.sequence++
+	numbered := Event{StreamEvent: event, Sequence: b.sequence}
+	for sub := range b.subscribers {
+		select {
+		case sub.events <- numbered:
+		default:
+			b.end(sub, EndedByOverflow)
+		}
+	}
+}
+
+// end takes sub out of the broker and closes its channel. The first reason
+// stays when it is called again. The caller holds mu.
+func (b *Broker) end(sub *Subscription, reason EndReason) {
+	if sub.reason != NotEnded {
+		return
+	}
+	sub.reason = reason
+	delete(b.subscribers, sub)
+	close(sub.events)
+}
+
+// Subscription is the place of one subscriber in the broker. Call Cancel when
+// the subscriber is done.
+type Subscription struct {
+	broker   *Broker
+	events   chan Event
+	position uint64
+	reason   EndReason // guarded by broker.mu
+}
 
 // Events returns the channel of the events, in the order of their sequence
-// numbers. It is closed when the subscription ends.
-func (s *Subscription) Events() <-chan Event {
-	closed := make(chan Event)
-	close(closed)
-	return closed
-}
+// numbers. It is closed when the subscription ends. The events that are in the
+// buffer by then can still be read.
+func (s *Subscription) Events() <-chan Event { return s.events }
 
 // Position returns the sequence number of the last event before the
 // subscription. The first event that it receives has the next number.
-func (s *Subscription) Position() uint64 { return 0 }
+func (s *Subscription) Position() uint64 { return s.position }
 
 // EndReason says why the subscription ended, or NotEnded.
-func (s *Subscription) EndReason() EndReason { return NotEnded }
+func (s *Subscription) EndReason() EndReason {
+	s.broker.mu.Lock()
+	defer s.broker.mu.Unlock()
+	return s.reason
+}
 
-// Cancel ends the subscription.
-func (s *Subscription) Cancel() {}
+// Cancel ends the subscription. It does nothing when the subscription has
+// ended already, so it can be called twice.
+func (s *Subscription) Cancel() {
+	s.broker.mu.Lock()
+	defer s.broker.mu.Unlock()
+	s.broker.end(s, EndedByCancel)
+}
 
 // SubscribeThenSnapshot subscribes, then calls snapshot, and returns the
-// results of both.
+// results of both. An event that is published while snapshot runs is therefore
+// waiting in the subscription, and nothing falls between the two. The snapshot
+// may hold that change already. This does no harm, because an event carries the
+// whole entity.
+//
+// When snapshot fails, its error is returned as it is, without a subscription.
 func SubscribeThenSnapshot[T any](b *Broker, snapshot func() (T, error)) (T, *Subscription, error) {
-	var none T
-	return none, b.Subscribe(), nil
+	sub := b.Subscribe()
+	built := false
+	defer func() {
+		if !built { // also when snapshot panics
+			sub.Cancel()
+		}
+	}()
+
+	state, err := snapshot()
+	if err != nil {
+		var none T
+		return none, nil, err
+	}
+	built = true
+	return state, sub, nil
 }
