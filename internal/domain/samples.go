@@ -64,11 +64,11 @@ func taskCardSamples() map[string]TaskCard {
 			ID:     unmanagedTaskID,
 			RepoID: sampleRepoID,
 			Title:  "checkout-service-detached",
-			Stage:  TaskStageQueued,
+			Stage:  TaskStageWorking, // every new card starts here
 			Cost:   costSamples()["none"],
 		},
 	}
-	otherStages := []TaskStage{TaskStageNeedsYou, TaskStageInReview, TaskStageDone, TaskStageFailed, TaskStageCanceled}
+	otherStages := []TaskStage{TaskStageQueued, TaskStageNeedsYou, TaskStageInReview, TaskStageDone, TaskStageFailed, TaskStageCanceled}
 	for _, stage := range otherStages {
 		card := attached
 		card.Stage = stage

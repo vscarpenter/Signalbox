@@ -8,6 +8,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"reflect"
 	"regexp"
 	"slices"
@@ -91,20 +92,33 @@ func (d *declarations) addConstants(spec *ast.ValueSpec) {
 	}
 }
 
-// typeProblems compares the exported types of the source with the registry.
-// offWire holds the types that are left out on purpose, each with its reason.
-func typeProblems(source declarations, registry WireRegistry, offWire map[string]string) []string {
-	registered := map[string]bool{}
+// registeredTypes returns the type of every entry, in the order of the registry.
+func registeredTypes(registry WireRegistry) []reflect.Type {
+	var types []reflect.Type
 	for _, entry := range registry.Primitives {
-		registered[entry.Type.Name()] = true
+		types = append(types, entry.Type)
 	}
 	for _, entry := range registry.Enums {
-		registered[entry.Type.Name()] = true
+		types = append(types, entry.Type)
 	}
 	for _, entry := range registry.Structs {
-		registered[entry.Type.Name()] = true
+		types = append(types, entry.Type)
 	}
+	return types
+}
+
+// typeProblems compares the exported types of the source with the registry,
+// which has each type once. offWire holds the types that are left out on
+// purpose, each with its reason.
+func typeProblems(source declarations, registry WireRegistry, offWire map[string]string) []string {
+	registered := map[string]bool{}
 	var problems []string
+	for _, entry := range registeredTypes(registry) {
+		if registered[entry.Name()] {
+			problems = append(problems, entry.Name()+" is in the registry twice")
+		}
+		registered[entry.Name()] = true
+	}
 	for _, name := range source.types {
 		_, left := offWire[name]
 		switch {
@@ -167,6 +181,27 @@ func valueProblems(declared, registered []string) []string {
 	return problems
 }
 
+// memberProblems checks that a generator that knows the registry can write the
+// type of every member. A nil pointer is null and a slice is an array, so each
+// can stand in front of a known type, and nothing else can.
+func memberProblems(registry WireRegistry) []string {
+	known := append(registeredTypes(registry), reflect.TypeFor[string](), reflect.TypeFor[bool](), reflect.TypeFor[int64]())
+	var problems []string
+	for _, entry := range registry.Structs {
+		for field := range entry.Type.Fields() {
+			inner := field.Type
+			if inner.Kind() == reflect.Pointer || inner.Kind() == reflect.Slice {
+				inner = inner.Elem()
+			}
+			if !slices.Contains(known, inner) {
+				problems = append(problems, fmt.Sprintf("%s.%s has the type %s, want a registered type, string, bool or int64, a pointer to one or a list of them",
+					entry.Type.Name(), field.Name, field.Type))
+			}
+		}
+	}
+	return problems
+}
+
 var memberName = regexp.MustCompile(`^[a-z][a-zA-Z0-9]*$`)
 
 // tagProblems checks that the tag of every field is a member name and nothing else.
@@ -225,7 +260,7 @@ func encodedMember(value any, member string, options ...json.Options) string {
 	return string(members[member])
 }
 
-// What coverageProblems and addShown put behind the name of a nullable field.
+// What addShown puts behind the name of a nullable field.
 const (
 	asNull    = " as null"
 	withValue = " with a value"
@@ -238,7 +273,7 @@ func coverageProblems(registry WireRegistry, notInJSON map[string]string) []stri
 	shown := map[string]bool{}
 	for _, entry := range registry.Structs {
 		for _, sample := range entry.Samples {
-			addShown(reflect.ValueOf(sample), shown)
+			walk(reflect.ValueOf(sample), func(value reflect.Value) { addShown(value, shown) })
 		}
 	}
 	var problems []string
@@ -252,9 +287,19 @@ func coverageProblems(registry WireRegistry, notInJSON map[string]string) []stri
 			}
 		}
 	}
-	for _, enum := range registry.Enums {
+	return append(problems, enumCoverageProblems(registry.Enums, shown, notInJSON)...)
+}
+
+// enumCoverageProblems is the part of coverageProblems for the enum values. An
+// entry of notInJSON that names no value is a problem too: its value was
+// deleted or never existed, and no fixture would tell.
+func enumCoverageProblems(enums []WireEnum, shown map[string]bool, notInJSON map[string]string) []string {
+	var problems []string
+	exists := map[string]bool{}
+	for _, enum := range enums {
 		for _, value := range enum.Values {
 			what := enum.Type.Name() + " " + value
+			exists[what] = true
 			_, left := notInJSON[what]
 			switch {
 			case !shown[what] && !left:
@@ -264,32 +309,75 @@ func coverageProblems(registry WireRegistry, notInJSON map[string]string) []stri
 			}
 		}
 	}
+	for _, what := range slices.Sorted(maps.Keys(notInJSON)) {
+		if !exists[what] {
+			problems = append(problems, what+" is on the list of values that cannot be in a fixture and is in no enum")
+		}
+	}
 	return problems
 }
 
-// addShown adds what value and everything in it show.
+// addShown adds what value itself shows, without what is in it.
 func addShown(value reflect.Value, shown map[string]bool) {
 	switch value.Kind() {
-	case reflect.Pointer:
-		if !value.IsNil() {
-			addShown(value.Elem(), shown)
-		}
-	case reflect.Slice:
-		for _, element := range value.Seq2() {
-			addShown(element, shown)
-		}
 	case reflect.String:
 		shown[value.Type().Name()+" "+value.String()] = true
 	case reflect.Struct:
 		for field, member := range value.Fields() {
-			if member.Kind() == reflect.Pointer {
-				state := withValue
-				if member.IsNil() {
-					state = asNull
-				}
-				shown[value.Type().Name()+"."+field.Name+state] = true
+			if member.Kind() != reflect.Pointer {
+				continue
 			}
-			addShown(member, shown)
+			state := withValue
+			if member.IsNil() {
+				state = asNull
+			}
+			shown[value.Type().Name()+"."+field.Name+state] = true
 		}
 	}
+}
+
+// walk calls visit for value and for everything in it.
+func walk(value reflect.Value, visit func(reflect.Value)) {
+	visit(value)
+	switch value.Kind() {
+	case reflect.Pointer:
+		if !value.IsNil() {
+			walk(value.Elem(), visit)
+		}
+	case reflect.Slice:
+		for _, element := range value.Seq2() {
+			walk(element, visit)
+		}
+	case reflect.Struct:
+		for _, member := range value.Fields() {
+			walk(member, visit)
+		}
+	}
+}
+
+// queuedProblems checks that no card in a sample is queued without an agent. By
+// tasks/wire-contract-v1/lifecycle.md a new card starts at working, and only a
+// report of a runner, which has a session, puts a card into the queue.
+func queuedProblems(registry WireRegistry) []string {
+	wrong := func(card TaskCard) bool { return card.Stage == TaskStageQueued && card.Agent == nil }
+	var problems []string
+	for _, entry := range registry.Structs {
+		for _, name := range slices.Sorted(maps.Keys(entry.Samples)) {
+			if slices.ContainsFunc(cardsIn(entry.Samples[name]), wrong) {
+				problems = append(problems, entry.Type.Name()+"."+name+" has a card that is queued without an agent")
+			}
+		}
+	}
+	return problems
+}
+
+// cardsIn returns every task card in a sample, at any depth.
+func cardsIn(sample any) []TaskCard {
+	var cards []TaskCard
+	walk(reflect.ValueOf(sample), func(value reflect.Value) {
+		if value.Type() == reflect.TypeFor[TaskCard]() {
+			cards = append(cards, value.Interface().(TaskCard))
+		}
+	})
+	return cards
 }

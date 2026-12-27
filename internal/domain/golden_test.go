@@ -148,6 +148,32 @@ func TestGoldenFiles(t *testing.T) {
 	})
 }
 
+func TestRoundTrip(t *testing.T) {
+	type Known struct {
+		ID string `json:"id"`
+	}
+	tests := []struct{ name, text, want string }{
+		{"should_fail_when_the_text_has_an_unknown_member", "{\n  \"id\": \"shown\",\n  \"extra\": 1\n}\n", "unknown object member name"},
+		{"should_fail_when_the_text_holds_another_value", "{\n  \"id\": \"other\"\n}\n", "decoded = {ID:other}"},
+		{"should_fail_when_the_text_has_another_form", "{\"id\":\"shown\"}\n", "encoded again"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := roundTrip([]byte(tt.text), Known{ID: "shown"}); err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("error = %v, want one with %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestUpdateFlag(t *testing.T) {
+	t.Run("should_only_compare_when_the_update_flag_is_not_given", func(t *testing.T) {
+		if got := flag.Lookup("update").DefValue; got != "false" {
+			t.Errorf("-update is %s by default, want false", got)
+		}
+	})
+}
+
 func TestCheckGolden(t *testing.T) {
 	const old = "{\n  \"id\": \"old\"\n}\n"
 	changed := strings.Replace(old, "old", "new", 1)
