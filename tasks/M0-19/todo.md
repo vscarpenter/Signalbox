@@ -49,7 +49,7 @@ one: M0-48, on the branch `ci/workflow-pins`. "Needs decision 3" has the reason.
 - [x] Independent review: seven findings, all fixed, see "Review"
 - [x] The comparison with the dependency sheet removed in one commit, `cbbeaf6`, and its revert tried in a clone
 - [ ] The run on git 2.45.0: stopped, see "Needs decision"
-- [ ] The first hosted run: after the merge into `develop` and its push, see "Needs decision 1"
+- [x] The first hosted run: after the merge into `develop` and its push, see "Needs decision 1"
 
 ## Acceptance criteria
 
@@ -237,8 +237,8 @@ verified this after the independent review. The commits after it change only thi
 Verification, 2026-12-27: an Opus agent that wrote no part of the task verified `e4faa97` together with M0-48 at
 `465a8c8`. Verdict: pass, with nothing blocking, nothing important and two minor points, both about M0-48. Two of its 29
 criteria are unverified: the first hosted run and the run on git 2.45.0. A trial merge of both branches onto `develop`
-passes `make ci`. Code that uses git also passes on git 2.43.0 in that Ubuntu image, with cgo off; this is not the run
-that decision 2 asks for. The agents of this task pushed nothing, and read or
+passes `make ci`. `make test-nocgo` also passes on git 2.43.0 in that Ubuntu image; this is not the run that
+decision 2 asks for. The agents of this task pushed nothing, and read or
 changed no GitHub setting.
 
 ## Open decisions
@@ -249,9 +249,13 @@ Owed: a second verification by Fable before a merge into `main` is proposed. The
 `develop`. The orchestrating session passed on the owner's words: "push develop, or this branch with a pull request if
 needed", and later "yes - keep pushing develop after each verified merge".
 
-So the run happens after the merge into `develop`. The session pushes `develop`, which starts the workflow, and records the
-date and the result here. No agent of this task pushes. Until the owner confirms a green run, the line of this task in the
-plan can be `[~]` at most. That opens M0-41. Gate M0-43 waits for the run.
+The run: on 2026-12-27 at 17:46 UTC the session pushed `develop` at `00f3739`, the merge of M0-48, and the push started
+the workflow `ci`, run 52147295925. All three jobs passed: `nocgo` in 19 s, `fresh-clone` in 24 s, `go` in 46 s. The log
+has no failed and no skipped test and no warning. `actions/setup-go` gave Go 1.27.5, on the image `ubuntu-24.04` of
+2026-11-29. In `fresh-clone`, `node` and `npm` were not on the short path, so the job needed no stubs: the shell answered
+`node: command not found` and `npm: command not found`. The `pull_request` trigger has not run yet.
+
+The line of this task in the plan is `[~]` at most until decision 2 is settled. That opens M0-41. Gate M0-43 is a person's.
 
 **Needs decision 2: a source for git 2.45.0.** The integration tier has to run once by hand on that version, the oldest the
 dependency sheet accepts:
@@ -279,5 +283,4 @@ before anything is pushed. So no pushed state lacks the comparison.
 
 ## Next action
 
-The orchestrating session merges this branch and M0-48 into the local `develop`, pushes it, and records the first hosted
-run. Decision 2 waits for the owner.
+None but decision 2, which waits for the owner. The owner can read the run on GitHub.
