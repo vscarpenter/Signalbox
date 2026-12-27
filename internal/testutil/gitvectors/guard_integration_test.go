@@ -18,7 +18,7 @@ import (
 // fetch is a child "git fetch", so with the guard no fetch starts, whatever the
 // repository says about its remote. TestWeakGuards shows why it takes both
 // variables and a path that exists and is no directory.
-var guard []string
+var guard = []string{"PATH=/dev/null", "GIT_EXEC_PATH=/dev/null"}
 
 // filterRows are the commands that run without the guard. They put files of the
 // working tree through the filters of the operator, who can name a filter
