@@ -82,13 +82,15 @@ Go 1.27.5 on linux/amd64. The stubs compile and return zero values. No run ended
    seven rows `should_report_nothing_...` of `TestCallSites`. Changes to a copy made each of them fail (below).
 3. Part 2, commit `2ddbd88`: `go test -count=1 -tags=integration ./internal/collectors/ghrun/`, exit 1. A first run
    ended in a panic of a test that read a check from an empty list; the test looks at the length now. In the second run
-   every test and row for the four new methods fails, but for the one named below:
+   every test and row for the four new methods fails, but for the two named below:
    - `should_reject_pull_request_number_when_it_is_not_an_integer`: `OpenPullRequests: number "text" is taken as []`
    - `should_return_empty_list_when_pull_request_has_no_checks`: `list = [], <nil>; want three pull requests`
    - `should_return_empty_list_when_pull_request_has_no_required_checks`: `answer = {RetryAfter:0s Pulls:map[]}, <nil>;
      want [{Name:unit-tests Required:false}]`
 
-   `should_return_an_empty_list_when_there_is_no_pull_request` expects an empty list, so it passed on the stub.
+   `should_return_an_empty_list_when_there_is_no_pull_request` expects an empty list, so it passed on the stubs. So did
+   `should_accept_null_when_a_pull_request_has_no_such_thing`, which expects no error. Changes to a copy made both
+   of them fail.
 
 ## Green run
 
@@ -103,13 +105,13 @@ The same commands with `-race`, exit 0:
 
 ## Each rule broken in a copy
 
-A script changed one rule at a time in a copy of the module and ran both tiers of the three packages, 224 runs in three
+A script changed one rule at a time in a copy of the module and ran both tiers of the three packages, 225 runs in four
 batches, each run with a temporary directory of its own. The PATH of these runs held Go and the marker program below, and
-no real `gh`. Of 188 changes:
+no real `gh`. Of 189 changes:
 
 | Package | Changes that a test noticed |
 |---|---|
-| `ghrun` | 147, among them a method without a row in the tables |
+| `ghrun` | 148, among them a method without a row in the tables |
 | `fakegh` | 27 |
 | `toolscan` | 10, and a second package that names `gh` |
 
@@ -117,7 +119,7 @@ no real `gh`. Of 188 changes:
   error, the message about a header in an error, the path of `gh` after a probe that found none, the cause of a rate limit
   error, the zero time in the merged list, a null `closedAt`, and the variables that the fake clears. The same changes
   then failed a test.
-- Two of the 188 removed a check that no input can reach on its own. The checks are gone from the code.
+- Two of the 189 removed a check that no input can reach on its own. The checks are gone from the code.
 - One changes no behaviour: it returns other values beside an error, and the caller drops them.
 
 ## The real `gh` never starts
