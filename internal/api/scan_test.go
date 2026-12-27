@@ -1,9 +1,15 @@
 package api
 
 import (
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
 	"io/fs"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 )
@@ -14,8 +20,60 @@ var exemptPatterns = []string{"apiCatchAll"}
 
 // strayRegistrations reports each place in the Go files of tree that registers
 // a pattern outside the route table, as "file:line: name". Test files are left
-// out.
-func strayRegistrations(tree fs.FS) ([]string, error) { return nil, nil }
+// out. A use of Handle or HandleFunc counts without a call as well, because
+// `register := mux.Handle` registers patterns just the same.
+func strayRegistrations(tree fs.FS) ([]string, error) {
+	names, err := fs.Glob(tree, "*.go")
+	if err != nil {
+		return nil, err
+	}
+	var stray []string
+	for _, name := range names {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		src, err := fs.ReadFile(tree, name)
+		if err != nil {
+			return nil, err
+		}
+		found, err := strayInFile(name, src)
+		if err != nil {
+			return nil, err
+		}
+		stray = append(stray, found...)
+	}
+	return stray, nil
+}
+
+func strayInFile(name string, src []byte) ([]string, error) {
+	files := token.NewFileSet()
+	file, err := parser.ParseFile(files, name, src, parser.SkipObjectResolution)
+	if err != nil {
+		return nil, err
+	}
+	var stray []string
+	allowed := map[ast.Node]bool{} // the functions of the calls that the table needs
+	ast.Inspect(file, func(node ast.Node) bool {
+		switch node := node.(type) {
+		case *ast.CallExpr:
+			allowed[node.Fun] = name == "routes.go" && len(node.Args) > 0 && isTablePattern(node.Args[0])
+		case *ast.SelectorExpr:
+			used := node.Sel.Name
+			if (used == "Handle" || used == "HandleFunc") && !allowed[node] {
+				stray = append(stray, fmt.Sprintf("%s:%d: %s", name, files.Position(node.Pos()).Line, used))
+			}
+		}
+		return true
+	})
+	return stray, nil
+}
+
+// isTablePattern reports whether a pattern is written as row.pattern() or as
+// one of the exempt constants.
+func isTablePattern(pattern ast.Expr) bool {
+	text := types.ExprString(pattern)
+	return text == "row.pattern()" || slices.Contains(exemptPatterns, text)
+}
 
 // scanTests plant one file each in a directory that is otherwise empty.
 var scanTests = []struct {
