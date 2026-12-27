@@ -52,14 +52,45 @@ The hooks in a linked worktree, checked without a Claude Code session. The two h
 No commit was attempted in these runs: the guard only reads the command text. A worktree of a branch cut from `main`
 (`M0-10`) has no `.claude/` directory at all.
 
+## Review
+
+A reviewer and then a verifier, both independent of the author, read the branch at `303c8e5` on 2026-12-26. Verdict: fail,
+for one blocking finding. All ten criteria of the spec held. The findings, and what was done about each:
+
+| Finding | Rated | What it said | What was done |
+|---|---|---|---|
+| R-1 | blocking | `plan.md` section 1 said that the approval came "after the gates above were drafted", and that the session "said so to the owner in its reply". The first was false for four of the nine gates, for the gate table, and for sections 2 and 4. The second held for a part of the reading only. | The paragraph is replaced by the order of events: the time of the sentence, the message it followed, what the plan held then, that the owner had seen none of it, and what the reply named. The session checked the three quotes against its own record. |
+| R-2 | minor | Card M0-18 said the approval "already covers" the default of D-01, which the session changed later. | Card M0-18 corrected. Section 1 now says that section 2 was revised later the same day. |
+| R-3 | important | Card M0-17 counted `@axe-core/playwright` and `actions/setup-node` as covered. Both entered the plan after the sentence. | Card M0-17 and `plan.md` section 4 corrected: 17 rows of the sheet are not covered. The record of M0-17 lists the two as open. |
+| R-4 | important | The lists of what waits for the owner left out the 13 further Go modules, and no default was written for them. | Added to `plan.md` (section 1 and section 4), to `todo.md` and to card M0-17. A default is written and put to the owner: they come with the driver. |
+| R-5 | important | Two texts named the wrong settings file for sessions in a worktree. | `plan.md` section 8 and card M0-07 corrected. |
+| R-6 | important | The resume notes called five blocked tasks startable. | "Resuming From Here" rewritten from git. |
+| R-7 | important | Follow-ups of finished tasks were promised without a place. | The resume notes name the task notes that hold them, and the two points that are in none of them. The cards are corrected at the next upkeep of the plan. |
+| R-8 | minor | Two times were later than the commit that holds them. | Rewritten. Times are read from the clock now, not written from memory. |
+| R-9 | minor | The state of the branches moved during the review. | `develop` merged again (`3b3e028`), and the state rewritten. |
+| R-10 | minor | Card M0-19 was behind the merged CI spec. | Corrected. |
+| R-11 | minor | One late note was missing on its card, and card M0-03 named a task that needs no clock. | Cards M0-41 and M0-03 corrected. |
+| V-1 | minor | `plan.md` gave 517 lines for the product spec. It has 516. | Corrected. |
+| V-2 | minor | The gate table put D-11, D-12 and D-15 at one gate each. The cards put them at both. | Corrected. |
+| V-3 | minor | The sentence on the installer was looser than the cards. | Corrected. |
+| V-4 | minor | The card files said that three of their fields are generated from the outline, which is not tracked. | The first lines of the four card files and three rows of the traceability table corrected. |
+| V-5 | minor | "D-02: default accepted" did not say by whom. | The gate record corrected. |
+| V-6 | minor, not on this branch | `TestLeftovers` of the git fixture fails when the caller's environment sets `GOTMPDIR`. | Not changed here. The resume notes name it for a later fix. |
+
+One change is the session's own, not asked by the review: card M0-17 now leaves ADR-0013 `Proposed` at its gate, because
+the decision of that record includes three values that D-03 does not name. The second check reads it with the rest.
+
+After the corrections the plan tool reports 0 errors again (180 cards, 21 card files, closure, outline), and the search for
+private details and machine paths finds nothing in the eight files.
+
 ## Deviations
 
-- The branch has one commit more than the spec lists. `develop` moved while the plan was finished, and the checklist
-  names the tasks merged meanwhile, so `develop` at `3bc7f12` was merged into this branch before the plan was added
-  (`69911f1`). No rebase.
+- The branch has more commits than the three that the spec lists. `develop` moved twice, and the checklist names the
+  state of `develop`, so it was merged into this branch before the plan was added (`69911f1`) and again after the
+  review (`3b3e028`). The corrections after the review are two more commits. No rebase.
 - The plan was assembled outside the repository by a script from drafts. The drafts and the script are not tracked. A
   later change to the plan is made in the files under `tasks/v1-plan/`.
-- `tasks/v1-plan/todo.md` has 281 lines. The format note that the drafts followed, which is not tracked, aims at 150
+- `tasks/v1-plan/todo.md` has 283 lines. The format note that the drafts followed, which is not tracked, aims at 150
   to 270 lines for it. The gate record accounts for the difference, and each later gate adds its record.
 
 ## Open decisions
@@ -73,10 +104,12 @@ No commit was attempted in these runs: the guard only reads the command text. A 
 
 ## Last verified state
 
-2026-12-26, branch `chore/track-agent-setup` at the commit that adds this text, on top of `af34a63`. The checks above
-ran on `af34a63`; only this file changed after them. An independent review of the branch has not run yet. Nothing is
-pushed.
+2026-12-26, 20:38. Branch `chore/track-agent-setup`: the plan as corrected after the review, and this file. The ten
+checks above ran on `af34a63`. After the corrections the session ran again: the plan tool (0 errors), the comparison
+of the eight files with the assembly (no difference), and the search for links, private details and machine paths
+(nothing found). An independent second check of the corrections has not run yet. Nothing is pushed.
 
 ## Next action
 
-The independent review of the branch, then the merge into `develop`.
+The second check of the corrections, then the merge into `develop`. After the merge the plan is sent to the owner,
+with section 1 of `plan.md` pointed out: it says what the standing approval was given on.
