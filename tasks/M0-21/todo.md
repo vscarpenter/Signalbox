@@ -51,7 +51,7 @@ and the status of each code (M1-03), the freeze (M1-05), TypeScript (M0-22, M0-3
 - [x] Member names and values compared with the approved tables by a script
 - [x] Project checks; self-review; staged diff inspected; commit
 - [x] Independent review; its findings fixed or deferred, see "Review"
-- [ ] Verification
+- [x] Verification
 - [ ] Delivery into `develop` in two merges with one push, by the orchestrating session
 
 ## Acceptance criteria
@@ -275,14 +275,20 @@ each of the 18:
 - M0-30, M0-33: make an event with `NewStreamEvent(card)` from a value and not from a pointer. Both compile, and a
   type switch on `Data()` for `TaskCard` does not match a `*TaskCard`. `Name()` is the `event:` line and the JSON of
   `Data()` the `data:` line.
-- M0-31, M0-33, M0-38: the card of an unmanaged worktree starts at `working` and has a null agent, as in
-  `TaskCard.unmanaged.json`. Only a card with an agent is `queued`.
+- M0-31, M0-33, M0-34, M0-38: the card of an unmanaged worktree starts at `working` and has a null agent, as in
+  `TaskCard.unmanaged.json`. Only a card with an agent is `queued`. So M0-34, which picks the stages of the start-up
+  cards, gives a queued card a harness other than `unmanaged`.
+- M3-14: the launcher creates a card at `queued` before a session attaches. Its spec has to change section 3.1 of
+  `lifecycle.md`, and `queuedProblems` with it.
 - M0-31, M0-33: a card without spend has the source `none`, a null cost and a reason. A cost without tokens has null
   tokens, as in `Cost.simulator.json`.
 - M0-33: there is no constant for the contract version. The table says 1.
 - M1-01: add the other members of `Repo`, `TaskCard` and `Snapshot` in table order. `AgentIdentity` and `Cost` are
   complete. Each new type with an event needs a method `streamEventName`.
-- M1-01: two tests of its card want a decoder that refuses an unlisted enum value (`EscalationStatus`, `CheckStatus`).
+- M1-01: `should_reject_escalation_status_overridden_when_decoding`,
+  `should_accept_check_status_unknown_and_reject_an_unlisted_status_when_decoding` and the acceptance line "decoding an
+  escalation that carries it returns an error" of its card want a decoder that refuses an unlisted enum value
+  (`EscalationStatus`, `CheckStatus`).
   The enums here have none, because section 3.8 of the contract makes a client keep an unknown value, and a Go client
   such as the CLI decodes the same types.
 - M1-03: with each new error type, remove its code from `valuesNotInJSON` in `registry_test.go`. The test fails until
@@ -294,8 +300,15 @@ Two findings of the review are deferred:
 
 - M1-01, before the freeze at M1-05 (R-3): make the comparison of the Go types with the Markdown tables of the area spec
   a Go test. Until then no test in the repository notices a member or a code with a wrong name once `-update` has run,
-  or two enum values that are swapped in the constants and in the registry. Only the reader of the diff does. The tables
-  have a fixed form. The types that are a subset of their table are a short list: `Repo`, `TaskCard` and `Snapshot`.
+  or two enum values that are swapped in the constants and in the registry. Only the reader of the diff does. It
+  compares names, order, type, null and enum values with sections 6 and 7 of `spec.md`, sections 5, 5.1 and 6 of
+  `routes.md` and sections 2.3 and 3.1 of `stream.md`. The entity tables have a fixed form. The error types do not:
+  `ErrorEnvelope` has no table, and one table by code has the extra members of all of them. The types that are a subset
+  of their table are a short list: `Repo`, `TaskCard` and `Snapshot`.
+- M1-01: `typeProblems` accepts a registered type that is not exported, and M0-22 would then write an interface with a
+  lower-case name. Report a registered type that is missing from `source.types` too.
+- M1-01: a sample holds an empty list and not a nil one. With nil the round trip fails, and its message shows `[]` on
+  both sides.
 - M1-01 (R-11): when it adds to one of these, split it. Over 40 lines are `TestGoldenFiles` (48), `TestWireForm` (43)
   and `TestCheckGolden` (41). `listProblems` and `coverageProblems` nest four levels deep.
 
@@ -309,11 +322,14 @@ Two findings of the review are deferred:
 ## Last verified state
 
 `d685111`, the last commit of this branch that changes a Go file: every check above, run by the fixer after the review.
-The commits after it change only this file. The verification is still to come. The orchestrating session records its
-result below this line.
+The commits after it change only this file.
+
+Verification, 2026-12-27: an Opus agent that wrote no part of the task verified `c4db76e`. Verdict: pass, with nothing
+blocking, nothing important and four minor points. Both trial merges onto `develop` at `00f3739` are clean, and
+`make ci` and `make test-nocgo` pass after the second. The production lines are 347 and 169. The orchestrating session
+then put the four points into the notes above. No code changed after the verification.
 
 ## Next action
 
-The verification of `git diff develop...HEAD` against `spec.md`. Then the orchestrating session merges the branch into
-`develop` in two steps, back to back and with one push: first `d23b5c6`, then the tip. M0-22, M0-28, M0-30 and M0-31
+The orchestrating session merges the branch into `develop` in two steps, back to back and with one push: first `d23b5c6`, then the tip. M0-22, M0-28, M0-30 and M0-31
 build on it.
