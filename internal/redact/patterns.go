@@ -168,8 +168,9 @@ func closingQuote(text string, from, _ int) int {
 	opening := backslashes(text[:from-1])
 	unit := 1 << bits.Len(uint(opening))
 	// The search stops at a command that a shell could run, so that it stays
-	// readable for the person who approves it. Only between single quotes
-	// without a backslash a shell runs none.
+	// readable for the person who approves it. Between single quotes without a
+	// backslash it goes on: a shell runs none there, unless they stand inside
+	// double quotes or a here-document, and that is not followed here.
 	const inString, outside = "\r\n", "\r\n$`"
 	stops := outside
 	if text[from-1] == '\'' && opening == 0 {
@@ -178,8 +179,8 @@ func closingQuote(text string, from, _ int) int {
 	// In front of the opening quote stands an operator. If a quote stands there,
 	// the opening one is itself the end of an apostrophe.
 	isPlain := stops == inString && text[from-2] != '\''
-	end, run := from, 0
-	for i := from; i < len(text) && strings.IndexByte(stops, text[i]) < 0; i++ {
+	i, end, escaped, run := from, from, from, 0
+	for ; i < len(text) && strings.IndexByte(stops, text[i]) < 0; i++ {
 		if text[i] == '\\' {
 			run++
 			continue
@@ -188,17 +189,24 @@ func closingQuote(text string, from, _ int) int {
 			more := (run - opening) % (2 * unit)
 			switch {
 			case isPlain && strings.HasPrefix(text[i:], apostrophe):
-				end, i, stops = i, i+len(apostrophe)-1, inString
+				end, i = i, i+len(apostrophe)-1
 			case more == 0:
 				return i - opening
 			case more == unit:
-				// A shell ends a string in single quotes here.
+				// A shell ends a string in single quotes here. What stands behind
+				// can be a command, also behind an apostrophe.
 				end, stops = i-opening-unit, outside
+				escaped = end
 			default:
 				return i - run
 			}
 		}
 		run = 0
+	}
+	if i < len(text) && (text[i] == '$' || text[i] == '`') {
+		// Not in front of an apostrophe: the next pass would no longer see the
+		// quote with the backslash, and would go on over the command.
+		return escaped
 	}
 	return end
 }
