@@ -84,7 +84,8 @@ the answer that section states; the reads of the UI; the eight product endpoints
 status, a trigger, a test and typed extra members for each code, and the test name is in the card of its task; the types and
 events; the table of stored changes; the state inventory; phrases for the rules of the card; amendment numbers that follow
 `spec.md`; every cited task, finding, decision, record, line, section and test exists; examples parse and have the members of
-their code; links; no machine path; marked defaults are listed; the correction in `spec.md`.
+their code; links; no machine path; marked defaults are listed; the correction in `spec.md`. After the review the check of
+the defaults also counts them: a section may not have more marks than rows in the list.
 
 What it cannot show: whether a statement is right. I compared the statements with the entity spec and the task cards by
 reading. That was my own reading and no independent review.
@@ -119,11 +120,29 @@ documents.
 
 The Go checks also passed on the unmodified branch before the first edit. This task changes no Go file.
 
+After the review fixes, 2026-12-26 21:17 PST, on the text that is committed with these notes:
+
+| Command | Result |
+|---|---|
+| The check script | exit 0, `21 of 21 checks pass; 37 routes, 26 codes, 11 own types` |
+| The check script for the findings | exit 0, `14 of 14 finding checks pass` |
+| The 13 copies with a planted fault | 13 of 13 caught. In the first try 12: the planted default now stood in a section that has a listed one, and the check looked at whole sections. It counts since then. |
+| The verification commands of the card | As in the table above |
+| The checks of `spec.md` (script of M0-10) | `29 of 29 checks pass; 67 types, 423 fields, 47 enums, 108 spec fields` |
+| The eight commands of `spec.md` section 2.7, and the checks of `docs/adr/README.md` | exit 0 each; no output from the second |
+| `gofmt -l`, `go vet`, `go build`, `go test -race -count=1`, the build without cgo, and the five `make` targets above | no output from the first, exit 0 each |
+
 ## Corrections to `spec.md`
 
 The card lists five. Four were already in the text that M0-10 merged; I checked them and changed nothing. The fifth is the
 commit `docs(spec): allow a reason beside a known audit value`: `AuditValue.reason` may stand beside a known value. Sections
 5.3 and 15 and the counts line are untouched.
+
+The review needed two more, each of one sentence or cell, in a commit of their own:
+
+- `ControlPollResponse.commands` (section 8.1): commands that are "neither acknowledged nor expired", where it said "that have
+  not expired" (R-1).
+- Section 8.3: the sentence about stored refusals points to `routes.md` section 2.4 for the answers that are not stored (R-4).
 
 ## Deviations
 
@@ -139,12 +158,60 @@ commit `docs(spec): allow a reason beside a known audit value`: `AuditValue.reas
    M2-62 has to call the stream drop of M1-31.
 6. The timeline route returns events of scope `task` only. The card of M1-41 shows a label for the scope of an event; events
    of scope `repo` and `fleet` reach a page on the stream alone.
+7. Without GitHub the pin of a merge review follows the local HEAD. The card of M2-13 moves a pin for a pull request only
+   (`routes.md` section 3.4).
+
+## Review
+
+An independent reviewer read the first two commits and reported 14 findings: 11 IMPORTANT and 3 NIT, none BLOCKING. I checked
+each one against the documents, the cards it cites and the draft of the store spec. All 14 were valid and all are fixed. None
+was declined or deferred.
+
+A second script in the session's scratch directory has one check for each finding.
+
+- Red, 2026-12-26 21:13 PST, on the reviewed text: exit 1, `0 of 14 finding checks pass`. The first script still passed with 21
+  of 21, so it had not seen any of the findings.
+- Green, 2026-12-26 21:17 PST: exit 0, `14 of 14 finding checks pass`.
+
+These checks look for rows, codes, their order and phrases. That a rule is right, I checked by reading it against the cards.
+
+| Finding | Severity | Action | Evidence |
+|---|---|---|---|
+| R-1: the poll cursor against "returned until it is acknowledged" | IMPORTANT | Fixed | `routes.md` 3.4: the cursor never passes a live command, acknowledged commands are not returned, delivery is at least once. A-30 and `spec.md` `commands` say the same. |
+| R-2: runtime changes without a row | IMPORTANT | Fixed | `stream.md` 3.2: rows for `waiterAttached` and for the badge, `repo_health` at registration, the wrong sentence replaced. The waiters add 200 events to the burst of a freeze (2.5): 601, still under the buffer of 1024. |
+| R-3: "not live" left out `connecting` | IMPORTANT | Fixed | `stream.md` 5: every state except `live`. `connecting` shows no banner; `unauthenticated` is placed. |
+| R-4: refusal order against `prepare`, and a stored 503 | IMPORTANT | Fixed | `routes.md` 3.4: an unreadable HEAD is a value that `prepare` hands on, so the order holds. 2.4: an answer of 500 or above is not stored under the key. `spec.md` 8.3 points there. |
+| R-5: no route named its decoder | IMPORTANT | Fixed | `routes.md` 2.7: a table by class, with the session exchange and the hook envelope named. |
+| R-6: no code for an unknown `optionId` | IMPORTANT | Fixed | `routes.md` 3.4: `VALIDATION_FAILED` on `optionId`, second in the order. 2.1 now covers entity ids only. |
+| R-7: the acknowledgement by hold id lacked its rules | IMPORTANT | Fixed | `routes.md` 3.4: the values of `observed`, and the answers for a released hold, a live command, a repeat and several holds. They fit the table `hold_acks` in the draft of the store spec. |
+| R-8: `WAITER_ATTACHED` on the hook route | IMPORTANT | Fixed | The code left the hook row. A second exchange is answered `pending` at once. The pause between exchanges is handed to M2-39. |
+| R-9: no re-pin without GitHub | IMPORTANT | Fixed | `routes.md` 3.4: the pin follows the local HEAD that the git collector sees. 5.2: one recovery for each comparison. |
+| R-10: cross-task access | IMPORTANT | Fixed | `routes.md` 2.2: the task match is a step of its own, before or after decoding. 2.6 and the wait row name the codes. |
+| R-11: two answers for a hold that is gone | IMPORTANT | Fixed | `routes.md` 3.4: one order for each hold route, with a stale sequence before a hold that is gone. Section 9 says the same. |
+| R-12: section 3.5 left out the session link | NIT | Fixed | The route is in the bullet. `backup` and `purge` work in simulate mode. |
+| R-13: `head` can be null | NIT | Fixed | A worktree without a commit answers `available: false`, so a list with files always has a `headSha`. |
+| R-14: defaults missing from the lists | NIT | Fixed | Section 9 of `routes.md` and section 6 of `stream.md` have the statuses and the other choices, those of this review included. |
+
+## Follow-ups
+
+Nothing here blocks this task. Each item is a place where the card of a later task has to follow the text of the fixes.
+
+| Task | What it has to take in |
+|---|---|
+| M2-10, M2-11 | `Execute` needs a refusal that is audited and not stored under the key, for `HEAD_UNREADABLE` (`routes.md` 2.4). A failed HEAD read is a value for `fn` and not a failed `prepare`. |
+| M2-13 | Without GitHub, a new local HEAD moves the pin. The card re-pins for a new pull request head only. |
+| M2-30 | In a repository without GitHub, HEAD and the pin differ until the next pass of the collector. The text "differs from the pull request" does not fit there. |
+| M2-08 | A change of `waiterAttached` alone publishes the escalation. The card names `resolvable` only. |
+| M2-48, M2-39 | A second exchange for one escalation is answered `pending` at once, so the hook needs a pause between two exchanges. |
+| M2-16, M2-49 | The rules of the acknowledgement by hold id (`routes.md` 3.4). |
+| M1-17 | Registration publishes `repo` and then `repo_health`. |
+| M1-28 | A worktree without a commit answers `available: false`. |
+| M1-04 | The decoder of each row comes from `routes.md` 2.7. |
 
 ## Last verified state
 
-The three documents, the record and the correction exist on `docs/spec-wire-routes`, in two commits. The runs above are my own.
-An independent review and verification follow, and whoever fixes their findings or orchestrates the plan records the results
-here. Nothing is pushed.
+2026-12-26 21:17 PST: the three documents, the record and the corrections exist on `docs/spec-wire-routes`. The 14 findings of
+the independent review are fixed. The runs above are the fixer's own; nobody has reviewed the fixes yet. Nothing is pushed.
 
 ## Open decisions
 
@@ -155,8 +222,9 @@ For the owner at gate M0-18:
    required checks, the thresholds for stale and offline, and removing a repository.
 3. The status of ADR-0005.
 
-For later specs: `routes.md` section 10 lists what M0-14, M0-12, M2-01 and M2-39 have to settle, `SCOPE_FROZEN` among them.
+For later specs: `routes.md` section 10 lists what M0-14, M0-12, M0-13, M2-01 and M2-39 have to settle, `SCOPE_FROZEN` among
+them.
 
 ## Next action
 
-Independent review of the diff against `develop`. After it, M0-14 and M0-12 can build on the documents, and gate M0-18 decides.
+Verification of the review fixes. After it, M0-14 and M0-12 can build on the documents, and gate M0-18 decides.

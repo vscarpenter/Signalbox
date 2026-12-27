@@ -22,7 +22,7 @@ There is no other way to resume: no event id, no `Last-Event-ID`, no delta and n
 
 | Rule | Value |
 |---|---|
-| Media type | `text/event-stream`, UTF-8, with `Cache-Control: no-store`. |
+| Media type | `text/event-stream`, UTF-8, with `Cache-Control: no-store` (**default**). |
 | Access | Operator class, with the request checks of every route (`routes.md` section 2.2). `EventSource` cannot send an `Authorization` header (review V2-02), so a browser uses the session cookie from M2-03 on. |
 | Subscribe first | The server subscribes before it builds the snapshot. An event published in between is sent after the snapshot. It can repeat what the snapshot already holds, which is harmless because events are whole entities; it can never be lost (M0-30). |
 | Same content | The first event holds what `GET /api/v1/snapshot` returns at that moment. One builder serves both (M0-33). |
@@ -75,8 +75,9 @@ Each connection has a bounded buffer. When it is full, the server closes that st
 (M0-30). The client connects again and gets a snapshot.
 
 **Default.** The buffer holds 1024 events. A fleet hold sends one `freeze` event, and for each covered task one timeline event
-and one card, in one burst (M2-14). With 200 tasks, the number of waiters in the load test of M2-64, that is 401 events. A buffer
-of 256 would close the stream of every open page at the moment the operator stops the fleet.
+and one card, in one burst (M2-14). It also answers every waiter, and each one that detaches is an `escalation` event (section
+3.2). With 200 tasks and one waiter each, the number in the load test of M2-64, that is 601 events. A buffer of 256 would close
+the stream of every open page at the moment the operator stops the fleet.
 
 ## 3. Events
 
@@ -111,7 +112,8 @@ A committed write publishes the changed entity first and each affected card once
 
 | Stored change | Published, in this order | From |
 |---|---|---|
-| A repository is registered, or a collector changes one of its facts or audit values | `repo` | M1-17, M1-26 |
+| A repository is registered | `repo`, then `repo_health`, because the snapshot has a health entity for every repository | M1-17, M1-09 |
+| A collector changes a fact or an audit value of a repository | `repo` | M1-26 |
 | The policy of a repository changes | `repo`, then `task` for every task of the repository, because caps, protected paths and overlaps follow from it | M2-21 |
 | The health of a collector changes | `repo_health` | M1-09, M1-20 |
 | A task is created, or a fact of it changes: worktree, branch, HEAD, diff, pull request, title, health flags, budget cap | `task` | M1-48, M2-21 |
@@ -120,7 +122,9 @@ A committed write publishes the changed entity first and each affected card once
 | A session starts, changes or ends | `task` of its card | M1-09, M2-45 |
 | A check is stored or changes | `timeline_event` when one was stored, then `task` of its card | M1-09, M2-07 |
 | An escalation opens, is pinned again, is resolved or expires, or its merge gate changes | `escalation`, `timeline_event` when one was stored, then `task` of its card when it has one | M2-08, M2-12, M2-13 |
-| `resolvable` of an open escalation changes, because a waiter attached or the grace period ended | `escalation`, then `task` of its card when it has one | M2-08 |
+| Runtime: `resolvable` of an open escalation changes, because a waiter attached or the grace period ended | `escalation`, then `task` of its card when it has one | M2-08 |
+| Runtime: `waiterAttached` of an open escalation changes and `resolvable` does not | `escalation` alone, because the card holds nothing that depends on it | M2-08 |
+| Runtime: the badge of a card changes, because a hook event arrived or the window passed without a gating event | `task` | M2-51 |
 | The conflict set of a task changes | `timeline_event` when one was stored, then `task` for every task in the old and in the new set | M1-21 |
 | A hold of scope task is applied or released | `timeline_event`, then `task` | M2-14 |
 | A hold of scope repo or fleet is applied or released | `freeze`, `timeline_event` for each event stored, then `task` for every task in the scope | M2-14 |
@@ -128,8 +132,14 @@ A committed write publishes the changed entity first and each affected card once
 | A merge is recorded | `metrics`; the change of the card is a lifecycle event | M1-23, M1-29 |
 | The day window ends, with no stored change | `metrics`, once | M1-29 |
 
-The change of `resolvable` is the one row that comes from runtime state and not from a stored value (`spec.md` section 4.4). It
-takes the same path as the others, so its place in the order is kept.
+The three rows that start with "Runtime" come from runtime state and not from a stored value (`spec.md` section 4.4). They take
+the same path as the others, so their place in the order is kept. Two rules belong to them:
+
+- **Default.** `waiterAttached` is published on its own. For a hook permission it changes twice in each wait window, while
+  `resolvable` stays true. A client offers actions by `resolvable` and `allowedActions`, never by `waiterAttached`.
+- **Default.** A hook event that leaves the badge as it was publishes nothing on that account (M2-51). `lastCheckedAt` and the
+  evidence of the sessions then travel with the next `task` event of the card. Until that event an open page can show an older
+  time of the last check than a new snapshot does, and never a newer one.
 
 ### 3.3 Removals
 
@@ -166,7 +176,7 @@ commit, with the call that M1-31 adds for the stream drop, and each client start
 
 | State | Meaning | Leaves it when |
 |---|---|---|
-| `connecting` | No snapshot yet, or the page was hidden | A snapshot is applied: `live`. An error: `reconnecting` |
+| `connecting` | No snapshot yet, or the page is or was hidden and its next snapshot has not arrived | A snapshot is applied: `live`. An error: `reconnecting` |
 | `live` | A snapshot is applied and events or keep-alives arrive | An error, or 45 s without any event, which is three keep-alives (M1-35): `reconnecting` |
 | `reconnecting` | The stream is down. The store holds the last known state, or nothing when no snapshot ever arrived. | A snapshot: `live`. Five failed retries in a row: `offline` |
 | `offline` | The daemon cannot be reached. Retries go on. | A snapshot: `live` |
@@ -195,11 +205,13 @@ aborted, the request to the daemon was closed (run on 2026-12-26 for the plan). 
 Every view reads the store that the stream fills. Four things hold for all views and are not repeated in the tables:
 
 - **Before the first snapshot** a view shows loading and never an empty state.
-- **Not live** means `reconnecting` or `offline`. The last known data stays on screen and is marked stale. Ages stop and are
-  greyed. Every action is disabled with the reason "Not connected to the daemon". The health of a card stays the server's: the
-  client derives nothing from an age (M1-35).
-- **One banner** above every view says since when the page is not connected. While offline it adds "Freeze state unknown: daemon
-  unreachable; fail-open hooks are not being blocked" (review V3-24).
+- **Not live** means every state of section 4.3 except `live`. The last known data stays on screen and is marked stale. Ages
+  stop and are greyed. Every action is disabled with the reason "Not connected to the daemon". The health of a card stays the
+  server's: the client derives nothing from an age (M1-35). This includes `connecting`: a page that was hidden holds its old
+  data until the new snapshot arrives. In `unauthenticated` the page of section 5.6 stands in place of the views.
+- **One banner** above every view says since when the page is not connected, in the states `reconnecting` and `offline`.
+  `connecting` shows no banner. While offline the banner adds "Freeze state unknown: daemon unreachable; fail-open hooks are not
+  being blocked" (review V3-24).
 - **Unknown is a value.** Null, `unknown` and `missing` are shown as such, with the reason the server gives, and never as a pass.
 
 ### 5.1 Needs You Inbox
@@ -282,9 +294,12 @@ for one `GET /api/v1/metrics` after each snapshot only if this document leaves t
 
 | Default | Where | Source | What changes otherwise |
 |---|---|---|---|
+| `Cache-Control: no-store` on the stream | 2.1 | This document. The plan names no caching header for it. | A header. The stream holds the text of escalations, which no cache should keep. |
 | A write deadline of 10 s for each event | 2.1 | This document. M0-33 asks for a deadline and names no number. | A number. It bounds how long a stalled client holds its connection. |
 | A buffer of 1024 events for each connection | 2.5 | This document. M0-30 takes the number from here. | A smaller buffer closes streams during a large freeze; a larger one costs memory for a stalled client. |
 | No event for a check or a session | 3.1 | This document. They are members of the card (`spec.md` section 7.3). | Two more events repeat what the card says, and a client would have to merge them. |
+| A change of `waiterAttached` alone is published, as the escalation without its card | 3.2 | This document. M2-08 publishes a change of `resolvable` only. | Without it an open page shows a waiter that is gone, or none where one waits. With it an open hook gate costs two events in each wait window. |
+| A new `lastCheckedAt` waits for the next event of the card | 3.2 | M2-51 publishes the card only when the value of the badge changes; the wording for the time is this document's. | An event for each gated tool call. |
 | Timeline events go out before the cards of the same write | 3.2 | This document. M1-49 fixes only the changed row before the cards. | Nothing for a client: it keys every entity by id. |
 | No removal event; a purge ends the streams | 3.3 | This document. M2-62 asks whether this file defines removals. | Without the end of the streams a purged card stays on an open page until its next reconnect. |
 | Back-off from 1 s, doubled, at most 30 s | 4.2 | This document. M0-38 asks for a cap and names no number. | Another start value moves the moment a page reads "offline". |
