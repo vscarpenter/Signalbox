@@ -4,6 +4,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"slices"
 )
 
 // decode reads data, which has to be one whole JSON value, into value. A member
@@ -16,17 +17,25 @@ func decode(data []byte, value any) error {
 	return nil
 }
 
-// decodeObject is decode for an object that must have all the members, though
-// they can be null. decode alone cannot tell the two apart.
+// nullable are the members that are null when GitHub knows no such thing: a
+// deleted account, a merge that did not happen, a commit without checks.
+var nullable = []string{"headRepositoryOwner", "author", "mergedAt", "mergedBy", "closedAt", "statusCheckRollup"}
+
+// decodeObject is decode for an object that must have all the members, and none
+// of them null unless it is one of nullable. decode alone takes a member that is
+// missing or null for a zero value.
 func decodeObject(data []byte, value any, members ...string) error {
 	var found map[string]jsontext.Value
 	if err := decode(data, &found); err != nil {
 		return err
 	}
 	for _, member := range members {
-		if _, ok := found[member]; !ok {
-			return errors.New("the member " + member + " is missing")
+		value, ok := found[member]
+		if !ok || isNull(value) && !slices.Contains(nullable, member) {
+			return errors.New("the member " + member + " is missing or null")
 		}
 	}
 	return decode(data, value)
 }
+
+func isNull(value jsontext.Value) bool { return value.Kind() == jsontext.KindNull }
