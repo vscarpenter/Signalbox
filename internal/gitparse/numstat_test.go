@@ -55,6 +55,11 @@ var numStatTests = []parseTest[NumStat]{
 		wantErr: &ParseError{Format: "numstat", Offset: 0, Reason: "record is not two counts and a path"},
 	},
 	{
+		name:    "should_return_error_when_numstat_record_has_no_path_field",
+		input:   "1\t1\x00",
+		wantErr: &ParseError{Format: "numstat", Offset: 0, Reason: "record is not two counts and a path"},
+	},
+	{
 		name:    "should_return_error_when_the_old_name_of_a_rename_is_empty",
 		input:   "1\t1\t\x00\x00new.txt\x00",
 		wantErr: &ParseError{Format: "numstat", Offset: 5, Reason: "empty name"},
