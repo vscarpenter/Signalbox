@@ -68,7 +68,7 @@ Whether GitHub answers with a null rollup and an error was not tried on a real o
 it for tokens with few rights. M1-47 can settle it.
 
 Believed, because nothing in the answer says otherwise: a complaint on standard error, `Retry-After` or a used-up rate
-budget beside status 200 and exit code 0; a member beside `data` that is not `errors`, such as `message`. No answer of
+budget, or the header `X-GitHub-SSO`, beside status 200 and exit code 0; a member beside `data` that is not `errors`, such as `message`. No answer of
 GitHub is known that has one of these and a list of checks that is wrong.
 
 ## 5. Out of scope
