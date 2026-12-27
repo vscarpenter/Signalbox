@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/vscarpenter/Signalbox/internal/clock"
+	"github.com/vscarpenter/Signalbox/internal/private"
 )
 
 const (
@@ -37,11 +38,6 @@ const (
 
 	defaultName = ".signalbox"
 	lockName    = "signalbox.lock"
-
-	dirMode  fs.FileMode = 0o700
-	fileMode fs.FileMode = 0o600
-
-	notUsed = "; signalbox does not use it"
 )
 
 // Resolve returns the absolute path of the data directory: flagValue, else
@@ -84,12 +80,7 @@ type Dir struct {
 
 // A RefusedError says why Resolve or Open does not use a path. Everything that
 // was on disk is as before.
-type RefusedError struct {
-	Path   string
-	Reason string
-}
-
-func (e *RefusedError) Error() string { return e.Path + " " + e.Reason }
+type RefusedError = private.RefusedError
 
 // A LockHeldError says that another daemon has the directory open.
 type LockHeldError struct {
@@ -144,55 +135,24 @@ func (d *Dir) Close() error { return d.lock.Close() }
 
 // createOrCheck makes sure that path is a private directory of the user uid.
 func createOrCheck(path string, uid int) error {
-	createErr := os.Mkdir(path, dirMode)
+	createErr := os.Mkdir(path, private.DirMode)
 	if createErr == nil {
 		// The umask can have taken bits away. Whether this works is checked below.
-		_ = os.Chmod(path, dirMode)
+		_ = os.Chmod(path, private.DirMode)
 	}
 	info, err := os.Lstat(path)
 	switch {
 	case err != nil && errors.Is(createErr, fs.ErrNotExist):
 		return &RefusedError{Path: path, Reason: fmt.Sprintf("cannot be created, because %s does not exist; "+
-			"create that directory first, or choose another one with --data-dir or %s", filepath.Dir(path), HomeVariable)}
+			"create that directory first, or choose another one %s", filepath.Dir(path), private.Elsewhere)}
 	case err != nil:
 		return fmt.Errorf("create the data directory: %w", cmp.Or(createErr, err))
-	case createErr == nil && refusal(path, info, uid) != "":
-		// FAT, for example, ignores a chmod, so the command of refusal would not help.
-		return errors.Join(&RefusedError{Path: path, Reason: "cannot be private, because the file system there does not " +
-			"keep permissions; choose a place on another file system with --data-dir or " + HomeVariable}, syscall.Rmdir(path))
 	}
-	if reason := refusal(path, info, uid); reason != "" {
-		return &RefusedError{Path: path, Reason: reason}
+	refused := private.CheckDir(path, info, uid)
+	if createErr == nil && refused != nil {
+		return errors.Join(private.NotKept(path), syscall.Rmdir(path))
 	}
-	return nil
-}
-
-// refusal says why the daemon of the user uid does not use an existing path. It
-// returns "" for a path that is in order.
-func refusal(path string, info fs.FileInfo, uid int) string {
-	switch owner, known := info.Sys().(*syscall.Stat_t); {
-	case info.Mode().Type() == fs.ModeSymlink:
-		return "is a symbolic link" + notUsed
-	case !info.IsDir():
-		return "is not a directory" + notUsed
-	case !known || int(owner.Uid) != uid:
-		return "belongs to another user" + notUsed
-	case info.Mode().Perm() != dirMode:
-		// Without a bit of the owner the daemon could not work in it.
-		return fmt.Sprintf("has mode %04o, but it must be %04o; run: chmod %o %s",
-			info.Mode().Perm(), dirMode, dirMode, shellWord(path))
-	}
-	return ""
-}
-
-// shellWord returns path in a form that a shell reads as one word. A path of
-// plain characters stays as it is.
-func shellWord(path string) string {
-	const plain = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._-+,:@%="
-	if strings.Trim(path, plain) == "" {
-		return path
-	}
-	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
+	return refused
 }
 
 // takeLock opens the lock file in dir and locks it. The kernel releases the lock
@@ -200,9 +160,9 @@ func shellWord(path string) string {
 // be cleaned up after a crash and no pid is needed to detect one.
 func takeLock(dir string) (*os.File, error) {
 	name := filepath.Join(dir, lockName)
-	lock, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, fileMode)
+	lock, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, private.FileMode)
 	if errors.Is(err, syscall.ELOOP) {
-		return nil, &RefusedError{Path: name, Reason: "is a symbolic link" + notUsed}
+		return nil, &RefusedError{Path: name, Reason: "is a symbolic link" + private.NotUsed}
 	}
 	if err != nil {
 		return nil, fmt.Errorf("open the lock file: %w", err)
