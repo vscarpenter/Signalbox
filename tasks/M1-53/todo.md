@@ -5,7 +5,7 @@ under the plan's rule for a task that goes over 400 lines of production code. Th
 and lets M1-24 depend on it.
 
 Branch: `feat/gh-required-checks`, stacked on `feat/gh-pull-lists`, cut at `e498e1b`, with `6d0b0eb` merged in by
-`0e76748`, in a linked worktree. `git status` was clean before the first edit.
+`0e76748` and `f75b927` by `3d87f13`, in a linked worktree. `git status` was clean before the first edit.
 
 ## Plan
 
@@ -14,14 +14,15 @@ Branch: `feat/gh-required-checks`, stacked on `feat/gh-pull-lists`, cut at `e498
 - [x] Green run, the lists of broken rules on the whole, project checks
 - [x] Verification together with M1-22 and M1-52, by an agent that wrote none of them: two findings about this part
 - [x] The fixes of the verification, and one more search for an answer that reads as "nothing is required"
-- [ ] A look at the fixes, by an agent that wrote none of them
+- [x] Second verification: a look at the fixes, by an agent that wrote none of them. One nit about these notes
+- [x] The changes for it, and the merge of the two branches below with theirs
 - [ ] Merge into `develop` directly after M1-52
 
 ## Size
 
-By `wc -l`, against `feat/gh-pull-lists`: 233 lines of production code more, from 678 to 911. All of them are
-`required.go`, and the option in `runner.go` takes no line more. Tests: 301 lines more, from 1,711 to 2,012. The
-canned answers came with M1-22.
+By `wc -l`, against `feat/gh-pull-lists`: 233 lines of production code more, from 707 to 940. All of them are
+`required.go`, and the option in `runner.go` takes no line more. Tests: 301 lines more, from 1,794 to 2,095. The
+canned answers came with M1-22. Before the second verification the whole had 911 lines; the 29 since then are in M1-52.
 
 ## Red run
 
@@ -131,10 +132,25 @@ what the caller gets. It is not part of the repository.
 
 | Tried, for H3 and H5 | Result |
 |---|---|
-| Checks that are null or `[]`, with exit code 0 or 1, also with the words of a rate limit | "No check". Section 4 of `tasks/M1-52/spec.md` says why it stays. It blocks. |
+| Checks that are null or `[]`, with exit code 0 | "No check". It blocks only with `requireCiForMerge` on; off, the row "CI" is a warning (section 7.1 of the area spec). |
+| The same with exit code 1, also with the words of a rate limit | "No check" at that time. Since `5834a9b` a failed or rate limited call, by section 6.1 of the area spec. |
 | 100 and 101 checks | All are given. `gh` prints no more than 100. |
 | Checks as an object, `false` or a text; a null entry; a member missing, twice or in another case; a status that is null; an unknown type; no name | Unreadable |
 | A conclusion that is null, empty or unknown | Given as it is. A null one is empty then, and the area spec has no pass for that. |
+
+## Second verification
+
+An independent agent looked at the fixes on 2026-12-27. All seven earlier points are fixed, the three of this part
+among them, and no answer that it tried reads as "nothing is required" after a failure. Four points were open, and
+`tasks/M1-22/todo.md` has the table of them. This part has W-4, a nit about these notes:
+
+- The table above said of H3 and H5 that "no check" blocks. That is only so with `requireCiForMerge` on. The row is
+  corrected, and M1-52 no longer believes such an answer from a `gh` that failed.
+- "Last verified state" spoke of one commit after `1a15246`, and there were two, `e107c52` and `1a15de7`. Both changed
+  only the two documents of this task.
+
+There is no red run for it, because no code of this part changed. On this branch 27 changes to the new rules of M1-22 and
+M1-52 were made in a copy, one at a time: a test fails for each. The four lists above did not run again.
 
 ## The real `gh` never starts
 
@@ -144,9 +160,10 @@ marker works.
 
 ## Checks
 
-On this branch, at `1a15246`, all exit 0: `go build ./...`, `CGO_ENABLED=0 go build -o /dev/null ./cmd/signalbox`, `make
-ci`, which has `make test` in it, `make test-nocgo`, and `GOOS=darwin GOARCH=arm64 go vet -tags=integration` for the
-three packages. The tests of the package reach 100 % of its statements, and none is skipped.
+On this branch, at `3d87f13`, all exit 0: `go build ./...`, `CGO_ENABLED=0 go build -o /dev/null ./cmd/signalbox`,
+`make ci`, which has `make test` in it, `make test-nocgo`, `go vet ./...` with and without `-tags=integration`, `go test
+-race -count=1 -tags=integration` for the three packages, and `GOOS=darwin GOARCH=arm64 go vet -tags=integration` for
+them. The tests of the package reach 100 % of its statements, and none is skipped.
 
 These print nothing: `gofmt -l cmd internal tools`, `git diff --stat develop...HEAD -- go.mod go.sum`, and `git diff
 b65f17f fe0298d -- '*.go'`: before the verification, the code of the three parts was the one from before the split.
@@ -155,16 +172,16 @@ Not checked: macOS beyond `go vet`, a release of Go other than 1.27.5, and a rea
 
 ## The merges, tried in a scratch clone
 
-Into `develop` at `ce3aa26`, each with `--no-ff`, in this order. None has a conflict, and `make ci` exits 0 after each:
+Into `develop` at `feffe39`, each with `--no-ff`, in this order. None has a conflict, and `make ci` exits 0 after each:
 
 | Merge | Tip | Production lines of `ghrun` after it |
 |---|---|---|
-| `feat/gh-runner` | `110b9b6` | 396 |
-| `feat/gh-pull-lists` | `6d0b0eb` | 678 |
-| `feat/gh-required-checks` | `1a15246` | 911 |
+| `feat/gh-runner` | `aea4600` | 396 |
+| `feat/gh-pull-lists` | `f75b927` | 707 |
+| `feat/gh-required-checks` | `3d87f13` | 940 |
 
 After the last one `make test-nocgo` exits 0 too, and the Go files of the three packages are those of this branch. The
-reviewer's own probes ran on the merges of the round before and not again.
+reviewer's own probes ran on the merges of an earlier round and not again.
 
 ## Deviations
 
@@ -193,19 +210,21 @@ reviewer's own probes ran on the merges of the round before and not again.
   Check names are as GitHub sent them.
 - M1-24: pass each number once. Of a number that is there twice the last answer counts.
 - M1-25: `RetryAfter` can be set beside an error and has no upper limit here.
-- M1-47: run the query on a real GitHub. Compare the names of its members and the form of `gh api --include`, which were
-  never compared with a real answer. Look at the answer for a token that may not read checks.
+- M1-25: an answer of H6 with `data`, exit code 1 and the words of a rate limit on standard error gives no error. The
+  pull requests without checks are missing from it, and only `RetryAfter` tells the host to wait. The lists report a
+  rate limit when their answer does not count.
+- M1-47: run the query on a real GitHub. Compare the names of its members, the form of `gh api --include` and the exit
+  codes, which were never compared with a real answer. Look at the answer for a token that may not read checks.
 
 ## Open decisions
 
-- Owed: a second verification by Fable before a merge into `main` is proposed. The owner let Opus do the final
+- Owed: one more verification, by Fable, before a merge into `main` is proposed. The owner let Opus do the final
   verification until Fable is available again on 2027-01-01.
 
 ## Last verified state
 
-`1a15246`: every check above, and the merges. The commit after it changes only the two documents of this task.
+`3d87f13`: every check above, and the merges. The commit after it changes this file only.
 
 ## Next action
 
-A look at the fixes of the verification. Then the orchestrating session merges this branch directly after M1-52. M1-23 and
-M1-24 come next.
+The merge: the orchestrating session merges this branch directly after M1-52. M1-23 and M1-24 come next.
