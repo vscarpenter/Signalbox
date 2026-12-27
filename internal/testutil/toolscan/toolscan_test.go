@@ -14,6 +14,12 @@ const (
 	usesLiteral  = "package a\n\nimport \"" + procImport + "\"\n\nvar spec = proc.Spec{Tool: \"gh\"}\n"
 )
 
+// converts is a file that imports internal/proc under a name and has expression
+// in its line 6.
+func converts(as, expression string) string {
+	return "package a\n\nimport " + as + " \"" + procImport + "\"\n\nfunc start(name string) any {\n\treturn " + expression + "\n}\n"
+}
+
 var scanTests = []struct {
 	name string
 	path string
@@ -34,6 +40,12 @@ var scanTests = []struct {
 		[]string{"internal/testutil/a/a.go:5"}},
 	{"should_report_the_line_when_a_directory_begins_like_the_runner", "internal/collectors/ghrunner/a.go", usesConstant,
 		[]string{"internal/collectors/ghrunner/a.go:5"}},
+	{"should_report_the_conversion_when_the_name_is_a_variable", "a.go", converts("proc", "proc.Tool(name)"), []string{"a.go:6"}},
+	{"should_report_the_conversion_when_the_name_is_put_together", "a.go", converts("proc", `proc.Tool("g" + "h")`), []string{"a.go:6"}},
+	{"should_report_the_conversion_when_it_has_more_parentheses", "a.go", converts("proc", "(proc.Tool)((name))"), []string{"a.go:6"}},
+	{"should_report_the_conversion_when_the_import_has_another_name", "a.go", converts("run", "run.Tool(name)"), []string{"a.go:6"}},
+	{"should_report_the_conversion_when_the_import_is_a_dot_import", "a.go", converts(".", "Tool(name)"), []string{"a.go:6"}},
+	{"should_report_nothing_when_another_name_is_converted", "a.go", converts("proc", `proc.Tool(("git"))`), nil},
 	{"should_report_nothing_when_the_runner_uses_it", "internal/collectors/ghrun/a.go", usesConstant, nil},
 	{"should_report_nothing_when_a_test_uses_it", "internal/a/a_test.go", usesConstant, nil},
 	{"should_report_nothing_when_the_file_is_test_data", "internal/a/testdata/a.go", usesConstant, nil},
@@ -45,10 +57,56 @@ var scanTests = []struct {
 		"package a\n\nvar GitHubCLI = \"gh\"\n", nil},
 }
 
+const (
+	imports = "import \"" + procImport + "\"\n"
+	wraps   = "package a\n\n" + imports + "\nfunc start(tool proc.Tool) {}\n"
+	plain   = "package a\n\nfunc use() { start(\"gh\") }\n"
+)
+
+// treeTests are call sites that no file shows alone.
+var treeTests = []struct {
+	name  string
+	files map[string]string
+	want  []string
+}{
+	{"should_report_the_line_when_another_file_of_the_package_has_the_import",
+		map[string]string{"internal/a/wrap.go": wraps, "internal/a/use.go": plain}, []string{"internal/a/use.go:3"}},
+	{"should_report_the_conversion_when_the_name_comes_from_another_package",
+		map[string]string{
+			"internal/a/a.go": "package a\n\n" + imports + "\nfunc Start(name string) proc.Tool { return proc.Tool(name) }\n",
+			"internal/b/b.go": "package b\n\nimport \"example.com/a\"\n\nvar tool = a.Start(\"gh\")\n",
+		}, []string{"internal/a/a.go:5"}},
+	{"should_report_the_line_when_the_package_is_below_the_runner",
+		map[string]string{"internal/collectors/ghrun/deep/a.go": usesConstant}, []string{"internal/collectors/ghrun/deep/a.go:5"}},
+	{"should_report_nothing_when_only_a_test_of_the_package_has_the_import",
+		map[string]string{"internal/a/a_test.go": wraps, "internal/a/use.go": plain}, nil},
+	{"should_report_nothing_when_the_import_is_in_another_directory",
+		map[string]string{"internal/a/wrap.go": wraps, "internal/a/b/use.go": plain, "internal/use.go": plain}, nil},
+	{"should_report_nothing_when_the_other_file_is_a_test",
+		map[string]string{"internal/a/wrap.go": wraps, "internal/a/use_test.go": plain}, nil},
+	{"should_report_nothing_when_the_file_beside_the_import_is_no_go_file",
+		map[string]string{"internal/a/wrap.go": wraps, "internal/a/use.txt": plain, "internal/a/c.go/use.txt": plain}, nil},
+}
+
 func TestCallSites(t *testing.T) {
 	for _, tt := range scanTests {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := CallSites(fstest.MapFS{tt.path: {Data: []byte(tt.src)}}, gh)
+			if err != nil {
+				t.Fatalf("scan: %v", err)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("call sites = %q, want %q", got, tt.want)
+			}
+		})
+	}
+	for _, tt := range treeTests {
+		t.Run(tt.name, func(t *testing.T) {
+			tree := fstest.MapFS{}
+			for name, src := range tt.files {
+				tree[name] = &fstest.MapFile{Data: []byte(src)}
+			}
+			got, err := CallSites(tree, gh)
 			if err != nil {
 				t.Fatalf("scan: %v", err)
 			}
