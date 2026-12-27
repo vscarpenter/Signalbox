@@ -32,6 +32,7 @@ hook and installer specs (M2-39, M2-40) rest on observed Claude Code behaviour.
 - [x] Green run; run every snippet that needs no session in a scratch directory
 - [x] Project checks; self-review; staged diff inspected; commit
 - [x] Independent review; findings R-1 to R-9 fixed, see Review
+- [x] Verification of `e49f728`; findings V-1 to V-5 fixed, see Review
 
 ## Acceptance criteria
 
@@ -67,7 +68,7 @@ hook and installer specs (M2-39, M2-40) rest on observed Claude Code behaviour.
 `check.py` was written before the document, in the scratch directory of the task. It is not committed. It checks headings,
 question ids against template rows, marks, versions, start commands, shell and JSON syntax, links, decisions, sources and
 the cap: 103 checks without a document, 169 with the snippets of the finished one. The findings of the review got a script
-of their own, `review_checks.py`, with 21 checks; see Review.
+of their own, `review_checks.py`, with 21 checks, and those of the verification `verify_checks.py` with 71; see Review.
 
     $ python3 -I check.py <worktree>        # before the document existed
     FAIL  one level-2 heading per spike
@@ -142,17 +143,41 @@ Claude Code was checked against the documentation pages only.
 | R-8 names lost in a new terminal | NIT | fixed: shared names are in `spike.sh`, and `s1-fork` reads the parent id itself and stops without one | a check finds no block that uses a name of another block |
 | R-9 duration line for every hook | NIT | fixed in the version table and in S5 | hooks reference, "Debug hooks" |
 
-Follow-ups: none. No finding was declined or deferred.
+The verification of `e49f728` on 2026-12-26 found no BLOCKING, two IMPORTANT and three NIT findings. All five were confirmed
+and fixed. `verify_checks.py` was written before the fixes, in the scratch directory, and is not committed. For each source
+that V-1 or V-2 asks for, it checks that the source stands next to the statement and that the cited section holds the
+sentence it is cited for. For V-4 it runs the first block of step 2 with a `mktemp` that fails, in a script and in an
+interactive bash, and the loop of the second block with an empty, a relative and an absolute path.
+
+    $ python3 -I verify_checks.py <e49f728> <pages>     # before the fixes
+    33 failed                                           # exit 1, 71 checks
+    $ python3 -I verify_checks.py <worktree> <pages>    # after the fixes
+    0 failed                                            # exit 0, 71 checks
+
+| Id | Severity | Action | Evidence |
+|---|---|---|---|
+| V-1 statements about Claude Code without a source | IMPORTANT | fixed: the six named places, (e) as a guess; three pages added to Sources. A read of the whole text found six more, also fixed: the environment of a hook (step 1), `CLAUDE_CODE_MAX_RETRIES`, `echo` in S2, the agent type `null`, background subagents, the prompt history in Clean-up | `verify_checks.py`; 91 cited sections, before 72 |
+| V-2 wrong section for the estimates | IMPORTANT | fixed: "Pipe data through Claude" | that section names `total_cost_usd` and "client-side estimates" |
+| V-3 pages without a section, flags without a word | NIT | fixed: three sections named; the text after the block of step 4 explains the four flags | a check finds no page name without a section |
+| V-4 no guard for a failed `mktemp` | NIT | fixed: `${SPIKE_ROOT:?mktemp failed}` inside the `mkdir` command; the loop ends at `.` too and reports a path that is not absolute | before: `mkdir /bin /settings /replies`, and the loop ran into `timeout 3` with status 124. The proposed separate line `: "${SPIKE_ROOT:?...}"` was tried and not used: in an interactive bash the pasted `mkdir` line after it still runs |
+| V-5 `curl` and `pgrep` not listed | NIT | fixed | first paragraph of Preparation |
+
+Line 12 of the document now also says that a statement that comes up again further down can stand without its source.
+
+Follow-ups: none. No finding of either review was declined or deferred.
 
 ## Checks
 
-All on 2026-12-26, in this worktree, by the author of the change, and again after the review fixes:
+All on 2026-12-26, in this worktree, by the author of the change, and again after the fixes of each review:
 
 - `grep -c '^## S[1-5]' docs/manual/claude-code-spikes.md`: 5.
 - `grep -nE 'claude (-p|--settings|--setting-sources|--version)'`: ten hits. Each is a command or a note for the person.
 - `grep -n '~/.claude'`: no hit.
 - The link loop of M0-02 with `docs/manual/` as the base: prints nothing.
-- 72 citations of a page with a section: each section is a heading of the page as downloaded on 2026-12-26.
+- 91 cited sections: each is a heading of its page as downloaded on 2026-12-26. This shows that the sections exist. It does
+  not show that every statement has a source, or that a section says what it is cited for. A script checked the second point
+  for the sources that V-1 and V-2 added or changed. The first rests on reading the text, by the verifier and by the fixer.
+- The run of all `sh` blocks with the stand-in, again after the fixes: 61 sessions, `SPIKE_ROOT` gone, the evidence in place.
 - `gofmt -l cmd internal tools`: nothing. `go vet ./...`, `go build ./...`, `go test -race -count=1 ./...`,
   `CGO_ENABLED=0 go build -o /dev/null ./cmd/signalbox`, `make fmt-check`, `make recorder`: pass. No Go file changed.
 
@@ -183,7 +208,7 @@ All on 2026-12-26, in this worktree, by the author of the change, and again afte
 
 ## Deviations
 
-- Size: the card expects about 400 lines, and the document has 1,392 lines. It holds the full commands, the helper functions
+- Size: the card expects about 400 lines, and the document has 1,414 lines. It holds the full commands, the helper functions
   and one row for each of the 39 questions. No split point was named, so it stays one file.
 - The run is much longer than the "about an hour" that the plan gives gate M0-42.
 - The checklist copies transcripts from the paths that the recordings name. Those files lie in Claude Code's own
@@ -194,8 +219,8 @@ All on 2026-12-26, in this worktree, by the author of the change, and again afte
 ## Resuming From Here
 
 - Last verified state: 2026-12-26, branch `docs/claude-spike-checklist`, on top of `3bc7f12`. The checks above ran on the
-  text with the fixes of the independent review, which are the second commit of this branch. Nothing is pushed.
+  text with the fixes of the verification (V-1 to V-5), which are the third commit of this branch. Nothing is pushed.
 - Open decisions, none of which blocks this task:
   - The spend cap, by the owner, before gate M0-42.
   - Whether the person runs all of S1 at the gate, or first the spikes that can change the design (S2, S3 and S4).
-- Next action: the verification of the fixes and the merge into `develop`.
+- Next action: the verification of the fixes V-1 to V-5 and the merge into `develop`.

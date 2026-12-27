@@ -9,10 +9,11 @@ The answers feed the hook specification (task M2-39), the installer specificatio
 Running this checklist is gate M0-42. It resolves the open part of the review findings V4-07 (spikes before hook code),
 V4-01 (recorded fixtures) and V1-18 (live sessions are run by a person, outside this checkout).
 
-Every statement about Claude Code names the documentation page and section it comes from. [Sources](#sources) lists the
-pages with the date they were read. A step marked "confirm" repeats something the documentation states. Every other
-question is unverified, and the spike settles it. The commands were tested on Linux with bash, against a stand-in for the
-`claude` program; not on macOS. The author ran no session, so what you see wins over what this page expects.
+Every statement about Claude Code names the documentation page and section it comes from, or says that it is a guess. A
+statement that comes up again further down can stand without its source. [Sources](#sources) lists the pages with the date
+they were read. A step marked "confirm" repeats something the documentation states. Every other question is unverified, and
+the spike settles it. The commands were tested on Linux with bash, against a stand-in for the `claude` program; not on
+macOS. The author ran no session, so what you see wins over what this page expects.
 
 ## Who runs this and what it costs
 
@@ -35,11 +36,12 @@ Rules for the whole run:
 | Never use `--bare` | It skips hooks (CLI reference, "CLI flags"), so nothing is recorded |
 | In a permission dialog choose the plain **Yes** or **No**, never an option that says more, such as "Yes, and don't ask again" | That choice saves a rule in the local settings file, and can add a line to your global git excludes file (settings page, "Keep personal settings out of a repository") |
 | Never start an interactive session in `bypassPermissions` mode | Accepting its warning writes a key to your own user settings file (permission modes page, "Skip all checks with bypassPermissions mode") |
-| Do not use `/config`, `/model`, `/permissions` or `/autocompact` in a spike session | They can save settings |
+| Do not use `/config`, `/model`, `/permissions` or `/autocompact` in a spike session | They can save settings, `/model` and `/autocompact` even for new sessions (commands page, "All commands") |
 | Never commit, upload or paste a recording | It can hold secrets. Task M2-42 sanitises the recordings first |
 
-Claude Code still keeps its usual records in its own configuration directory: the transcript of each session, the prompt
-history and the trust you give to a folder. The checklist does not change those files. It copies the transcripts whose
+Claude Code still keeps its usual records in your home directory. The transcript of each session and the prompt history go
+to its own directory, and the trust you give to a folder goes to the file `.claude.json` beside it (Claude directory page,
+"What's not shown" and "Explore the directory"). The checklist does not change those files. It copies the transcripts whose
 paths the recordings name.
 
 What each version adds. Below the first one, spike S2 cannot be completed.
@@ -59,10 +61,11 @@ The review read the help text of version 2.1.358, and the plan names that versio
 ## Preparation
 
 Use `bash` on Linux or macOS. Type `bash` first if your shell is another one. The commands need `git`, `jq`, `python3`,
-`make` and Go.
+`make`, `curl`, `pgrep` and Go.
 
 **Step 1. Open a plain terminal**, not one inside an editor or a Claude Code session, and check that no variable of an
-agent is set. A hook inherits the environment, so a value that is already there would spoil question S1-Q8.
+agent is set. A hook inherits the environment (hooks reference, "Environment variables a hook inherits"), so a value that is
+already there would spoil question S1-Q8.
 
 ```sh
 env | cut -d= -f1 | grep -E '^(AI_AGENT|CLAUDECODE|CLAUDE_CODE_.*)$'
@@ -79,23 +82,25 @@ holds the recordings and has to survive until task M2-42 has read them, so it is
 ```sh
 SPIKE_ROOT=$(mktemp -d /var/tmp/signalbox-spikes.XXXXXX)
 SPIKE_EVIDENCE="$HOME/signalbox-spike-evidence"
-mkdir "$SPIKE_ROOT/bin" "$SPIKE_ROOT/settings" "$SPIKE_ROOT/replies"
+mkdir "${SPIKE_ROOT:?mktemp failed}/bin" "$SPIKE_ROOT/settings" "$SPIKE_ROOT/replies"
 mkdir -m 700 "$SPIKE_EVIDENCE"
 ```
 
-You may choose other places. Both paths have to be absolute. Now check them:
+If you see `mktemp failed`, find out why before you go on. You may choose other places. Both paths have to be absolute. Now
+check them:
 
 ```sh
 git -C "$SPIKE_EVIDENCE" rev-parse --is-inside-work-tree
 spike_dir=$SPIKE_ROOT
-while [ "$spike_dir" != / ]; do
+while [ "$spike_dir" != / ] && [ "$spike_dir" != . ]; do
   ls -d "$spike_dir/CLAUDE.md" "$spike_dir/AGENTS.md" "$spike_dir/.claude" "$spike_dir/.git" 2>/dev/null
   spike_dir=$(dirname "$spike_dir")
 done
+[ "$spike_dir" = / ] || echo "SPIKE_ROOT is empty or not an absolute path: '$SPIKE_ROOT'"
 ```
 
 The first command must fail with `not a git repository`. The recorder refuses a directory inside a git work tree. The
-loop must print nothing.
+rest must print nothing.
 
 **Step 3. Build the recorder** in the root of your Signalbox checkout, and copy it out. This is the only step that uses
 the checkout. The copy of this document is where you write your answers: never fill in the one in the repository.
@@ -266,12 +271,14 @@ EOF
 
 In every further terminal, load the file again with `. /var/tmp/signalbox-spikes.XXXXXX/spike.sh`, with your own path. It
 holds every name that more than one block uses, except the current scenario: finish a scenario in the terminal in which you
-began it.
-`DISABLE_AUTOUPDATER` keeps the version the same during the run, and `CLAUDE_CODE_DISABLE_AUTO_MEMORY` keeps Claude from
-storing notes about the fixture (environment variables page). `haiku` is Haiku 5.5 on the Anthropic API, which supports
-auto mode and Code Mode. On a cloud provider the name can mean Haiku 4.5, which supports neither: set
-`SPIKE_MODEL=sonnet` there (model configuration page, "Model aliases"; permission modes page, "Eliminate permission
-prompts with auto mode"; Code Mode page, "Requirements").
+began it. `DISABLE_AUTOUPDATER` keeps the version the same during the run, and `CLAUDE_CODE_DISABLE_AUTO_MEMORY` keeps
+Claude from storing notes about the fixture (environment variables page, "Variables"). In `session`, `--strict-mcp-config`
+skips the MCP servers that you have configured, and `--debug-file` writes the debug log to a file of the scenario. Some
+later steps add `--mcp-config`, which loads the MCP server of a file, or `--allowedTools`, which lets the named calls run
+without a prompt (CLI reference, "CLI flags"). `haiku` is Haiku 5.5 on the Anthropic API, which supports auto mode and Code
+Mode. On a cloud provider the name can mean Haiku 4.5, which supports neither: set `SPIKE_MODEL=sonnet` there (model
+configuration page, "Model aliases"; permission modes page, "Eliminate permission prompts with auto mode"; Code Mode page,
+"Requirements").
 
 **Step 5. Create the fixture repository.** It has no remote, one skill, and no settings file. The first branch is called
 `trunk`.
@@ -381,8 +388,9 @@ jq '.statusLine = {type: "command", command: "cat >> \"$SIGNALBOX_RECORD_DIR/sta
 ```
 
 The fields `timeout`, `onFailure` and `asyncRewake` are described in the hooks reference ("Common fields", "Command hook
-fields"), and `statusLine` on the status line page. A hook with `args` is in exec form: Claude Code starts the program
-itself. All other hooks here are in shell form, where `sh -c` runs the command (hooks reference, "Exec form and shell form").
+fields"), and `statusLine` on the status line page ("Manually configure a status line"). A hook with `args` is in exec form:
+Claude Code starts the program itself. All other hooks here are in shell form, where `sh -c` runs the command (hooks
+reference, "Exec form and shell form").
 
 **Step 7. Write the prepared replies.** `SIGNALBOX_RECORD_REPLY` names a file whose text the recorder prints. All three
 fields are required, and a file with a missing one is ignored:
@@ -473,16 +481,20 @@ session record.json --permission-mode default
 ```
 
 1. Accept the trust dialog for the fixture repository.
-2. If a dialog with the title **Settings Warning** says that an event is unknown, note the event as "not supported on this
-   version", exit, remove its line from `record.json`, and paste the second block of step 6 again.
-3. Type `/hooks`, and look at where each hook is defined. Type `/status`, and read the line `Setting sources`. Only the
-   spike hooks may be there. Settings passed with the flag show as `Command line arguments`. Hooks of a managed policy
-   cannot be switched off this way: write down every hook that is not from the spike (question S1-Q15).
+2. If a dialog with the title **Settings Warning** says that an event is unknown (settings page, "Fix a broken settings
+   file"), note the event as "not supported on this version", exit, remove its line from `record.json`, and paste the second
+   block of step 6 again.
+3. Type `/hooks`, and look at where each hook is defined (hooks reference, "The `/hooks` menu"). Only the spike hooks may be
+   there. Type `/status`, and read the line `Setting sources`: settings passed with the flag show as `Command line arguments`
+   (settings page, "Confirm what loaded"). Hooks of a managed policy cannot be switched off this way (hooks reference, "Hook
+   locations"): write down every hook that is not from the spike (question S1-Q15).
 4. Type `/exit`, then run `events` in the terminal. At least `SessionStart` and `SessionEnd` are counted. If nothing is,
    open the debug log in the scenario directory.
 
-If Claude Code asks you to log in although you are logged in, your login depends on your user settings, which the
-sessions do not load. Export the variables it needs in the terminal, and note their names in the results.
+If Claude Code asks you to log in although you are logged in, the reason may be that your login comes from your user settings
+file, which the sessions do not load. That is a guess of this checklist. What the documentation does say is that a settings
+file can set a login variable (authentication page, "Authentication precedence"). If that is your case, export the variables
+in the terminal, and note their names, never their values, in the results.
 
 **After every scenario**, unless a step says otherwise:
 
@@ -723,8 +735,9 @@ events
 ```
 
 `model_not_found` is one of the errors that `StopFailure` reports (hooks reference, "StopFailure"). Whether this way of
-causing it fires the event is unverified. If it does not, switch your network off, and run
-`(export CLAUDE_CODE_MAX_RETRIES=1; session record.json -p 'Reply with the one word hello.')`.
+causing it fires the event is unverified. If it does not, switch your network off, and run `(export
+CLAUDE_CODE_MAX_RETRIES=1; session record.json -p 'Reply with the one word hello.')`. The variable limits how often Claude
+Code tries again (environment variables page, "Variables").
 
 For the skill, start three sessions. Type `/spike-skill` in each, and look at the line that Claude Code prints about it.
 
@@ -767,7 +780,8 @@ S1-Q14: `timeline` shows a `SubagentStop` with the agent type `""` (confirm: hoo
 prompt suggestion fires one as well, so other scenarios can hold such lines too.
 
 **9. Prompts that nobody typed.** In `s1-loop`, type `/loop 1m Reply with the one word tick.`, wait for two more answers,
-which takes about three minutes, and exit. In `s1-background`, wait for the report.
+which takes about three minutes, and exit. `/loop` repeats a prompt while the session is open, here every minute (commands
+page, "All commands"; scheduled tasks page, "Run on a fixed interval"). In `s1-background`, wait for the report.
 
 ```sh
 scenario s1-loop
@@ -794,8 +808,9 @@ S1-Q6: is there a field, or a fixed text at the start of the prompt, that only t
 down.
 
 **10. Code Mode.** Skip it below version 2.1.323, and mark it "not supported on this version". The first start asks you
-to confirm. If the session then says that Code Mode will be on after you quit, exit and repeat the last line. The page does
-not say where Claude Code stores that confirmation: skip this step and S2 step 2 if you want no such trace.
+to confirm. If the session then says that Code Mode will be on after you quit, exit and repeat the last line (Code Mode page,
+"Try Code Mode"). That section does not say where Claude Code stores the confirmation: skip this step and S2 step 2 if you
+want no such trace.
 
 ```sh
 scenario s1-code-mode
@@ -901,10 +916,11 @@ no hook ran that is not from the spike.
 `onFailure: "block"`? This spike needs Claude Code 2.1.295 or later. Below that version, run only the lines with
 `unset`, and mark the others "not supported on this version".
 
-**1. Ten runs without a terminal.** The probe is `echo`, which needs no approval, so a call that the hook does not block
-runs. The missing program is tried in both forms, because the installer writes hooks in exec form (task M2-40, finding
-V2-26). In shell form the shell starts and exits with an error of its own. In exec form nothing starts at all, which the
-reference lists as a failure of its own (hooks reference, "Block the action when a hook fails").
+**1. Ten runs without a terminal.** The probe is `echo`, which needs no approval (permissions page, "Read-only commands"),
+so a call that the hook does not block runs. The missing program is tried in both forms, because the installer writes hooks
+in exec form (task M2-40, finding V2-26). In shell form the shell starts and exits with an error of its own. In exec form
+nothing starts at all, which the reference lists as a failure of its own (hooks reference, "Block the action when a hook
+fails").
 
 ```sh
 for spike_case in timeout-unset timeout-block crash-1-unset crash-1-block crash-2-unset crash-2-block missing-unset missing-block missing-exec-unset missing-exec-block; do
@@ -1126,12 +1142,14 @@ timeline
 ```
 
 S4-Q4: did the subagent end after its first call, and did the main conversation go on? The fourth column of `timeline` is
-the agent type, and `null` is the main conversation. The reference says that a stop inside a subagent ends only that
-subagent (hooks reference, "JSON output"). Write down both halves: what the subagent did, and whether Claude said finished.
+the agent type, and `null` is the main conversation (hooks reference, "Common input fields"). The reference says that a stop
+inside a subagent ends only that subagent (hooks reference, "JSON output"). Write down both halves: what the subagent did,
+and whether Claude said finished.
 
-A subagent in the background never holds up the main conversation, so with one the second half would be yes whatever the stop
-does. If `agent_status` prints `async_launched`, the run does not count: repeat it under a new name. If it prints nothing, the
-Agent call did not end normally; the last lines of `timeline` and the screen show what ended.
+A subagent in the background never holds up the main conversation (sub-agents page, "Run subagents in foreground or
+background"), so with one the second half would be yes whatever the stop does. If `agent_status` prints `async_launched`,
+the run does not count: repeat it under a new name. If it prints nothing, the Agent call did not end normally; the last
+lines of `timeline` and the screen show what ended.
 
 **3. An idle session.** The hook of the `Stop` event stays in the background, and exits with 2 as soon as a file called
 `wake` exists. It is set to `asyncRewake`, for which the reference says that exit code 2 wakes an idle session (hooks
@@ -1217,7 +1235,7 @@ Tokens as input / output / cache read / cache creation. `/usage` calls the last 
 
 - S5-Q1: did every source that exists for a run give a figure for it?
 - S5-Q2: do the dollar figures of each run agree within 5 percent? The threshold is this checklist's own. All of them are
-  estimates that Claude Code computes on your machine (headless page, "Get structured output"; status line page,
+  estimates that Claude Code computes on your machine (headless page, "Pipe data through Claude"; status line page,
   "Available data"; costs page, "Using the `/usage` command").
 - S5-Q3: does the status line command run in a `-p` session? It does if `statusline.jsonl` exists in `s5-print`.
 - S5-Q4: does the total of the status line include the subagent? Compare it with `/usage`, whose lines by model list the
@@ -1363,7 +1381,8 @@ rmdir "$SPIKE_ROOT"
 - `SPIKE_EVIDENCE` stays, with the results, the recordings, the debug logs and the transcripts. Delete it only when M2-39
   and M2-42 are done.
 - Claude Code keeps its own transcripts, the prompt history and the trust for the two fixture repositories. It deletes old
-  transcripts itself (Claude directory page, "Cleaned up automatically"). This checklist does not touch them.
+  transcripts itself, and keeps the prompt history (Claude directory page, "Cleaned up automatically" and "Kept until you
+  delete them"). This checklist does not touch them.
 - `bin/hookrecorder` in your checkout is ignored by git, and can stay.
 - Close the terminals, so that no variable of the spikes is left.
 
@@ -1390,3 +1409,6 @@ which is not on every branch yet.
 | costs page | https://code.claude.com/docs/en/costs |
 | monitoring page | https://code.claude.com/docs/en/monitoring-usage |
 | Claude directory page | https://code.claude.com/docs/en/claude-directory |
+| commands page | https://code.claude.com/docs/en/commands |
+| scheduled tasks page | https://code.claude.com/docs/en/scheduled-tasks |
+| authentication page | https://code.claude.com/docs/en/authentication |
