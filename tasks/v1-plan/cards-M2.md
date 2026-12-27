@@ -102,7 +102,7 @@ One card per task, in execution order. Depends on, Unblocks and Covers were gene
   - Check the work behind the approval exists before the record is written: the checks of M2-01 passed, a fresh reviewer read the spec, and the recovery steps were run on a disposable copy.
   - Check the branch diff holds only `tasks/v1-plan/todo.md` and the Status line of the four decision records.
 - **Acceptance:**
-  - Standing approval (plan section 1; the reading is the session's, not the owner's words). The owner's sentence of 2026-12-26 already covers what is only an approval at this gate: the spec approval, the recommended defaults of D-11 to D-15, the explicit request for M2-65 and the local commit of the record. It does not confirm the recovery plan. The record quotes that sentence with its date and marks each item "accepted under the standing approval of 2026-12-26".
+  - Standing approval (plan section 1; the reading is the session's, not the owner's words). The owner confirmed that reading on 2026-12-26 with the one word "Confirmed"; that the word answers both halves of the session's question is again the session's reading (record of gate M0-17). The owner's sentence of 2026-12-26 already covers what is only an approval at this gate: the spec approval, the recommended defaults of D-11 to D-15, the explicit request for M2-65 and the local commit of the record. It does not confirm the recovery plan. The record quotes that sentence with its date and marks each item "accepted under the standing approval of 2026-12-26".
   - What it does not cover: the confirmation of the recovery plan; an answer that differs from a default; pushing, a pull request or a merge into `main`; and the work behind the approval, which the check of that work above proves first.
   - What still needs a person: the confirmation of the recovery plan, a non-default answer, and a narrowed or withdrawn approval. While every default is accepted and the standing approval stands, writing the record needs no new message from the owner.
   - Recovery plan: until a person has confirmed it in their own words, the record holds a Needs decision note with the evidence, local work on the control plane continues, and no merge into `main` is suggested.
@@ -2320,7 +2320,7 @@ One card per task, in execution order. Depends on, Unblocks and Covers were gene
   - Check that every default a spike overturned has its spec change committed before the tasks it covers start.
   - Check that no task from M2-42 to M2-61 has a commit dated before the record that opens it, and no task from M2-55 to M2-58 one dated before the confirmation.
 - **Acceptance:**
-  - Covered already by the standing approval of 2026-12-26 (plan section 1, as the receiving session reads it): the approval of both specs and the recommended defaults of D-10, D-11, D-12, D-15 and D-16. For these the record quotes the owner's sentence and its date.
+  - Covered already by the standing approval of 2026-12-26 (plan section 1, as the receiving session reads it and the owner confirmed on 2026-12-26): the approval of both specs and the recommended defaults of D-10, D-11, D-12, D-15 and D-16. For these the record quotes the owner's sentence and its date.
   - Still needs a person: the recovery-plan confirmation, which the standing approval does not give. Until it is recorded, `tasks/v1-plan/todo.md` keeps a Needs decision note and the installer tasks (M2-55 to M2-58) do not start, because finding V1-07 puts the confirmation before installer code. M2-59 waits with them, because it depends on M2-55.
   - The M2-41 line is marked `[~]` when the record exists with that note. It then opens M2-42, M2-44 and M2-47 only, and the record names these three.
   - A default that a spike overturned is covered only where the decision or the spec already names the fallback, as D-12 does. Otherwise the owner answers it, and the tasks that assume it wait.
@@ -3614,7 +3614,7 @@ One card per task, in execution order. Depends on, Unblocks and Covers were gene
   - D-03: Go 1.27, cgo-off builds, `gofmt` and `go vet` only; unlicensed and built from source.
 - **Size:** S (workflow and Makefile about 90 lines, tests about 170 lines). ADR-0026 is Markdown and is not counted.
 - **New dependencies:** none
-  - The jobs reuse the pinned `actions/checkout` and `actions/setup-go` from the dependency sheet, and `actions/setup-node` only when the record of gate M0-17 holds the owner's own answer for its row (plan section 4). A new action would need the owner's approval first.
+  - The jobs reuse the pinned `actions/checkout`, `actions/setup-go` and `actions/setup-node` from the dependency sheet. The owner approved the row of `actions/setup-node` on 2026-12-26 (plan section 4). The session counts its use in the `cross` job as covered by that answer (record of gate M0-17). A new action would need the owner's approval first.
 
 ### M2-66 · Write the operator documentation and the never-claim check
 

@@ -2,8 +2,8 @@
 
 - Date: 2026-12-26
 - Status: Proposed
-- Deciders: Repository owner. Gate M0-17 of the V1 plan records the owner's answers. The status changes in the commit that
-  records the answers to questions 3, 4 and 7 of the dependency sheet and to the row of `@axe-core/playwright`.
+- Deciders: Repository owner, at gate M0-17. The status changes with the answers to questions 3, 4 and 7 of the
+  dependency sheet. The gate's record reads the owner's word of 2026-12-26 as approval of `@axe-core/playwright`.
 
 ## Context
 
