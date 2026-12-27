@@ -28,8 +28,8 @@ type rule struct {
 	// pass over, because no secret can be found from there.
 	skip func(value string) int
 	// isLast keeps the rule back until a pass in which the rules before it
-	// replaced nothing. A match can take the name of the assignment behind it,
-	// and such a rule must not take one that the others find.
+	// replaced nothing in the line. A match can take the name of the assignment
+	// behind it, and such a rule must not take one that the others find.
 	isLast bool
 }
 
@@ -52,7 +52,8 @@ const (
 	keyBlockLabel = `(?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----`
 )
 
-// newRules returns the pattern table, in its order.
+// newRules returns the pattern table, in its order. Only the first rule may
+// match a line feed: String runs the others on single lines.
 func newRules() []rule {
 	rules := append(append(shapeRules(), assignmentRules()...), lastRules()...)
 	for i := range rules {
@@ -161,14 +162,22 @@ func beforeEscape(text string, from, to int) int {
 // front, and each backslash that the value holds itself adds 2*unit. With any
 // other number a quote ends the value, or the string around it.
 func closingQuote(text string, from, _ int) int {
+	// Between single quotes a shell knows no escapes. For an apostrophe it ends
+	// the string, writes a quote and begins the string again.
+	const apostrophe = `'\''`
 	opening := backslashes(text[:from-1])
 	unit := 1 << bits.Len(uint(opening))
-	// A shell runs a command that stands between double or escaped quotes. It
-	// stays readable for the person who approves it.
-	stops := "\r\n$`"
+	// The search stops at a command that a shell could run, so that it stays
+	// readable for the person who approves it. Only between single quotes
+	// without a backslash a shell runs none.
+	const inString, outside = "\r\n", "\r\n$`"
+	stops := outside
 	if text[from-1] == '\'' && opening == 0 {
-		stops = "\r\n"
+		stops = inString
 	}
+	// In front of the opening quote stands an operator. If a quote stands there,
+	// the opening one is itself the end of an apostrophe.
+	isPlain := stops == inString && text[from-2] != '\''
 	end, run := from, 0
 	for i := from; i < len(text) && strings.IndexByte(stops, text[i]) < 0; i++ {
 		if text[i] == '\\' {
@@ -176,11 +185,15 @@ func closingQuote(text string, from, _ int) int {
 			continue
 		}
 		if text[i] == text[from-1] {
-			switch (run - opening) % (2 * unit) {
-			case 0:
+			more := (run - opening) % (2 * unit)
+			switch {
+			case isPlain && strings.HasPrefix(text[i:], apostrophe):
+				end, i, stops = i, i+len(apostrophe)-1, inString
+			case more == 0:
 				return i - opening
-			case unit:
-				end = i - opening - unit
+			case more == unit:
+				// A shell ends a string in single quotes here.
+				end, stops = i-opening-unit, outside
 			default:
 				return i - run
 			}

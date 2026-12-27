@@ -27,7 +27,7 @@ import "strings"
 // Marker stands in the place of every secret.
 const Marker = "[REDACTED]"
 
-// maxPasses is how often the list runs over one text at most.
+// maxPasses is how often the list runs over one line at most.
 const maxPasses = 5
 
 // Kind names what a pattern looks for.
@@ -51,8 +51,8 @@ const (
 type Report struct {
 	// Counts has the number of replaced matches by kind, over all passes.
 	Counts map[Kind]int
-	// RanOut says that the last allowed pass still replaced something. The
-	// whole value is then the marker; in a document, each such string value.
+	// RanOut says that the last allowed pass over a line still replaced
+	// something. Each such line is then the marker, and the others stay.
 	RanOut bool
 }
 
@@ -90,10 +90,11 @@ func (r *Redactor) check() {
 // String returns text with every secret replaced by the marker. Bytes that are
 // not UTF-8 are replaced by U+FFFD first, so the result is always valid UTF-8.
 //
-// The list runs again after a pass that replaced something, because a
-// replacement can take away the character that kept an earlier pattern from
-// matching. If the last allowed pass still replaced something, the result is
-// the marker alone. So filtering a filtered text changes and counts nothing.
+// Key blocks span lines and are replaced first. Then each line is filtered on
+// its own, so that lines which have nothing to do with each other do not use up
+// one another's passes. No other pattern matches a line feed, and no replacement
+// in a line makes the begin line of a key block, so this finds what a filter of
+// the whole text finds. Section 9.3 of the area spec has the reasons in full.
 //
 // The filter is slow: 128 KiB can take seconds. A caller sets a limit on every
 // text that somebody else sends, before the filter.
@@ -102,20 +103,42 @@ func (r *Redactor) String(text string) (string, Report) {
 	text = strings.ToValidUTF8(text, "\uFFFD")
 	var report Report
 	rules := rulesFor(text, r.rules)
+	if len(rules) > 0 && rules[0].kind == KindPrivateKey {
+		next, n := rules[0].replace(text)
+		report.add(KindPrivateKey, n)
+		text, rules = next, rules[1:]
+	}
+	if len(rules) == 0 {
+		return text, report
+	}
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		lines[i] = settle(line, rulesFor(line, rules), &report)
+	}
+	return strings.Join(lines, "\n"), report
+}
+
+// settle returns line with every secret replaced by the marker.
+//
+// The list runs again after a pass that replaced something, because a
+// replacement can take away the character that kept an earlier pattern from
+// matching. If the last allowed pass still replaced something, the result is
+// the marker alone. So filtering a filtered line changes and counts nothing.
+func settle(line string, rules []rule, report *Report) string {
 	for range maxPasses {
 		replaced := false
 		for _, rule := range rules {
 			if rule.isLast && replaced {
 				break
 			}
-			next, n := rule.replace(text)
+			next, n := rule.replace(line)
 			report.add(rule.kind, n)
-			text, replaced = next, replaced || n > 0
+			line, replaced = next, replaced || n > 0
 		}
 		if !replaced {
-			return text, report
+			return line
 		}
 	}
 	report.RanOut = true
-	return Marker, report
+	return Marker
 }
