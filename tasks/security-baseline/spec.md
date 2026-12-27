@@ -92,7 +92,7 @@ over.
 | 7 | A link works once and for a limited time, only a hash of the session is stored, and a damaged file admits nobody. | M2-03: `should_refuse_one_time_token_when_it_is_used_twice`, `should_refuse_one_time_token_when_it_has_expired` (new), `should_store_only_a_hash_when_session_is_created`, `should_reject_every_cookie_when_session_file_is_missing_or_damaged`, `should_end_the_oldest_session_when_a_sixth_is_opened` (new) |
 | 8 | Local clients use the socket only, and another account is turned away on it. | M2-04: `should_refuse_request_when_peer_user_differs_from_daemon_user`, `should_refuse_to_dial_when_socket_is_owned_by_another_user`, `should_fail_with_daemon_not_running_when_socket_is_absent_and_a_port_is_open`, `should_refuse_socket_host_name_when_request_arrives_over_tcp` (new) |
 | 9 | A principal reaches only the rows of its class and, for ingest, its own task. Audit rows name it. | M2-06: `should_refuse_repeat_upsert_when_it_does_not_present_the_credential`. M2-05: `should_record_actor_and_channel_in_audit_when_repo_is_registered_from_browser_and_from_cli`, `should_return_forbidden_when_ingest_principal_calls_an_operator_route`, `should_return_unauthenticated_when_operator_route_is_called_without_any_principal_on_tcp`, `should_reject_ingest_call_when_credential_belongs_to_another_task` |
-| 10 | Agent-authored text that breaks a rule of section 12 is refused whole and stored nowhere. | M2-07: `should_reject_and_store_nothing_when_options_exceed_five_or_text_exceeds_its_cap`, `should_reject_escalation_when_text_contains_direction_override_characters`, `should_reject_escalation_when_a_link_is_not_https`, `should_reject_escalation_when_pull_request_link_is_outside_the_task_repository`, `should_reject_link_when_it_names_a_user` (new). M1-24: `should_store_check_without_link_when_its_link_breaks_the_rule` (new) |
+| 10 | A runner's text that breaks a rule of section 12 is refused whole and stored nowhere. Text that cannot be refused is handled as that section says: a Claude Code payload (sections 12.1 and 12.2) and a collected link (section 12.3). | M2-07: `should_reject_and_store_nothing_when_options_exceed_five_or_text_exceeds_its_cap`, `should_reject_escalation_when_text_contains_direction_override_characters`, `should_reject_escalation_when_a_link_is_not_https`, `should_reject_escalation_when_pull_request_link_is_outside_the_task_repository`, `should_reject_link_when_it_names_a_user` (new). M1-24: `should_store_check_without_link_when_its_link_breaks_the_rule` (new) |
 
 ### 2.6 Verification steps
 
@@ -202,7 +202,9 @@ few requests never reach it, because `net/http` answers them itself (section 4.2
 4. Check the content type (section 4.4).
 
 The first refusal is the answer. No handler runs, no body is read, and the message is a fixed sentence that repeats no
-header value.
+header value. A refusal is the error envelope of `routes.md` section 4 on every path, a path of the page included. So a
+write to the page without the JSON media type gets 415 here, before the static handler can answer 405
+(`tasks/foundation-ci/spec.md` section 7.3).
 
 | Refusal | Code | Status |
 |---|---|---|
@@ -419,8 +421,8 @@ of that name with every live session, in constant-time.
 ### 6.5 Simulate mode
 
 In simulate mode no link is printed, no file is written and no session is needed: `ServerMeta.sessionRequired` is false.
-The data is synthetic, the database is separate, and every real entry point answers `SIMULATE_MODE`. The floor applies
-unchanged.
+The data is synthetic, the database is separate, and the rows that `routes.md` section 3.5 names answer `SIMULATE_MODE`.
+The floor applies unchanged.
 
 ### 6.6 What the session does not do
 
@@ -488,9 +490,13 @@ unchanged.
 - **End.** **Default.** It has no end date. It is valid as long as its row exists.
 - **How it is sent** is settled by M2-01. It may not be in a URL, nor in a cookie, which a browser would send by itself.
 - **The first call** has no credential, and neither has an escalation without a task. What admits them is settled by M2-01.
-  This document sets the outer limit: such a call passes the floor, names a worktree of a registered repository, sets only
-  fields that `ingest` owns, and never resolves, releases or changes a policy. An upsert with a client key that already has a
-  credential is a repeat, not a first call. Section 5.1 says at which step this is decided.
+  This document sets the outer limit: such a call passes the floor, names a registered repository, sets only fields that
+  `ingest` owns, and never resolves, releases or changes a policy. An upsert names the repository by its `worktreePath`
+  or by the id of an existing card, an escalation without a task by its `repoId`. Which of these members a request needs
+  is the contract's rule (`TaskUpsertRequest` and `EscalationOpenRequest` in `tasks/wire-contract-v1/spec.md` section
+  8.1). An upsert with a client key that already has a credential is a repeat, not a first call. Section 5.1 says at
+  which step this is decided, and `routes.md` section 2.2 which task a credential is compared with when an upsert names
+  none.
 
 ## 9. Redaction
 
@@ -538,9 +544,10 @@ in the middle passes the filter and is then stored whole (run).
 | Patch text of a diff | The handler, before the answer (section 9.6) | M1-28 |
 | Recordings that become fixtures | The JSON walker, before they enter the repository | M2-42 |
 
-The stream carries stored rows and the cards composed from them, and nothing else. The read routes answer from the same rows.
-The error envelope repeats three things of the request and no more (section 10.1). The hook writes fixed text of its own on
-standard error and never the tool input.
+The stream carries what `stream.md` section 2.1 names: rows that are stored and filtered, the cards and health values
+composed from them, and the members that exist only at run time. No free text reaches it unfiltered. The read routes
+answer from the same rows. The error envelope repeats three things of the request and no more (section 10.1). The hook
+writes fixed text of its own on standard error and never the tool input.
 
 **Default.** The stored answer of an idempotency key is not filtered. A filter over the whole body would also change typed
 values: a branch that looks like a token would read differently in the answer and in the snapshot. The card of M2-10 asks for
@@ -724,8 +731,10 @@ section 5), and finding V3-30 asks for the decision:
   answer (M1-28). Paths, SHAs and counts are typed and stay.
 - No pattern except `private_key` matches a line feed, and that one needs no end line. So a cut at a line end breaks no
   match, and the lines and the counts of a hunk stay right.
-- The cut comes first so that `maxPatchBytes` bounds the work. M0-15 sets that number: a cap of 1 MiB would add about 1.6 s
-  to the answer if nothing matches, about 3.1 s with a match, and 14.9 s for the slowest text found (section 9.2).
+- The cut comes first so that `maxPatchBytes` bounds the work. Bytes that are not UTF-8 are replaced before the cut (the
+  collectors spec, heading "Diff files and patches"), so the filter reads at most that many bytes. M0-15 sets that
+  number: a cap of 1 MiB would add about 1.6 s to the answer if nothing matches, about 3.1 s with a match, and 14.9 s
+  for the slowest text found (section 9.2).
 - If the filter reports the kind `private_key`, if the filtered text still holds an end line of such a block, or if the
   passes ran out (section 9.3), the answer is `available: false` with a fixed reason that says which, and no patch. A block
   spans lines, and a patch with missing lines would show the reviewer something that is not in the file. The end line alone
@@ -746,6 +755,12 @@ The daemon stores the redacted copy and the hash, and nothing else of the input 
 3. If the first limit ends inside a value, the last 4096 bytes of the filtered text of that value are replaced by the marker.
    A secret that the limit cut in two may match no pattern; it then stands at that end, unchanged.
 4. It cuts the result at 65536 bytes, never inside a marker, and sets `inputTruncated` if anything is missing.
+
+These four steps are for a Claude Code call, which cannot be refused. The tool input of a runner
+(`EscalationRequestInput.input`) has no pin and is never cut. It is refused when it has more than 65536 bytes as sent
+(section 12.1). The walker filters it whole: it cannot reach 131072 bytes of string values, and the limit of 65536 bytes
+written does not apply to it. The copy is stored whole, also where markers make it longer than 65536 bytes (section
+9.2), and its `inputTruncated` is false.
 
 **Default.** The bound. The body may have 32 MiB, and one pass of the filter would need about 50 s for that (section 9.2,
 multiplied), while the first exchange of a gated call is answered at once (M2-48). With the bound, a payload of 26 MiB took
@@ -804,7 +819,7 @@ one. A field whose format nobody has fixed, such as the model name, is free text
 | Rule | What it means |
 |---|---|
 | filtered | Free text. Passes the filter once, where section 9.2 says. |
-| key | An identifier in the form of `tasks/wire-contract-v1/spec.md` section 3.2. Stored and compared as it was sent. |
+| key | An identifier that something compares. Its form and its limit are in `tasks/wire-contract-v1/spec.md` sections 3.2 and 3.9, where they give one. A key in a request is stored and compared as it was sent. A key that a collector reads from GitHub, such as a check name, a login or the identity of a repository, is cleaned and capped as the collectors spec says (heading "Caps on strings"). A cursor is made by the daemon. |
 | path | An absolute path. Valid only if the daemon finds it where it looked itself; display only otherwise. |
 | repo path | A path in the repository, from git, in the form of the collectors spec (M0-15). |
 | ref | A branch or ref name that git accepts. |
@@ -824,7 +839,7 @@ last table. An error answer repeats three things that the client sent:
 
 `ESCALATION_NOT_OPEN` also carries a stored resolution, whose note was filtered when it was written.
 
-The contract has 136 string fields: 84 typed and 52 free text.
+The contract has 137 string fields: 85 typed and 52 free text.
 
 ### 10.2 Server, repository and card
 
@@ -866,6 +881,7 @@ The contract has 136 string fields: 84 typed and 52 free text.
 | `CheckProof` | `summary` | free text | filtered |
 | `DiffStat` | `baseRef` | typed | ref |
 | `DiffFile` | `path`, `oldPath` | typed | repo path |
+| `BlastRadius` | `unassessedReason` | typed | fixed |
 | `BlastRadius` | `summary` | free text | filtered |
 | `BlastRadius` | `sensitivePathsTouched` | typed | repo path |
 | `BlastRadius` | `externalSideEffects` | typed | fixed: identifiers of the risk policy table |
@@ -907,7 +923,7 @@ The contract has 136 string fields: 84 typed and 52 free text.
 | `EscalationOptionInput` | `id` | typed | key |
 | `EscalationOptionInput` | `label`, `payload` | free text | filtered |
 | `EscalationRequestInput` | `toolName` | free text | filtered |
-| `EscalationRequestInput` | `input` | free text | filtered, with the walker |
+| `EscalationRequestInput` | `input` | free text | filtered, with the walker, whole and never cut (section 9.7) |
 | `EscalationRequestInput` | `cwd` | typed | path |
 | `EscalationWaitResponse` | `optionId` | typed | key |
 | `EscalationWaitResponse` | `payload`, `note` | free text | filtered when they were stored |
@@ -970,7 +986,7 @@ A decoder returns either a complete value or an error. It never cuts, repairs or
 | Refusal | Code | Status |
 |---|---|---|
 | The body is not one JSON object | `INVALID_JSON` | 400 |
-| A member is unknown, missing or breaks a rule | `VALIDATION_FAILED` | 422 |
+| A member is unknown, is missing where the contract needs it, or breaks a rule | `VALIDATION_FAILED` | 422 |
 | The body is over the limit of its row | `PAYLOAD_TOO_LARGE` | 413 |
 
 ### 11.2 What the toolchain does
@@ -988,7 +1004,8 @@ Checked on go1.27.5, linux/amd64, for M1-04:
 - After an error the target can hold part of the body: with a second value behind the first, it held the first one. So the
   target is dropped on every error.
 - A member that is `null` or missing is no error and leaves the zero value. The validation of M1-02 has to tell a missing
-  member from an empty one and refuse it.
+  member from an empty one. Which missing members it refuses is the contract's rule and not this document's:
+  `tasks/wire-contract-v1/spec.md` sections 3.6 and 3.7.
 - The body `null` is no error either, so for a type whose members may all be null it would pass as an empty request. `[]`, a
   string and a number are a `json.SemanticError` without a member. So the decoder looks at the first token itself:
   `jsontext.Decoder.PeekKind` has to give `{`. If it gives `KindInvalid`, the next read returns the reason, a syntax error or
@@ -1044,6 +1061,9 @@ Because no number changes, the body limits of `routes.md` section 3.2 stay as th
 - Text that a runner or an operator sends is refused when it is over its limit, with `VALIDATION_FAILED` and the name of the
   field. It is never cut and never cleaned, and nothing of the request is stored.
 - Text from a Claude Code payload cannot be refused; `tasks/wire-contract-v1/spec.md` section 3.9 says what happens to it.
+- This document sets no cap for a string that a collector reads from git or GitHub. The collectors spec has those caps
+  (heading "Caps on strings"), as `tasks/wire-contract-v1/spec.md` section 3.9 leaves them to it. A link that a
+  collector reads follows section 12.3.
 
 ### 12.2 Refused characters
 
@@ -1074,7 +1094,10 @@ line ends is refused whole.
 One rule for every field with the rule "link", also for a link that a collector reads. **Default.** `https` only:
 
 1. The text parses as an absolute URL, holds no refused character, no white space and no backslash, and has at most 2000
-   characters.
+   characters. **Default.** White space is here every code point with the Unicode property `White_Space`, the 25 for
+   which Go's `unicode.IsSpace` is true: U+0009 to U+000D, U+0020, U+0085, U+00A0, U+1680, U+2000 to U+200A, U+2028,
+   U+2029, U+202F, U+205F and U+3000. The daemon looks for them in the text itself and does not leave them to the
+   parser.
 2. The scheme is `https`. `http:` is refused also for a loopback address, and so are `javascript:`, `data:` and a link without
    a scheme.
 3. The host is not empty.
@@ -1155,16 +1178,17 @@ Values that the plan, the review and the product spec leave open. Each stands un
 | Patches are filtered, and a patch with a key block is withheld | 9.6 | This document. Section 5 of the plan asks for redacted values on the API. | Unfiltered, a reviewer sees each secret that a diff adds, and so does every other reader of the page. |
 | The filter reads at most 131072 bytes of a tool input | 9.7 | This document. M2-48 cuts the stored copy at 65536 bytes. | Without a bound the largest payload holds a core for about 50 s in one pass, longer than the hook can wait for its first answer. A smaller number shows the approver less of an input that shrinks. |
 | What makes a field typed or free text | 10.1 | Finding V1-21 lists typed kinds; the rule for keys and unknown formats is this document's | If check names are filtered, two checks can become one and a required check can be missed. |
-| A top-level value that is no object is `INVALID_JSON` | 11.1 | This document. `routes.md` names a body that is not one JSON value. | `VALIDATION_FAILED` without a field, and `null` passes as an empty heartbeat. |
+| A top-level value that is no object is `INVALID_JSON` | 11.1 | This document. `routes.md` section 5 has the same trigger. | `VALIDATION_FAILED` without a field, and `null` passes as an empty heartbeat. |
 | A Claude Code payload with a duplicate member is not usable | 11.1 | This document. Finding V2-05 asks for tolerance towards new members. | The gate judges one of two values. |
 | A typed member of a payload that is no string counts as missing, and the caller is told | 11.1 | This document. The card of M1-04 leaves the typed members here. | An error for the whole payload would turn a change upstream into a failed hook; a silent empty value could pass the gate. |
 | The limits of the contract are confirmed | 12.1 | `tasks/wire-contract-v1/spec.md` proposes them | A number changes validation, fixtures and perhaps a body limit. |
 | The refused characters | 12.2 | This document. The review says "control and direction characters". | Without the three marks, right-to-left text passes more often, and a mark can still move a word. |
 | Carriage return is refused | 12.2 | The contract: control characters other than line feed and tab | A runner may send Windows line ends, and a carriage return can hide the start of a line in a terminal. |
-| Refused characters are removed from the free text of a Claude Code payload | 12.2 | This document. The contract does not say what happens to them. | A hook payload is refused for one character, or the card shows text in another order than it has. |
-| An operator's own text is not checked for refused characters | 12.2 | This document. The contract names agent-authored strings only. | A note that is pasted with such a character is refused. |
+| Refused characters are removed from the free text of a Claude Code payload | 12.2 | This document. `tasks/wire-contract-v1/spec.md` section 3.9 has the same rule. | A hook payload is refused for one character, or the card shows text in another order than it has. |
+| An operator's own text is not checked for refused characters | 12.2 | This document. `tasks/wire-contract-v1/spec.md` section 3.9 names a runner's request and a Claude Code payload, and leaves an operator's own text to this document. | A note that is pasted with such a character is refused. |
 | Links are `https` only and carry no user | 12.3 | The contract and M2-07 for the first, this document for the second | With loopback `http:`, a link can open another local program from the page. |
 | A collected check keeps its place without a link that breaks the rule | 12.3 | This document. M1-23 drops a pull request link of another repository. | A check that is dropped for its link is reported as missing and blocks a merge. |
+| White space in a link is every code point with the Unicode property `White_Space` | 12.3 | This document. No other document names the characters, and no run decides it. | With the four characters of section 9.4 only (space, tab, carriage return, line feed), a link with a no-break space or a line separator is accepted, stored and shown. |
 | Which link counts as a pull request link | 12.4 | This document. M2-07 names host, owner and name. | Every link to GitHub is refused, or a foreign pull request passes as a plain link. |
 
 ## 15. Unverified
@@ -1182,38 +1206,31 @@ Values that the plan, the review and the product spec leave open. Each stands un
 
 ## 16. Open decisions
 
-Six texts of `routes.md` need a small change to agree with this document. This task does not edit that file. The proposed
-texts:
+Six texts of `routes.md` did not agree with this document. They were changed, and `routes.md` now holds each rule:
 
-1. `routes.md` section 6, `SessionLink`, row `expiresAt`. The link always has an end (section 6.1), so the field need not be
-   nullable. Proposed: "| `expiresAt` | `Timestamp` | no | When the link stops working if nobody opens it: 15 minutes after it
-   was made. |" If it stays nullable, it is never null in V1.
-2. `routes.md` section 5, trigger of `UNSUPPORTED_MEDIA_TYPE`, names `POST` and `PATCH`. The middleware checks four methods
-   (section 4.4), so a `DELETE` without the media type gets 415 and not 405. Proposed: "A `POST`, `PUT`, `PATCH` or `DELETE`
-   whose content type is not `application/json`."
-3. `routes.md` section 2.4 does not name the caching header (section 4.5). Proposed, as a line below the table: "Every answer
-   under `/api` carries `Cache-Control: no-store`."
-4. `routes.md` section 2.2 checks the access class at step 7, before the body is decoded, but only the body tells whether a
-   call without a credential is allowed (section 5.1). Proposed, as a paragraph behind the one on the task match: "On
-   `/tasks/upsert` and `/escalations` a request without any credential passes step 7 and is judged at step 9, because only
-   the body tells whether it may come without one. An unknown credential is refused at step 7."
-5. `routes.md` section 5, trigger of `INVALID_JSON`, names a body that is not one JSON value; `null` and `[]` are JSON values
-   (section 11.1). Proposed: "V2-06. The body is not one JSON object: a syntax error, another value such as `null` or an
-   array, data after the value, a duplicate member, or invalid UTF-8."
-6. `routes.md` section 4 marks as unverified that `net/http` answers malformed requests itself. It was run here (section
-   4.2), and a missing `Host` belongs to it. Proposed: "`net/http` answers a request itself, and not as JSON, when its
-   headers are malformed or too large or when an HTTP/1.1 request has no `Host` or two of them."
+1. `routes.md` section 6, `SessionLink`: `expiresAt` is not nullable, because a link always has an end (section 6.1).
+   `routes.md` sections 3.4 and 5 name an expired token beside a used one.
+2. `routes.md` sections 2.3 and 5: the JSON media type is asked of `POST`, `PUT`, `PATCH` and `DELETE` (section 4.4). So
+   a `DELETE` without the media type gets 415 and not 405.
+3. `routes.md` section 2.4 names `Cache-Control: no-store` for every answer under `/api` (section 4.5).
+4. `routes.md` section 2.2: on `/tasks/upsert` and `/escalations` a request without any credential passes step 7 and is
+   judged at step 9, and an unknown credential is refused at step 7 (section 5.1). The same section says which task a
+   credential is compared with when an upsert names none.
+5. `routes.md` section 5: the trigger of `INVALID_JSON` is a body that is not one JSON object. An empty body and another
+   value such as `null` or an array are among its cases (section 11.1).
+6. `routes.md` section 4 says which requests `net/http` answers itself, without the mark "unverified": malformed or too
+   large headers, and an HTTP/1.1 request with no `Host`, two of them or a malformed one (section 4.2). `routes.md`
+   sections 2.4 and 5 follow: such an answer has no `X-Request-Id`, and `HOST_NOT_ALLOWED` is not its code.
 
-Two texts of `tasks/wire-contract-v1/spec.md` need a small change too, and this task does not make it. Section 7.6,
-`EscalationRequest`, row `inputTruncated`, says "True when the input exceeded 65536 bytes and the stored copy was cut." A
-smaller input can give a cut copy as well, because escapes and markers make the copy longer (sections 9.5 and 9.7): an input of
-39,014 bytes with 13,000 direction overrides gave a copy of 65536 bytes that was cut (run). Proposed: "True when the stored copy
-was cut." The two sentences behind it stay.
+Two texts of `tasks/wire-contract-v1/spec.md` were changed to agree with this document. Section 7.6,
+`EscalationRequest`, row `inputTruncated`, now begins "True when the stored copy was cut." and no longer names an input
+over 65536 bytes. A smaller input can give a cut copy as well, because escapes and markers make the copy longer
+(sections 9.5 and 9.7): an input of 39,014 bytes with 13,000 direction overrides gave a copy of 65536 bytes that was cut
+(run). The row also says that the input of a runner is never cut (section 9.7).
 
-Section 7.5, `FilePatch`, row `available`, says "False when no patch can be shown: a binary file, or a git strategy
-without patches (M1-15)." This document withholds a patch in three more cases (section 9.6): a private key block, the
-end line of one, and passes that ran out. Proposed: "False when no patch can be shown: a binary file, a git strategy
-without patches (M1-15), or a patch that the filter withholds (`tasks/security-baseline/spec.md` section 9.6)."
+Section 7.5, `FilePatch`, row `available`, no longer lists the cases itself. It names the three documents that have
+them, and this one for a patch that the filter withholds (section 9.6): a private key block, the end line of one, and
+passes that ran out. The other cases are in `routes.md` section 3.4 and in the collectors spec.
 
 One decision is open and has no proposed text. A person who sees only the marker in a tool input cannot tell a value
 whose passes ran out from a secret that was replaced. A withheld patch has a reason; a tool input has none. A built text
@@ -1232,8 +1249,8 @@ an escalation without a task. Section 8 sets the outer limit.
 
 | To | What it takes from here |
 |---|---|
-| M0-13 | The file name `operator-session.json` (section 6.4). The runtime file holds no credential. |
-| M0-15 | The direction characters (section 12.2). The patch is cut first and filtered then, and the cost of the filter is an argument for the value of `maxPatchBytes` (section 9.6). What happens to a collected link that breaks the rule (section 12.3). |
+| M0-13 | The file name `operator-session.json` (section 6.4): it stands in the list of files, `tasks/store-schema-v1/spec.md` section 2.2. The runtime file holds no credential. |
+| M0-15 | The direction characters (section 12.2). In a patch the bytes that are not UTF-8 are replaced first, then it is cut, then it is filtered, and the cost of the filter is an argument for the value of `maxPatchBytes` (section 9.6). The link rule for a link that a collector reads, and what happens to one that breaks it (section 12.3). A pull request link is compared with the identity without regard to letter case (section 12.4). |
 | M0-27 | Section 9 as a whole. Beyond its card: the kinds `url_password`, `jwt` and `basic`, the prefix `ASIA`, the rule for member names, the escapes, the two limits of the walker (section 9.7), and the rule that the list repeats, with what happens when the passes run out (section 9.3). The families A, B and C of section 9.4 go into its corpus and into the seeds of its fuzz target. The four built texts of section 9.4 go into its corpus too. They fix three points: where the search goes on after a match that is not replaced (section 9.3), the padding of a `Basic` credential (section 9.4), and the marker under a secret-like member name (section 9.5). Where the card says "a second pass", in `should_be_idempotent_when_applied_twice` and in the fuzz target, it means a second filtering; both hold for every text by the rule. New tests: `should_repeat_the_list_when_a_pass_replaced_something` (new), `should_replace_the_whole_value_when_the_passes_run_out` (new), `should_change_nothing_when_a_filtered_document_is_walked_again` (new), `should_filter_a_bounded_part_when_a_tool_input_is_megabytes_long` (new), `should_leave_no_half_secret_when_the_bound_cuts_a_value` (new), `should_redact_value_when_json_member_name_is_secret_like` (new), `should_keep_command_substitution_visible_when_it_is_assigned_to_a_secret_like_name` (new) |
 | M0-28 | `DisableGeneralOptionsHandler` on the server (section 4.2); M2-04 sets it for the socket too |
 | M0-29 | A fourth header, on `/api` only: `should_send_no_store_when_an_api_route_responds` (new). `Origin` is compared with its scheme. `should_refuse_options_star_when_host_is_not_allowed` (new) |
@@ -1243,15 +1260,15 @@ an escalation without a task. Section 8 sets the outer limit.
 | M1-10, M1-17 | The names of actor and channel, `anonymous` until M2-05 (section 5.2) |
 | M1-11 | A log value has a bound (section 9.2) |
 | M1-24 | `should_store_check_without_link_when_its_link_breaks_the_rule` (new) |
-| M1-28 | `should_redact_patch_text_when_it_holds_a_secret` (new), `should_withhold_patch_when_it_holds_a_private_key_block` (new), `should_withhold_patch_when_it_holds_only_the_end_of_a_key_block` (new), `should_withhold_patch_when_the_passes_run_out` (new). The cut comes before the filter (section 9.6). The words of `FilePatch.available` in the contract: the text proposed in section 16. |
+| M1-28 | `should_redact_patch_text_when_it_holds_a_secret` (new), `should_withhold_patch_when_it_holds_a_private_key_block` (new), `should_withhold_patch_when_it_holds_only_the_end_of_a_key_block` (new), `should_withhold_patch_when_the_passes_run_out` (new). The cut comes before the filter (section 9.6). The words of `FilePatch.available` in the contract point to section 9.6 for a patch that the filter withholds (section 16). |
 | M2-01 | Section 8, and the split between the CLI and the hook on the socket (section 5.2) |
 | M2-03 | `should_refuse_one_time_token_when_it_has_expired` (new), `should_end_the_oldest_session_when_a_sixth_is_opened` (new) |
 | M2-04 | `should_refuse_socket_host_name_when_request_arrives_over_tcp` (new) |
 | M2-05 | An unreadable session file means no session, `UNAUTHENTICATED`, as the card of M2-03 has it. `INTERNAL_ERROR` is for a failure while a request is checked. The card of M2-05 gives the file as its example. The two rows of section 5.1 that a call without a credential can pass. |
-| M2-07 | `should_reject_link_when_it_names_a_user` (new) |
+| M2-07 | `should_reject_link_when_it_names_a_user` (new). The tool input of a runner is filtered whole and never cut, also where its copy grows over 65536 bytes (section 9.7). |
 | M2-10 | The stored answer is not filtered (section 9.2), against the card: `should_store_the_answer_unchanged_when_a_branch_resembles_a_token` (new) |
 | M2-28, M2-31 | Refused characters in a tool input are shown as escapes. The view of a permission says when the marker is in the input. |
 | M2-39, M2-44 | Section 3.4, the limits of section 7.3, and a payload that is not usable (section 11.1). The deadline of the first answer has to leave room for the slowest filtering (section 9.7). |
-| M2-48 | The bound on the filtered input (section 9.7). The words of `inputTruncated` in the contract: the text proposed in section 16. |
+| M2-48 | The bound on the filtered input (section 9.7). The meaning of `inputTruncated`, as the contract has it now (section 16): true whenever the stored copy was cut, also for an input under 65536 bytes. |
 | M2-48, M2-49 | A text in a hook answer is stripped, then filtered (section 7.3) |
 | M2-66 | Section 3.3, sections 6.6 and 9.8 |

@@ -346,6 +346,15 @@ A hosted run needs a push, which only the owner authorises. When the local part 
 and tasks that depend on it may start. The task becomes `[x]` when the owner confirms the green run. Green runs of the
 six required jobs are a precondition of gate M0-43.
 
+**The oldest git.** The hosted image carries git 2.56.1 (its readme), so no job runs git 2.45.0, the oldest version that
+the dependency sheet accepts ([section 10.3](../deps-baseline/spec.md#103-accepted-versions)). M0-19 therefore runs the
+integration tier once by hand, `go test -race -count=1 -tags=integration ./...`, with that version first on the `PATH`.
+`tasks/M0-19/spec.md` says how the version is supplied, and `tasks/M0-19/todo.md` keeps the output of `git version` and
+of the run. This is no CI job and no step of `make ci`. It covers the tests that exist then: the git fixtures, and the
+parsers on real git output (M1-13). M1-15 tries the git commands of the collectors on the same version (item U-1 in
+section 12 of the collectors spec). If the version can only be supplied by something that has no row in the sheet, M0-19
+records a Needs decision note, and row 9 of [section 17](#17-unverified) stays open.
+
 `macos` runs only from the default branch: GitHub starts a scheduled workflow only when its file is there. So its first
 run comes after a merge into `main`.
 
@@ -423,10 +432,17 @@ that matches answers:
 | 6 | Any other path, and `dist` has an `index.html` | 200 and `index.html` | `no-cache` |
 | 7 | Any other path, and `dist` has no `index.html` | 503 and the page of [7.4](#74-the-page-ui-not-built) | `no-store` |
 
-- **Unclean paths.** `http.ServeMux` answers a path with `//`, or with a plain `.` or `..` segment, before these rules: 307
-  to the clean path on the same host ([ADR-0003](../../docs/adr/0003-standard-library-router.md)). So `/assets/../x` goes to
-  `/x`, and `/tasks//abc` to `/tasks/abc`. This is accepted and no layer turns it into a 404: the clean path gets its own
-  answer from the table, and no file outside `dist` is reached.
+- **The request floor.** The middleware of M0-29 wraps the whole server. It runs before the router and before these
+  rules, on a UI path as on any other (`tasks/security-baseline/spec.md` section 4.1). So a `POST`, `PUT`, `PATCH` or
+  `DELETE` without the media type `application/json` gets the 415 of the floor and never reaches rule 2. Rule 2 answers
+  a request that passed the floor: one of these methods with the JSON media type, or a method that the floor does not
+  check, such as `OPTIONS`. A refusal of the floor is the JSON error envelope on every path, not a line of `text/plain`.
+- **Unclean paths.** `http.ServeMux` answers a path with `//`, or with a plain `.` or `..` segment, before these rules:
+  307 to the clean path on the same host ([ADR-0003](../../docs/adr/0003-standard-library-router.md)). So `/assets/../x`
+  goes to `/x`, and `/tasks//abc` to `/tasks/abc`. Outside `/api` this is accepted and no layer turns it into a 404: the
+  clean path gets its own answer from the table, and no file outside `dist` is reached. A path that is `/api`, or starts
+  with `/api/` and is not clean, never gets a redirect: M0-28 answers it with the JSON 404 in front of the router
+  (`tasks/wire-contract-v1/routes.md` section 2.1). `/api/../x` and `/api/v1//meta` are examples.
 - The rules look at `r.URL.Path`, which is already percent-decoded. The mux does not redirect an encoded `..`, such as
   `/assets/%2e%2e/x` or `/assets/..%2fx`; rule 3 answers it with 404. Run on 2026-12-26 with Go 1.27.5.
 - Nothing else in `dist` is served. `/favicon.ico` gets the page (rule 6).
@@ -497,8 +513,12 @@ Both numbers are read in base 10 with `strconv.ParseUint(value, 10, bits)`, 16 b
 take `010` as 8, `0x10` as 16 and `1_000` as 1000 (run on 2026-12-26 with Go 1.27.5).
 
 Start-up order: data directory, lock, store and migrations, services, listener on `127.0.0.1`, runtime file, listening
-line. A failure undoes the earlier steps in reverse order and exits 1. Shutdown on SIGINT or SIGTERM ends with exit 0; a
-second signal during shutdown exits 1 at once.
+line. Shutdown on SIGINT or SIGTERM ends with exit 0; a second signal during shutdown exits 1 at once.
+
+A start that fails ends what its earlier steps began, in reverse order, and exits 1: the runtime file is removed, the
+listener closed, the services stopped, the store closed and the lock released. The data stays: the data directory, the
+lock file, the database and every migration that was applied (`tasks/store-schema-v1/spec.md`, sections 2.2 and 3.4).
+Only the temporary directory of simulate mode is removed ([8.4](#84-simulate-mode-and-the-data-directory)).
 
 ### 8.3 What `serve` prints
 
@@ -529,7 +549,7 @@ Of these texts only the first two are fixed word for word.
 
 | Case | What happens |
 |---|---|
-| `--simulate` without `--data-dir` | A new directory from `os.MkdirTemp` with the prefix `signalbox-simulate-`. A clean shutdown removes it. After a crash it stays in the temporary directory of the system. |
+| `--simulate` without `--data-dir` | A new directory from `os.MkdirTemp` with the prefix `signalbox-simulate-`. A clean shutdown removes it, and so does a start that fails. After a crash or a second signal it stays in the temporary directory of the system. |
 | `--simulate --data-dir <dir>` | The database, lock and runtime file go into `<dir>`, which is created with mode 0700 if it is missing. It is never removed. |
 | `<dir>` resolves to the default directory `~/.signalbox`, symlinks followed | Exit 1. Nothing is changed. |
 | `<dir>` already holds a database | Exit 1. Nothing is changed. So each run with `--data-dir` needs an empty or a new directory. |
@@ -573,8 +593,9 @@ server: {
 
 - Both find the daemon through the data directory: `--data-dir`, else `SIGNALBOX_HOME`, else `~/.signalbox`. The address
   comes from the runtime file in it. There is no address flag, and no environment variable or default port is tried: an
-  address means nothing to the socket that M2-04 brings. The resolver of M0-23 also reports where an address came from;
-  these commands accept only the runtime file.
+  address means nothing to the socket that M2-04 brings. So they read the runtime file itself and do not call the
+  address resolver of M0-23. A set `SIGNALBOX_ADDR` has no effect on them, well formed or not
+  (`tasks/store-schema-v1/spec.md`, section 2.5).
 - No runtime file, or no connection at its address, is the failure "daemon not running": exit 1, nothing on standard output,
   and a message that names the data directory and `signalbox serve`. The commands create nothing.
 - `repo` without `add` or `list`, and `repo add` without a path, are usage errors. The line of `repo list` is fixed in
@@ -611,7 +632,7 @@ The deadline of the `repo` commands is fixed in `tasks/M1-17/spec.md`, because t
 | 1 | Repository | `displayName` of the repo whose `id` is `repoId` | text, escaped; the id itself when answer 3 has no such repo |
 | 2 | Title | `title` | text, escaped |
 | 3 | Stage | `stage` | the wire value, such as `in_review` |
-| 4 | Control | `control.desired` | the wire value; followed by ` requested` when it is `paused` or `stopped` and `control.observed` is null or another value |
+| 4 | Control | `control.desired`, `enforcement.mode`, `control.observed` | the wire value of `control.desired`; when it is `paused` or `stopped`, followed by ` advisory` if `enforcement.mode` is `advisory_only`, whatever `control.observed` holds, else by ` requested` if `control.observed` is null or another value |
 | 5 | Health | `healthState` | the wire value |
 | 6 | Heartbeat age | Server time of the meta route minus `lastHeartbeatAt` | `45s` below a minute, `12m` below an hour, `3h` below a day, else `2d`; rounded down; a negative age is `0s`; `unknown` when null |
 | 7 | Spend | `cost` | US dollars with two decimals and the source: `$1.24 estimated`, `$1.24 reported`, `$1.24 simulated`; `unknown` when the source is `none` or the amount is null |
@@ -621,13 +642,16 @@ Example, with tabs shown as `<TAB>`:
 ```text
 payments-api<TAB>Fix the retry loop<TAB>working<TAB>running<TAB>healthy<TAB>45s<TAB>$1.24 estimated
 web-shop<TAB>feat/cart<TAB>needs_you<TAB>paused requested<TAB>stale<TAB>7m<TAB>unknown
+web-shop<TAB>docs/readme<TAB>working<TAB>paused advisory<TAB>healthy<TAB>2m<TAB>$0.37 reported
 web-shop<TAB>feat/search<TAB>working<TAB>running<TAB>healthy<TAB>3s<TAB><$0.01 estimated
 ```
 
-- **Control.** The word ` requested` marks a pause or a kill that is not confirmed: it stays until `observed` equals
-  `desired`. A released task prints `running` alone, whether or not anything has confirmed the release, and so does a task
-  that was never held. Section 7.4 of the wire contract gives the UI the same rule; for a held task it is the row of the
-  mode `enforced_hook`.
+- **Control.** A held task prints one of three forms, the ones that the table of section 7.4 of the wire contract gives
+  the UI. With the mode `advisory_only` it prints `paused advisory` or `stopped advisory`, whatever a runner
+  acknowledged: the daemon cannot enforce that hold, so the line never shows the state alone. With any other mode the
+  word ` requested` marks a pause or a kill that is not confirmed: it stays until `observed` equals `desired`, and then
+  the state stands alone. A released task prints `running` alone, whether or not anything has confirmed the release, and
+  so does a task that was never held.
 - **Amounts** are integer micro-USD on the wire. A known zero prints `$0.00 estimated`. More than zero and less than a cent
   (1 to 9999) prints `<$0.01 estimated`. Every other amount is rounded half up to cents. A known amount always carries the
   word for its source; `unknown` never does.
@@ -814,14 +838,14 @@ Each criterion is checked by the task in the last column, with the test or the c
 | FC-23 | Four cgo-off binaries build, the linux ones are static, and a Go patch release below 1.27.5 is refused | `make release-check` | M2-65 |
 | FC-24 | The six required jobs are green on GitHub, and a person has made them required | `gh run list --workflow ci.yml`, run by the owner after an authorised push | M0-43 |
 | FC-25 | Without an embedded `index.html`, `serve` prints the fixed line of 8.3 on standard error and runs on | `should_say_that_the_ui_is_not_built_when_index_is_absent` | M0-35 or M0-37, whichever merges second |
-| FC-26 | A busy port and a held lock each exit 1; no other port is tried and nothing is left behind | `should_fail_with_address_in_use_when_port_is_busy`, `should_exit_1_with_lock_held_message_when_a_second_instance_starts` | M0-35 |
+| FC-26 | A busy port and a held lock each exit 1, and no other port is tried. After a busy port the lock is free and no runtime file is left. With a held lock the runtime file of the running daemon stays as it was. | `should_fail_with_address_in_use_when_port_is_busy`, `should_exit_1_with_lock_held_message_when_a_second_instance_starts` | M0-35 |
 | FC-27 | SIGTERM ends with exit 0 and no runtime file; a second signal during shutdown exits 1 at once | `should_remove_runtime_file_and_exit_zero_when_sigterm_arrives`, `should_exit_1_at_once_when_a_second_signal_arrives_during_shutdown` | M0-35 |
 | FC-28 | Simulate mode refuses a `--data-dir` that holds a database or resolves to the default directory, and changes nothing in it | `should_leave_existing_database_untouched_when_simulate_runs`, with one case for each refusal | M0-35 |
-| FC-29 | A method other than `GET` and `HEAD` on a UI path is a 405 with `Allow: GET, HEAD` | `should_return_405_when_method_is_not_get_or_head_on_a_ui_path` | M0-37 |
+| FC-29 | A method other than `GET` and `HEAD` on a UI path is a 405 with `Allow: GET, HEAD`, once the request has passed the request floor (7.3) | `should_return_405_when_method_is_not_get_or_head_on_a_ui_path` | M0-37 |
 | FC-30 | A client route gets `index.html` as `text/html` with `no-cache`, and each asset gets the type of 7.3 | `should_serve_index_with_no_cache_when_path_is_a_client_route`, `should_send_security_headers_and_content_type_when_index_or_asset_is_served` | M0-37 |
-| FC-31 | No path leaves `dist`: a plain `..` is a 307 to the clean path, an encoded one a 404 | `should_not_serve_outside_dist_when_path_has_dot_dot_segments` | M0-37 |
+| FC-31 | No path leaves `dist`: outside `/api` a plain `..` is a 307 to the clean path, an encoded one a 404 | `should_not_serve_outside_dist_when_path_has_dot_dot_segments` | M0-37 |
 | FC-32 | `status` exits 1 with nothing on standard output on an error envelope, on an answer that is not from a Signalbox daemon, and when 5 seconds pass | `should_exit_1_with_code_and_message_when_daemon_returns_an_error_envelope`, `should_exit_1_when_answer_is_not_a_signalbox_meta_document`, `should_exit_1_when_daemon_does_not_answer_in_time` | M1-44 |
-| FC-33 | `status` prints the forms of 8.6 for a repo without a match, an unconfirmed pause, an unconfirmed release, a known zero and less than a cent | `should_print_repo_id_when_no_repo_matches`, `should_print_requested_when_control_is_not_confirmed`, `should_print_running_alone_when_release_is_not_confirmed`, `should_print_the_source_when_cost_is_zero_or_below_a_cent` | M1-44 |
+| FC-33 | `status` prints the forms of 8.6 for a repo without a match, an unconfirmed pause, an advisory hold that a runner acknowledged, an unconfirmed release, a known zero and less than a cent | `should_print_repo_id_when_no_repo_matches`, `should_print_requested_when_control_is_not_confirmed`, `should_print_advisory_when_the_mode_is_advisory_only`, `should_print_running_alone_when_release_is_not_confirmed`, `should_print_the_source_when_cost_is_zero_or_below_a_cent` | M1-44 |
 
 ## 17. Unverified
 
@@ -835,6 +859,7 @@ Each criterion is checked by the task in the last column, with the test or the c
 | 6 | That the label `macos-26` works for this repository. The readme of the runner images lists it (read on 2026-12-26). | M2-65 |
 | 7 | `make test` on macOS, with its make and its C compiler | M2-65 |
 | 8 | `npm ci --ignore-scripts` and `npm audit signatures` on the real packages | M0-36 |
+| 9 | That the integration tier passes on git 2.45.0, the oldest version the sheet accepts | M0-19, with the one run of [6.4](#64-what-a-local-run-proves) |
 
 ## 18. Decisions and what changes otherwise
 
@@ -853,7 +878,9 @@ Choices of this spec that no decision names. The owner can object to each at M0-
 | `push` to `develop` starts CI | The first hosted run then needs no pull request |
 | 503 for the page "UI not built" | A program can tell it from the UI |
 | The `status` line is fixed here and not in M1-44 | It is a public interface, and only an area spec is approved at a gate |
+| `status` prints ` advisory` after the state of a held task whose mode is `advisory_only`, also when a runner acknowledged the hold | Section 7.4 of the wire contract never shows the confirmed state for that mode. The other form is the label of the card, "held (advisory)", in place of both words. |
 | `127.0.0.1:5173` as the development origin | The daemon uses the same host spelling, and `localhost` can also mean `::1` |
+| git 2.45.0 is tried in one recorded run and in no CI job (6.4) | The card of M0-19 asks for one run. A job would try every later change on the oldest git, the collectors included. It needs a source for that version on the runner, and the sheet has none. |
 
 ## 19. Traceability
 

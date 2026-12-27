@@ -44,8 +44,9 @@ The rules in detail, the file names, the messages and the restore steps are in
 
 ## Consequences
 
-Easier: a failed migration leaves the database as it was. Every update has a way back that was tested. A reader of the
-directory sees the whole history of the schema.
+Easier: a failed migration file leaves the database as it was before that file. Files that the same start applied
+before it stay, and the way back from them is the backup of that start. Every update has a way back that was tested.
+A reader of the directory sees the whole history of the schema.
 
 Harder:
 

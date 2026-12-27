@@ -372,7 +372,7 @@ For the owner at gate M0-18:
   standing approval does not cover it.
 - **Needs decision: a damaged database.** Default: refuse to start and change nothing. Alternative: move it aside and
   start empty with a banner (section 3.4).
-- The 35 defaults of section 9.2. Nine came with the review: they are the rows on unfinished copies, on the purge (two),
+- The 37 defaults of section 9.2. Nine came with the review: they are the rows on unfinished copies, on the purge (two),
   on refusals without a target, on the spend increment, on the control counter, on the columns for M2-46 and M2-52, on
   `RepoHealth.updatedAt` and on a repeated `repo add`. Five came with the verification: the names of the five values
   from `lifecycle.md`, `turn_changed_at` before the first turn, the counted values on the session, the purge that

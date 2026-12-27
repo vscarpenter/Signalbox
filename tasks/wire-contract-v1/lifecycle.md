@@ -86,12 +86,12 @@ row is deleted, and nothing is written to the user's repository.
 
 | Rule | Statement |
 |---|---|
-| RI-1 | The key of a repository is its git common directory as an absolute path with symlinks resolved. A second registration of the same directory adds no row and returns the existing repository (M1-17). |
+| RI-1 | The key of a repository is its git common directory as an absolute path with symlinks resolved. A second registration of the same directory adds no row and returns the existing repository, after it has stored the path of the main worktree, the default branch and the GitHub identity as it reads them now (`tasks/store-schema-v1/spec.md` section 7.4, M1-17). |
 | RI-2 | `Repo.id` is opaque and made at registration. It is never derived from a path, a name or a remote. |
 | RI-3 | Two clones of one origin are two repositories: they have two common directories. |
 | RI-4 | `Repo.github` is parsed from the URL of the remote `origin`. It is null when there is no such remote or its host does not count as GitHub (M0-15). Only the poller uses it; it never identifies a repository. |
 | RI-5 | `Repo.displayName` is the name in the request, else the directory name of the main worktree. It need not be unique. |
-| RI-6 | Refused: a path in no repository, a bare repository (also when reached through a linked worktree), and a repository with SHA-256 object names (`spec.md` section 3.10). |
+| RI-6 | Refused: a path in no repository, a bare repository (also when reached through a linked worktree), a repository with SHA-256 object names (`spec.md` section 3.10), a repository whose path holds a newline, a path from which the main worktree cannot be found, and a repository in which no default branch with a valid name is found. The last three come from `tasks/collectors/spec.md` section 4.1 and from its section "Arguments and output". `routes.md` section 3.4 gives the code, and says what happens when git cannot be asked. |
 | RI-7 | A repository whose directory moved is a new repository. It is registered again; the old entry stays, with its health reason. |
 
 **Default.** The remote name is fixed to `origin` in V1. The plan calls it configurable, but no request has a
@@ -157,7 +157,7 @@ The first row that applies decides. `clientKey` wins over `taskId`, and `taskId`
 | 3 | Known | Any other id | Any | Refused. Nothing is stored. A caller that presents the credential of the client key gets `FORBIDDEN`: that credential belongs to the card of the key, and the task match comes before this table (`routes.md` sections 2.2 and 2.6). A request that passes the task match gets the validation error that names `taskId`. |
 | 4 | New | An existing card | Any | That card. The client key now belongs to it. |
 | 5 | New | Unknown id | Any | Refused with the not-found code. Nothing is stored. A caller that presents the credential of a task gets `FORBIDDEN` instead, as for every task id that is not its own (`routes.md` section 2.6). |
-| 6 | New | Null | In a registered repository (section 4.2) | The card of the pair, created if there is none (source `api`). The end of section 3.1 gives its first stage. |
+| 6 | New | Null | In a registered repository (section 4.2) | The card of the pair, created if there is none (source `api`). The end of section 3.1 gives its first stage. A caller that presents the credential of another card gets `FORBIDDEN` instead, also when the pair has no card yet (`routes.md` section 2.2). |
 | 7 | New | Null | In no registered repository | Refused with the code that names `signalbox repo add`. Nothing is stored. |
 
 **Default.** In rows 2 and 4 a `worktreePath` that points elsewhere changes no card; it is stored as
@@ -179,7 +179,7 @@ out. Whether a caller may attach to a card at all (rows 4 and 6) is decided by M
 | SE-5 | `TaskCard.agent` and `TaskCard.harness` come from the latest session attached to the card. In this order: a top-level session before a subagent, a live one before an ended one, the newest `Session.startedAt`, the greater id. When every session has moved away, the card keeps the values of the last one. The agent is null and the harness `unmanaged` only when none ever attached. |
 | SE-6 | A subagent session is created only by a tool event with an `agent_id`, or by a SubagentStop whose agent type is set and is not the session's own. |
 | SE-7 | The first upsert that names a runner session stores it with turn `idle`; no `session_start` is sent, so a queued card stays queued. If the client key named another session before, M2-06 first sends `session_end` for that one. Then it sends the event of the reported stage. A null stage sends no event and changes nothing. |
-| SE-8 | A heartbeat that names a session no upsert of its client key named is refused with the validation error that names `harnessSessionId`. Nothing is stored; the runner sends an upsert first. |
+| SE-8 | A heartbeat or an escalation open that names a session no upsert of its client key named is refused with the validation error that names `harnessSessionId`. Nothing is stored; the runner sends an upsert first. |
 | SE-9 | A card counts what a session spent while it was attached to the card (section 4.3). That stays with the card when the session leaves or ends. |
 
 | Session | Ends at |
@@ -188,8 +188,9 @@ out. Whether a caller may attach to a card at all (rows 4 and 6) is decided by M
 | Subagent session | Its SubagentStop, the end of its parent, or an event which shows that the turn of its parent is over: `turn_stopped` without background work, `interrupt`, `stop_failure`, `prompt_submitted` while that turn is still `running`, or `session_start` from a SessionStart |
 | Runner session | An upsert of the same client key that names another `harnessSessionId`, `runner_failed`, its card becoming finished, or `worktree_removed` |
 
-**Default.** SE-8. It protects the cost: counters are cumulative per session, and a session made from a mistyped id
-would count the same spend twice.
+**Default.** SE-8. For a heartbeat it protects the cost: counters are cumulative per session, and a session made from
+a mistyped id would count the same spend twice. For an escalation open it keeps one rule: only an upsert makes a
+runner session, and the pair of session and tool call can be the key of an open only when the session exists.
 
 **Default.** SE-5, the order that picks the latest session. `spec.md` section 16 leaves it to this document.
 
@@ -221,7 +222,7 @@ deadline of a worktree list, and the hook spec (M2-39) how long the hook waits.
 | CW-4 | A session whose directory resolves to another card moves to it with its turn state. What it spent before stays with the old card (SE-9), and so do its open escalations. |
 | CW-5 | "Not registered" for a session that has a card: it keeps the card. |
 | CW-6 | An event with an `agent_id` resolves for the subagent session only. A subagent in another worktree attaches there; the parent does not move. |
-| CW-7 | The enumeration of CW-2 failed or timed out for a repository and gave no match. The answer is "unknown", not "not registered". A session that has a card keeps it. For any other session nothing is stored and no hint is logged; a gating event gets the answer of a daemon that cannot decide, by the fail mode of the hook (M2-39). An upsert is refused with a code that allows another try. A repository whose pass before this one failed too does not count here: its health entry shows the failure (M1-20). |
+| CW-7 | The enumeration of CW-2 failed or timed out for a repository and gave no match. The answer is "unknown", not "not registered". A session that has a card keeps it. For any other session nothing is stored and no hint is logged; a gating event gets the answer of a daemon that cannot decide, by the fail mode of the hook (M2-39). An upsert is refused with a code that allows another try. A repository whose worktree list before this one was not complete either does not count here: its health entry shows the failure (M1-20). What counts is whether that list was complete (TI-9), not the state of the health entry, which is `failing` for other reasons too (`tasks/collectors/spec.md`, M0-15). |
 | CW-8 | The reported directory is null or gone. A session that has a card keeps it. For any other session the answer is "unknown", as in CW-7. An upsert with a path that is gone falls under row 7 of section 3.2. |
 
 CW-2 matters for a worktree that was just created inside another one, such as `.claude/worktrees/x`: without it
@@ -277,7 +278,7 @@ linked worktree on `feat/login`.
 | E-12 | In `/src/shop-login`, `git switch -c feat/cart` while a session runs | A new card for `feat/cart` with the session. The card of `feat/login` keeps what the session spent there. It is `canceled`, or stays `in_review` if its pull request is open. | TI-6, CW-4, SE-9 |
 | E-13 | In E-12, `git switch feat/login` | The old card keeps its id. If it was canceled it is `working` again; a card in review stays in review. | TI-1, TI-8 |
 | E-14 | `git worktree list` times out | No card changes. | TI-9 |
-| E-15 | A runner sends its first upsert with `/src/shop-login/web` and a new client key, then a retry of it | It attaches to the card of `feat/login`. The retry returns the same card. | TI-10, CW-1 |
+| E-15 | A runner sends its first upsert with `/src/shop-login/web` and a new client key, then a retry of it | It attaches to the card of `feat/login`. The retry presents the credential that the first answer returned and gets the same card. | TI-10, CW-1 |
 | E-16 | The runner's heartbeat names `run-2`, but its upsert named `run-1` | Refused. After an upsert that names `run-2`, `run-1` has ended and the heartbeat is accepted. | SE-4, SE-7, SE-8 |
 | E-17 | A session reports the subdirectory `/src/shop-login/web/src` | The card of `feat/login`. | CW-1 |
 | E-18 | A session reports `/work/shop/web`, a path through the symlink of E-2 | The card of `/src/shop`. | CW-1 |
@@ -385,7 +386,7 @@ transaction. It publishes after the commit.
 
 The table is about the stage, the turn and the timeline. An accepted heartbeat or hook event also sets
 `Session.lastEventAt` and `TaskCard.lastHeartbeatAt` (`spec.md` section 7.3), also when the result is `ignored`.
-That change is published like a heartbeat, as `stream.md` says for hook events.
+That change is published like a heartbeat, as `stream.md` section 3.2 says for hook events.
 
 An unknown stage or event is an error and changes nothing. An open awaiting-input item ends as section 9.4 says;
 other open escalations keep their own end rules (M2-01). Enforcement is no lifecycle result: M2-17 derives it.
@@ -576,8 +577,8 @@ The reason for 7 days: a Monday review still shows last week's results, and the 
 connect, stays bounded. Metrics do not depend on it; they count merges and spend, not listed cards. The period is a
 constant in V1. The Done column shows the 20 newest cards at first (M1-34). Each card says with
 `TaskCard.inTaskList` whether the list holds it (`spec.md` section 7.3). A card that leaves the list is sent once
-more on the stream, with the value false, and a connected client removes it, as `stream.md` says for removals. So
-no removal event is needed.
+more on the stream, with the value false, and a connected client removes it, as `stream.md` section 3.3 says for
+removals. So no removal event is needed.
 
 ### 9.3 Attention rules
 
@@ -593,7 +594,7 @@ no removal event is needed.
 The scheduler (M2-18) opens it when all of these hold. The card has a hook session, or a simulated one in its place;
 its turn state has been `idle` for 60 s since a turn ended; it is not finished; no hold is in force over it, because
 a held session cannot take a prompt (M2-49); the item was not opened before in this idle period. A session that has
-started and has had no turn does not count. A runner that needs an answer sends a `question`.
+started, or was resumed, and has had no turn since does not count. A runner that needs an answer sends a `question`.
 
 | Member | Value | Why |
 |---|---|---|
@@ -678,7 +679,7 @@ product spec, the review nor the plan gives.
 | `worktreePath` is not compared when a client key or a task id matched | 3.2 | This document | A refusal for a runner that changed directory. |
 | The order that picks the latest session, and that a card keeps the agent and harness of its last one | 4.1 | This document; `spec.md` section 16 leaves the order to it | Another order shows another agent when several sessions work on one card. If nothing is kept, a merged card reads "No agent attached". |
 | A runner session ends when its card finishes; a subagent session ends with the turn of its parent | 4.1 | This document | Sessions that stay live for ever, and cards that show a running turn. |
-| A heartbeat that names a session no upsert named is refused | 4.1 | This document; `spec.md` section 16 leaves it to it | The heartbeat creates the session. A runner saves one call, and a mistyped id counts the same spend twice. |
+| A heartbeat or an escalation open that names a session no upsert named is refused | 4.1 | This document; `spec.md` section 16 leaves it to it | The heartbeat creates the session: a runner saves one call, and a mistyped id counts the same spend twice. The open is stored without a session when it names no tool call: the question still reaches the person, and the escalation does not say which session asked. |
 | No session ends by time | 4.1 | This document | A limit such as 24 h would end killed sessions, and also a long background wait. |
 | A session outside every registered repository keeps its card | 4.2 | This document | The session leaves the card, and its tool calls are no longer gated. |
 | When the worktree list fails, the answer is "unknown" and not "not registered"; an unknown path is looked up at most every 10 s | 4.2 | This document | A failed list turns the gate off for a new session, without a sign. The time is a number. |
@@ -734,6 +735,7 @@ Values that the rules need and the wire does not carry. M0-13 chooses the final 
 | M1-23 | TI-12. A card that keeps its branch by TI-5 is still polled by that branch; only a card with a null branch is skipped. A merged or closed pull request is found by number for a card in review whose worktree is gone. Which merged pull request that was never seen open belongs to a card is its own rule. |
 | M2-01 | The order of section 3.2. The exception of section 9.4 for M2-71. The code that refuses an upsert during a failed enumeration (CW-7): it allows another try, and `routes.md` has no code for it yet. The budget breaker (M2-20) reads the cost of section 4.3. |
 | M2-06 | SE-7, SE-8 and section 7.3, which belongs in the runner guide. An upsert during a failed enumeration (CW-7). |
+| M2-07 | SE-8 for an escalation open of a runner: the session it names is looked up under the client key of the credential, and an unknown one is refused. |
 | M2-18 | The conditions and the order of section 9.4. |
 | M2-39 | The answer to a gating event when the resolver says "unknown" (CW-7, CW-8), and the time for an enumeration. |
 | M2-45 | It runs the enumeration of CW-2 and asks the resolver again. |

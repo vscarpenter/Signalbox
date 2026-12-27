@@ -387,7 +387,7 @@ the repository and the planted faults, because no Go file changed since they ran
 
 ## Open decisions
 
-Section 14 of the spec has the 41 defaults for the owner, section 16 the open decisions with the proposed text. None blocks this
+Section 14 of the spec has the 42 defaults for the owner, section 16 the open decisions with the proposed text. None blocks this
 task. The default that round 3 added is the first one to look at:
 
 - The pattern list repeats while a pass replaces something, at most 5 times; then the whole value is replaced, or the patch

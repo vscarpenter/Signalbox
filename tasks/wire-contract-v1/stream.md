@@ -48,7 +48,7 @@ event: keep_alive
 data: {"serverTime": "2026-12-26T16:30:00.000Z"}
 
 event: freeze
-data: {"sequence": 0, "fleetFrozen": false, "holds": [], "updatedAt": "2026-12-26T16:00:00.000Z"}
+data: {"sequence": 1798299610002, "fleetFrozen": false, "holds": [], "updatedAt": "2026-12-26T16:47:52.108Z"}
 
 ```
 
@@ -66,9 +66,12 @@ to keep its clock on server time (M1-34).
 
 ### 2.4 Coalescing and order
 
-- Three kinds of write are coalesced: a heartbeat, a spend report, and a hook event that changes nothing on its card but times
-  and activity (section 3.2). For one task, at most one `task` event of these kinds goes out once per second. The first goes
-  out at once. Later ones inside that second replace the one that is held, and the newest is sent when the second ends (M0-30).
+- Three kinds of write are coalesced: a heartbeat, a spend report and a hook event, each only when it changes nothing on
+  its card but times, activity and spend (section 3.2). For one task, at most one `task` event of these kinds goes out
+  once per second. The first goes out at once. Later ones inside that second replace the one that is held, and the
+  newest is sent when the second ends (M0-30).
+- **Default.** What a write changes decides, not its kind. A write of one of the three kinds that changes more is a
+  change of the next line and goes out at once, as a heartbeat does that starts a turn (`lifecycle.md` section 7.2).
 - Every other change of a task goes out at once and drops the held event of that task, so an older card never follows a
   newer one.
 - Events leave in the order of the commits, whoever wrote (M0-32).
@@ -82,7 +85,10 @@ Each connection has a bounded buffer. When it is full, the server closes that st
 is not finished, and one card for each covered task that the list holds, in one burst (M2-14). It also answers every waiter,
 and each one that detaches is an `escalation` event (section 3.2). With 200 tasks that are not finished and one waiter each,
 the number in the load test of M2-64, that is 601 events. A buffer of 256 would close the stream of every open page at the
-moment the operator stops the fleet.
+moment the operator stops the fleet. The figure counts no finished card. A hold of scope `repo` or `fleet` is in force
+over a finished task too (`spec.md` section 7.4), so each finished card that the list holds adds one `task` event,
+without a timeline event. With the 200 tasks above, 423 such cards make 1024 events, the whole buffer. A stream that is
+closed for this comes back with a snapshot, so its page shows the freeze late and never wrongly.
 
 ## 3. Events
 
@@ -92,7 +98,7 @@ moment the operator stops the fleet.
 |---|---|---|---|
 | `snapshot` | `Snapshot` | Once, as the first event of every connection | M0-33 |
 | `repo` | `Repo` | A repository, its policy or its audit values changed | M1-49 |
-| `repo_health` | `RepoHealth` | The state of a collector changed | M1-49 |
+| `repo_health` | `RepoHealth` | The state or the reason of a collector changed | M1-49 |
 | `task` | `TaskCard` | Anything on a card changed, its sessions, checks and derived values included | M0-33 |
 | `escalation` | `Escalation` | An escalation was opened, changed or closed | M1-49 |
 | `timeline_event` | `TimelineEvent` | A timeline event was stored | M1-49 |
@@ -130,11 +136,11 @@ has it in its store. Where a row below says "every task", it means every such ta
 | The health of a collector changes | `repo_health` | M1-09, M1-20 |
 | A task is created, or a fact of it changes: worktree, branch, HEAD, diff, pull request, title, health flags, budget cap | `task` | M1-48, M2-21 |
 | A lifecycle event changes the stage or the turn of a task | `timeline_event` when the stage changed, then `task` | M1-48 |
-| A heartbeat or a spend report is accepted | `task`, coalesced (section 2.4); `metrics` when a figure changed | M0-32, M2-06, M1-29 |
+| A heartbeat or a spend report is accepted and changes nothing on its card but times, activity and spend: `lastHeartbeatAt`, `Session.lastEventAt`, `currentStep`, `lastAction`, `lastActionAt` and `cost` | `task`, coalesced (section 2.4); `metrics` when a figure changed | M0-32, M2-06, M1-29 |
 | A hook event is accepted and changes nothing on its card but times and activity: `lastHeartbeatAt`, `Session.lastEventAt`, `Enforcement.lastCheckedAt`, the runtime members of the evidence, and `currentStep`, `lastAction` and `lastActionAt` where the hook reports them | `task`, coalesced like a heartbeat (section 2.4) | M2-45, M2-46, M2-51 |
 | A session starts or ends, or a stored member of it other than `lastEventAt` changes | `task` of its card | M1-09, M2-45 |
 | A session moves to another card (`lifecycle.md` CW-4, TI-6) | `task` of the card it left, then `task` of the card it joined | M2-45, M1-18 |
-| A check is stored or changes | `timeline_event` when one was stored, then `task` of its card | M1-09, M2-07 |
+| A check is stored, changes or is removed | `timeline_event` when one was stored, then `task` of its card | M1-09, M2-07 |
 | An escalation opens, is pinned again, is resolved or expires, or its merge gate changes | `escalation`, `timeline_event` when one was stored, then `task` of its card when it has one | M2-08, M2-12, M2-13 |
 | Runtime: `resolvable` of an open escalation changes, because a waiter attached or the grace period ended | `escalation`, then `task` of its card when it has one | M2-08 |
 | Runtime: `waiterAttached` of an open escalation changes and `resolvable` does not | `escalation` alone, because the card holds nothing that depends on it | M2-08 |
@@ -174,9 +180,12 @@ There is no removal event (**default**). In V1 no card row is deleted except by 
 is queued or working and leaves every other card in its stage (`lifecycle.md` section 6.2). The snapshot and the task list leave
 cards out as `lifecycle.md` section 9.2 says. A card that drops out of them is sent once more, as a `task` event with
 `inTaskList` false (section 3.2), and a connected client removes it (section 4.1). So no event needs a name of its own, and
-every event stays a whole entity. Two things remove data. The daily retention trims old timeline rows, and an open page may keep
-showing them until its next snapshot. A purge (M2-62) removes the cards of a repository, so the daemon ends every open stream
-after the commit, with the call that M1-31 adds for the stream drop, and each client starts from a snapshot without them.
+every event stays a whole entity. A check proof that a collector write removes (`tasks/store-schema-v1/spec.md`
+section 7.4) is a member of its card: the next `task` event of the card comes without it, and the client replaces the
+card (section 4.1). Two things remove whole entities. The daily retention trims old timeline rows, and an open page may
+keep showing them until its next snapshot. A purge (M2-62) removes the cards of a repository, so the daemon ends every
+open stream after the commit, with the call that M1-31 adds for the stream drop, and each client starts from a snapshot
+without them.
 
 ## 4. Client rules
 
@@ -188,8 +197,10 @@ after the commit, with the call that M1-31 adds for the stream drop, and each cl
 - One event takes an entity out of the store: a `task` event whose card has `inTaskList` false. The client removes the card
   with that id. It adds no card when it holds none with that id. A control that waited for a change of that card ends.
 - So the store holds only cards of the task list. For an id that the store does not hold, a view may ask
-  `GET /api/v1/tasks/{id}` once (M1-38). **Default.** A card that comes back with `inTaskList` false is no entity of the store,
-  and no event updates it while the list leaves it out. The view shows it with the time of the read and offers no action on it.
+  `GET /api/v1/tasks/{id}` once (M1-38). Once means that the view does not ask again by itself: after a failed read the
+  person presses Retry (section 5.3). **Default.** A card that comes back with `inTaskList` false is no entity of the
+  store, and no event updates it while the list leaves it out. The view shows it with the time of the read and offers no
+  action on it.
 - The client ignores an event name and a member it does not know. It keeps an entity with an unknown enum value (`spec.md`
   section 3.8). It drops an event whose data is not valid JSON and keeps the stream (M0-38).
 - After a snapshot, an open Timeline tab loads its first page again: events of the gap are in no snapshot. Events that arrive on
@@ -237,7 +248,7 @@ aborted, the request to the daemon was closed (run on 2026-12-26 for the plan). 
 
 ## 5. UI state inventory
 
-Every view reads the store that the stream fills. Four things hold for all views and are not repeated in the tables:
+Every view reads the store that the stream fills. Five things hold for all views and are not repeated in the tables:
 
 - **Before the first snapshot** a view shows loading and never an empty state.
 - **Not live** means every state of section 4.3 except `live`. The last known data stays on screen and is marked stale. Ages
@@ -248,6 +259,16 @@ Every view reads the store that the stream fills. Four things hold for all views
   `connecting` shows no banner. While offline the banner adds "Freeze state unknown: daemon unreachable; fail-open hooks are not
   being blocked" (review V3-24).
 - **Unknown is a value.** Null, `unknown` and `missing` are shown as such, with the reason the server gives, and never as a pass.
+- **Updates paused.** While the person has paused live updates (ADR-0025 rule 4, M1-50), every view shows the state and
+  the server time of the moment of the press. The control says since when, and how many changes wait. The stream stays
+  open, and the store goes on applying events. Three things still follow the live store: the freeze banner, the
+  connection state with its banner and the disabling of every action, and a changed commit on the selected item. A
+  resume shows the newest state at once. A reload of the page starts with live updates. **Default.** Actions stay
+  enabled and rest on the live store. The stop dialog opens with the current holds, capabilities and control sequence
+  (M2-32). The commit that an approval sends stays the one the person reviewed (M1-40). A press that the live store no
+  longer allows, because the item is closed, gone or not resolvable, sends nothing and says so. A pending action ends
+  when the live store receives the change. Its control then says what became of the item and stays off until the resume,
+  because the view still shows the item as it was.
 
 ### 5.1 Needs You Inbox
 
@@ -256,6 +277,7 @@ Every view reads the store that the stream fills. Four things hold for all views
 | Loading | A loading state in the place of the list | None | M2-27 |
 | Empty | A text that says nothing is open. With a repository filter it names the filter. | `escalations`, `repos` | M2-27 |
 | Data | Two sections, Decisions and Blocked, with the proof of each row and its countdown | `escalations`, `tasks`, `repos`, server time | M2-27, M2-28 |
+| Data: a row without its card | A closed escalation can name a task whose card the store does not hold. An open one cannot: it keeps its card in the list (`lifecycle.md` section 9.2). The row shows what the escalation and its repository say, and a note that the task list leaves the task out. It shows no agent and no checks, and never "unmanaged" or "No CI", because the page does not know them. It sends no request of its own. A click opens the drawer, which reads the card by its id (section 5.3). | `escalations`, `repos` | M2-28 |
 | Error | An action that was refused or failed: its message on the bar of that row, which keeps its place. A deep link to an item that is not open: a notice. | The error envelope | M2-29, M2-34 |
 | Stale | The last list, marked, with frozen countdowns and disabled actions | The store, the time of disconnection | M2-27, M1-35 |
 | Offline | As stale, with the offline banner | The same | M2-27, M1-35 |
@@ -266,7 +288,7 @@ Every view reads the store that the stream fills. Four things hold for all views
 |---|---|---|---|
 | Loading | A loading state in the place of the columns | None | M1-36 |
 | Empty | Five columns with an empty board text; a single empty column says so. Without a repository the text names `signalbox repo add`. | `tasks`, `repos` | M1-36 |
-| Data | One card for each task in one of five columns, with the strip `PAUSED` or `STOPPED` where a hold applies | `tasks`, `repos`, server time | M1-36, M2-33 |
+| Data | One card for each task in one of five columns. A card that a hold is in force over keeps its column and has a strip. The table of `spec.md` section 7.4 gives the text of the strip: `PAUSED` or `STOPPED` only for a confirmed state, "pause requested" or "stop requested" while nothing has confirmed it, and `heldLabel` on a card of the mode `advisory_only` | `tasks`, `repos`, server time | M1-36, M2-33 |
 | Error | None of its own: a failed read ends the stream, and the connection state shows it. A failing collector shows in Guardrails (section 5.4). | `repoHealth` | M1-43 |
 | Stale | The last cards, with greyed ages that stand still | The store, the time of disconnection | M1-36, M1-35 |
 | Offline | As stale, with the offline banner | The same | M1-35 |
@@ -275,23 +297,23 @@ Every view reads the store that the stream fills. Four things hold for all views
 
 | State | What the operator sees | Data it needs | Built by |
 |---|---|---|---|
-| Loading | The drawer with a loading state, when the address names a task before the first snapshot. Inside it, the diff list, a patch and a timeline page each load on their own. | `tasks`; the diff and timeline routes | M1-38, M1-40, M1-41 |
+| Loading | The drawer with a loading state, when the address names a task before the first snapshot, and while a card is read by its id (section 4.1). Inside it, the diff list, a patch and a timeline page each load on their own. | `tasks`; the task, diff and timeline routes | M1-38, M1-40, M1-41 |
 | Empty | "No changes against the base"; a task without events; the transcript tab, which says that capture is not part of V1 and sends no request | `TaskDiff`, `TimelinePage` | M1-40, M1-41 |
 | Data | Four tabs: proof, worktree and locks, timeline, transcript | `tasks`, `escalations`, `repos`, `TaskDiff`, `FilePatch`, `TimelinePage` | M1-38 to M1-41, M2-31 |
 | Data: a card outside the task list | The card that `GET /api/v1/tasks/{id}` returned with `inTaskList` false, with the time of the read and a note that the task list leaves it out. No action is offered, and no event updates it while the list leaves it out (section 4.1). | The answer of the route | M1-38, M2-31, M2-32, M2-71 |
-| Error: no such task | "Task not found", with a close button | `tasks`, then the answer `NOT_FOUND` of `GET /api/v1/tasks/{id}` | M1-38 |
-| Error: a request failed | The message with Retry, for the diff or the timeline page alone; loaded rows stay | The error envelope | M1-40, M1-41 |
+| Error: no such task | "Task not found", with a close button, for an id that names nothing and for a text in the address that is no id | `tasks`, then the answer `NOT_FOUND` or `VALIDATION_FAILED` of `GET /api/v1/tasks/{id}` | M1-38 |
+| Error: a request failed | The message with Retry, for the card that is read by its id, the diff or the timeline page alone; loaded rows stay | The error envelope or a network failure | M1-38, M1-40, M1-41 |
 | Error: patch unavailable | The reason of the server (`available: false`), or "too large" with the part that is shown | `TaskDiff`, `FilePatch` | M1-40 |
 | Error: HEAD moved | "HEAD moved, reload", or "New commits since you reviewed" beside an approval, with both commits | `HEAD_SHA_MISMATCH` | M1-40, M2-30 |
 | Stale | The last card, marked; the action bar is disabled exactly as in the Inbox | The store, the time of disconnection | M2-31, M1-35 |
-| Offline | As stale, with the offline banner; a diff or a timeline page that is not loaded yet shows its failed state | The same | M1-35, M1-40, M1-41 |
+| Offline | As stale, with the offline banner; a card read by its id, a diff or a timeline page that is not loaded yet shows its failed state | The same | M1-35, M1-38, M1-40, M1-41 |
 
 ### 5.4 Guardrails and Repo Economics
 
 | State | What the operator sees | Data it needs | Built by |
 |---|---|---|---|
 | Loading | A loading state in the place of the sections | None | M1-43 |
-| Empty | No repository is registered: the text names `signalbox repo add`. A repository without merges shows its figures as unknown or not applicable, with the reason, never as 0. | `repos`, `metrics` | M1-43 |
+| Empty | No repository is registered: the text names `signalbox repo add`. A figure that is unknown or not applicable is shown so, with the reason, and never as 0. A known 0 is shown as 0: a repository without a merge on a day that its merge listing covers shows 0 merges, and its median time and cost per merged task as unknown. | `repos`, `metrics` | M1-43 |
 | Data | One section for each repository: audit, alerts, economics by day, policy with its sources | `repos`, `repoHealth`, `tasks`, `metrics.repoDays` | M1-43 |
 | Error: a collector fails | A banner in the section of that repository, with the reason; the other sections are unchanged | `repoHealth` | M1-43 |
 | Error: a save is refused | The message beside each field, from `fields`; the stored value stays on screen | `VALIDATION_FAILED` | M2-35 |
@@ -304,8 +326,8 @@ Every view reads the store that the stream fills. Four things hold for all views
 |---|---|---|---|
 | Loading | The mark, the name and the navigation, which need no data. Five metric cells and the badge without a number. | None | M1-33, M1-42, M2-34 |
 | Empty | The badge in its zero state, neutral. "No cap" when no repository has a daily cap. | `escalations`, `metrics` | M2-34, M1-42 |
-| Data | Repository filter, simulator badge, five figures, the badge with two counts, the stop control, the freeze banner with its coverage | `server.mode`, `repos`, `metrics`, `escalations`, `freeze`, `tasks` | M1-33, M1-42, M2-32 to M2-34 |
-| Error | A figure that is unknown or not applicable, with the reason of the server. A filter that names no repository reads "Unknown repository", with a way back. | `metrics`, `repos` | M1-42, M1-33 |
+| Data | Repository filter, simulator badge, five figures, the badge with two counts, the control "Pause live updates", the stop control, the freeze banner with its coverage | `server.mode`, `repos`, `metrics`, `escalations`, `freeze`, `tasks` | M1-33, M1-42, M1-50, M2-32 to M2-34 |
+| Error | A figure that is unknown or not applicable, with the reason of the server. The cap is the exception: `dailyCap` is unknown only when no repository has a daily budget (`tasks/collectors/spec.md` section 8.2), and the header then reads "No cap". A filter that names no repository reads "Unknown repository", with a way back. | `metrics`, `repos` | M1-42, M1-33 |
 | Stale | The last figures and counts, marked; the stop control is disabled with the reason | The store, the time of disconnection | M1-35, M2-32 |
 | Offline | The freeze banner reads "Freeze state unknown", without counts and without Resume | The connection state | M1-35, M2-33 |
 
@@ -321,7 +343,7 @@ for one `GET /api/v1/metrics` after each snapshot only if this document leaves t
 | Reconnecting | The global banner; every view stale | Connection state `reconnecting` | M1-35 |
 | Daemon unreachable | The global banner with the freeze sentence; every view offline | Connection state `offline` | M1-35 |
 | Unauthorised | A page that asks the person to open the link from the terminal, in place of the views | `UNAUTHENTICATED` on a read | M2-03, M2-26 |
-| Frozen | The freeze banner above every view; the strip on each covered card | `FreezeState.holds`, `TaskCard.control` | M2-33, M1-36 |
+| Frozen | The freeze banner above every view; the strip of section 5.2 on each covered card | `FreezeState.holds`, `TaskCard.control`, `TaskCard.enforcement` | M2-33, M1-36 |
 | Action pending | The pressed control, until the stream delivers the change. A card that arrives with `inTaskList` false delivers it too: the card leaves the store, and the control ends (section 4.1). | A request that has no answer, or an answer without its event yet | M2-26, M2-29 |
 | Action failed | The bar or the dialog that sent it, with the message; nothing else changes | An error envelope or a network failure | M2-29, M2-32 |
 | Escalation resolved elsewhere | The bar: "Resolved elsewhere" with the resolution, "Answered in the terminal", or "Gate lapsed"; no retry | `ESCALATION_NOT_OPEN` with `resolution` or `expiryOutcome`, or the `escalation` event | M2-29, M2-28 |
@@ -332,6 +354,7 @@ for one `GET /api/v1/metrics` after each snapshot only if this document leaves t
 |---|---|---|---|
 | `Cache-Control: no-store` on the stream | 2.1 | This document. The plan names no caching header for it. | A header. The stream holds the text of escalations, which no cache should keep. |
 | A write deadline of 10 s for each event | 2.1 | This document. M0-33 asks for a deadline and names no number. | A number. It bounds how long a stalled client holds its connection. |
+| A heartbeat or a spend report is coalesced only when it changes nothing on its card but times, activity and spend; one that also starts a turn goes out at once | 2.4 | M0-30 sends a state change at once and leaves it to M0-32 to say which events are heartbeats. The row for hook events in section 3.2 has the same limit. | If every heartbeat is coalesced, a turn that a heartbeat starts shows up to one second late. Nothing is lost, because a held event is replaced by a newer whole card. |
 | A buffer of 1024 events for each connection | 2.5 | This document. M0-30 takes the number from here. | A smaller buffer closes streams during a large freeze; a larger one costs memory for a stalled client. |
 | No event for a check or a session | 3.1 | This document. They are members of the card (`spec.md` section 7.3). | Two more events repeat what the card says, and a client would have to merge them. |
 | A change of `waiterAttached` alone is published, as the escalation without its card | 3.2 | This document. M2-08 publishes a change of `resolvable` only. | Without it an open page shows a waiter that is gone, or none where one waits. With it an open hook gate costs two events in each wait window. |
@@ -342,6 +365,7 @@ for one `GET /api/v1/metrics` after each snapshot only if this document leaves t
 | No removal event: a card that leaves the list is sent once more and says so; a purge ends the streams | 3.3 | This document. M2-62 asks whether this file defines removals. | A removal event is a new event name whose data is no whole entity. Without the end of the streams a purged card stays on an open page until its next reconnect. |
 | A card that a view read by its id while the list leaves it out is shown with the time of the read and offers no action | 4.1 | This document. The card of M1-38 reads such a card once and does not load it again. | With actions on it, a control waits for an event that never comes, because the list holds the card neither before nor after the change. |
 | Back-off from 1 s, doubled, at most 30 s | 4.2 | This document. M0-38 asks for a cap and names no number. | Another start value moves the moment a page reads "offline". |
+| Actions stay enabled while live updates are paused, and they rest on the live store | 5 | This document. ADR-0025 rule 4 and the card of M1-50 ask for the pause and do not speak of actions. The cards of M2-30 and M2-33 already read the selected commit and the holds from the live store. | Disabled until the person resumes, except the stop control: no decision then starts from a held view, and a person who needs the pause gives it up for each decision. |
 
 The 15 s of the keep-alive, the one second of the coalescing, the 45 s of the watchdog, the five retries and the 30 to 60 s of a
 hidden page are the plan's.
