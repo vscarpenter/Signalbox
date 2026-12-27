@@ -124,8 +124,10 @@ Each is a choice of this task, not something the plan fixed. The owner has confi
   and four `##` sections. The playbook gives the fields as a table and no layout. A fixed layout lets one
   `grep` per field check a record.
 - **A status rule for records that an agent writes.** `Proposed`, unless the record can name what already
-  settles the question (a decision of the owner, a gate the owner has passed, a repository rule). It follows
-  from the plan's rule that no agent message counts as an approval. The plan does not state it for records.
+  settles the question (the owner's answer to a numbered decision, or a repository rule). It follows from
+  the plan's rule that no agent message counts as an approval. The plan does not state it for records.
+  Since the review the README also says how the standing approval counts, and which records stay `Proposed`
+  until a gate is recorded or an open part is filled (R-1, R-2).
 - **ADR-0003 is `Accepted`.** Two bases, both named in the record. The review says of the router that "the
   repository's own rules settle it". The plan's decision D-03 recommends "no router or state library", and
   the plan reads the owner's standing approval of 2026-12-26 as accepting each recommended default. That
@@ -147,8 +149,10 @@ Each is a choice of this task, not something the plan fixed. The owner has confi
 - The plan's state file records "Next decision record: ADR-0027" beside the next free task ids. Rule 4 of the
   README tells a task that takes a new number to change that line too.
 - The Date of a record is the day it was written. The playbook says only `YYYY-MM-DD`.
-- Deciders is written as a role ("Repository owner"), to keep a personal name out of the repository.
-- "One page" (finding V4-11) is taken as a goal, not a count. See "Deviations" for ADR-0003.
+- Deciders is written as a role ("Repository owner"), to keep a personal name out of the repository. Since
+  the review the README and the template say so too (R-8).
+- "One page" (finding V4-11) is read as about 60 lines and at most 80. The number is this task's choice
+  (R-6). See "Deviations" for ADR-0003.
 - The module's `go.mod` declares `go 1.27.0`. It is not on this branch; `git show develop:go.mod` printed
   it, and task M0-01 wrote it.
 
@@ -288,7 +292,7 @@ In the last column, file name prefixes are left out and two long patterns are sh
 | ADR-0003 with date `26 December 2026` | seven fields, filled | `no line matches ^- Date: ...` |
 | ADR-0003 with an empty Consequences | seven fields, filled | nothing: content of a section |
 | ADR-0003 with date `YYYY-MM-DD` | no template placeholder | `a line of the template is left: - Date: YYYY-MM-DD` |
-| ADR-0003 with Deciders `names or team` | no template placeholder | `a line of the template is left: - Deciders: names or team` |
+| ADR-0003 with the Deciders line of the template | no template placeholder | `a line of the template is left: - Deciders: ...` |
 | ADR-0003 with a prompt line of the template | no template placeholder | `a line of the template is left: What was decided? State it directly.` |
 | ADR-0003 with the template comment on top | no template placeholder | `the first line is not: # ADR-0003: Standard-library router` |
 | Decision without `{id}` | states the decision | nothing: content of a section |
@@ -357,6 +361,10 @@ program's own module declared `go 1.27.0`.
 | With `Unwrap` both succeed, the type assertion does not | the same struct with `Unwrap() http.ResponseWriter` | the same two calls; `w.(http.Flusher)` | both nil; the assertion is false |
 | Inside `http.TimeoutHandler` neither works | `http.TimeoutHandler(handler, 2*time.Second, "timed out")` | the same two calls | both `feature not supported` |
 
+| A listed route that is not registered answers 404, or 405 when a registered pattern of another method matches | `GET /api/v1/tasks/{id}`, `GET /api/v1/meta`, `/api/` with the probe | `POST /api/v1/tasks/upsert`, then `POST /api/v1/tasks/t1/heartbeat` | 405 with `Allow: GET, HEAD`; then 404 |
+
+The last row comes from a second scratch program, written by the reviewer and run again for the fix.
+
 Two more runs:
 
 - The same program in a module that declares `go 1.21`, run with `GOTOOLCHAIN=local` on go1.27.5: the `{id}`
@@ -392,6 +400,10 @@ Two scratch repositories, git 2.56.1, each starting from a commit that holds the
   next-free line to `ADR-0028`. Merging `a` succeeded. Merging `b` printed
   `CONFLICT (content): Merge conflict in README.md`, with both rows between the conflict markers. This is
   rule 5.
+- Following rule 5 after that conflict (R-7). In a third scratch repository the second branch also had a
+  `tasks/two/spec.md` that links its record. After the file name, the first line, the index row and the
+  next-free line were changed to ADR-0028, the four README commands printed nothing, although the link in
+  the spec was broken. `git grep -n -e 'ADR-0027' -e '0027-' -- tasks` printed that line.
 
 ## Ids addressed
 
@@ -414,8 +426,8 @@ Not this task, and named under "Out of scope": the two test actions of V2-03 (M0
 
 ## Deviations
 
-- ADR-0003 is longer than one page: 1,046 words in 79 lines, of which the table of reproduced behaviours is
-  about 290. The table stays because the scope of this task has no other durable place for it, and M0-11 and
+- ADR-0003 is longer than one page: 1,142 words in 83 lines, and the README allows 80. The table of
+  reproduced behaviours is the reason. The table stays because the scope of this task has no other durable place for it, and M0-11 and
   M0-28 build on it. Once `tasks/wire-contract-v1/routes.md` exists (M0-11), the table could move there and
   the record would fit a page.
 - The tests of the task are checks on documents. They are the four commands in the README and a scratch
@@ -429,7 +441,29 @@ Not this task, and named under "Out of scope": the two test actions of V2-03 (M0
 
 ## Review
 
-Self-review, 2026-12-26. No independent reviewer ran inside this task.
+### Independent review, 2026-12-26
+
+A separate reviewer read the branch at `0389925` and reported no BLOCKING, 4 IMPORTANT and 5 NIT findings.
+The fixes to the documents are in commit `d74017e`. A scratch script with 15 checks, at least one per
+finding, ran before the edits (`15 checks, 15 failed`) and after them (`15 checks, 0 failed`). Most of its
+checks only look for the added statement. The first R-1 row below names one that runs the README commands.
+
+| Finding | Severity | Action | Evidence |
+|---|---|---|---|
+| R-1: no form or status for a part left open | IMPORTANT | Fixed | README: step 6 under "Writing a record", "Status", rule 3, "Changing a record", and a command that lists open parts. A scratch ADR-0014 with `### Result (open, M1-15)` passes the four commands and is the one line the listing prints. |
+| R-2: how the standing approval applies | IMPORTANT | Fixed | README "Status": it counts for the recommended default of a numbered decision; a record written with an area spec stays `Proposed` until the gate is recorded. ADR-0003 has no area spec and names D-03, so it stays `Accepted`. ADR-0013 belongs to `tasks/deps-baseline/spec.md`, so `Proposed` is right and it needs no change. |
+| R-3: task cards contradict the README; no place for a pending gate | IMPORTANT | Fixed in the README, cards deferred | The gate goes in Deciders, and the README applies over a task card. The cards are not on this branch: see "Follow-ups". |
+| R-4: catch-alls and unbuilt routes against the one table | IMPORTANT | Fixed | ADR-0003 decisions 3 and 4 and row 3 of its table. The 405 was reproduced: see the last row under "Evidence for ADR-0003". |
+| R-5: redirects left to M0-11 | NIT | Fixed, M0-11 to be told | ADR-0003: `routes.md` may set another answer; if it says nothing, the 307 stands. |
+| R-6: one page has no measure | NIT | Fixed | README step 3: about 60 lines, at most 80. The link to ADR-0003 says that record is longer and why. |
+| R-7: renumbering steps incomplete | NIT | Fixed | README rule 5 lists the places and a `git grep`. Followed in a scratch repository: see "Merge behaviour". |
+| R-8: Deciders as a role only in these notes | NIT | Fixed | README and template: a role or team, no personal names. |
+| R-9: wrong file cited for RA-023 | NIT | Fixed | `grep` finds RA-023 in the plan's `traceability.md` and not in its `plan.md`. ADR-0003 cites the first. |
+
+ADR-0003 was edited while `Accepted`. The edits say more exactly what decisions 3 and 4 mean and do not
+change the choice of router, and the record had not left this branch.
+
+### Self-review, 2026-12-26, before the independent review
 
 - Scope: the diff holds four new files, all under `docs/adr/` and `tasks/M0-02/`. No file of `main` changed.
 - Index against the plan: all 26 rows compared by the script, number, title, writing task and later
@@ -449,18 +483,40 @@ Self-review, 2026-12-26. No independent reviewer ran inside this task.
   the home directory and the scratch path printed nothing.
 - Left open on purpose: see "Open decisions".
 
+## Follow-ups
+
+Outside this branch. The task cards belong to the plan, so the plan owner corrects them.
+
+- M0-34 (card): its acceptance says the index lists ADR-0015 "with the status that D-05 gives it". The index
+  has no status. The status goes in the record, and the row is not edited.
+- M2-01 (card): "says in its Status that it awaits the owner's decision at gate M2-02". The gate goes in
+  Deciders, and the Status line is `Proposed` only.
+- M2-39 (card): the same for gate M2-41. It also lists the index rows of ADR-0020 to ADR-0022 as touched;
+  they are not edited.
+- M3-10 and M3-11 (cards): they amend ADR-0019 and ADR-0022. A changed decision is a new record under the
+  next free number, and the old one becomes `Superseded by NNNN`.
+- M1-15 (card): it fills only the result section of ADR-0014. It also sets the Status line, because that
+  record stays `Proposed` until the result is in.
+- M0-11: say in `tasks/wire-contract-v1/routes.md` whether the mux's 307 redirects under `/api` stay. If it
+  says nothing, they do. Section 3 of the plan asks for JSON for every `/api` answer.
+- M0-28 and M1-03: the test that every registered pattern has a row exempts the catch-alls and the UI
+  patterns by name. M1-03's outline says a listed route that is not registered answers 404. That does not
+  hold for `POST /api/v1/tasks/upsert` between M1-27 and M2-06: it answers 405.
+- M0-08: ADR-0013 had 95 lines in that task's worktree on 2026-12-26, over the limit of 80. The four README
+  commands printed nothing on a copy that holds it.
+
 ## Resuming From Here
 
-- Last verified state (2026-12-26): the four files are committed on `docs/adr-scaffold`;
-  `git log --oneline main..docs/adr-scaffold` lists the commits. The first, `fb76b70`, holds the three
-  documents. A second corrects two statements in these notes about where the plan files are. On the
-  committed tree the script printed `19 checks, 0 failed`, the four README commands printed nothing, and the
-  broken-copy run printed `34 mutants, 0 missed; the README commands noticed 20`. Nothing is pushed and no
-  pull request is open.
+- Last verified state (2026-12-26): the independent review is answered and its fixes are committed on
+  `docs/adr-scaffold`; `git log --oneline main..docs/adr-scaffold` lists the commits. On the tree of the last
+  commit the script printed `19 checks, 0 failed`, the four README commands printed nothing, the script for
+  the review printed `15 checks, 0 failed`, and the broken-copy run printed
+  `34 mutants, 0 missed; the README commands noticed 20`. The fixes had no second independent review.
+  Nothing is pushed and no pull request is open.
 - Open decisions, none of which blocks a task:
   1. Whether ADR-0003 stays `Accepted` on the two bases it names, or becomes `Proposed` until the owner
      says so. Only its Status line would change.
-  2. Whether the status rule and the fixed field layout in the README stand. M0-08 and M0-10 were writing
+  2. Whether the status rule, the limit of 80 lines and the fixed field layout in the README stand. M0-08 and M0-10 were writing
      ADR-0013, ADR-0004 and ADR-0016 at the same time without sight of the template. If their layout or
      first line differs, the README commands will say so when the branches are joined, and either those
      records or the commands are then adjusted.
