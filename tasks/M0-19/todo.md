@@ -47,6 +47,7 @@ one. The orchestrating session gives it its number. "Needs decision 3" has the r
 - [x] Rules broken one at a time in a copy
 - [x] Project checks; self-review; staged diff inspected; commit
 - [x] Independent review: seven findings, all fixed, see "Review"
+- [x] The comparison with the dependency sheet removed in one commit, `cbbeaf6`, and its revert tried in a clone
 - [ ] The run on git 2.45.0: stopped, see "Needs decision"
 - [ ] The first hosted run: after the merge into `develop` and its push, see "Needs decision 1"
 
@@ -99,11 +100,14 @@ The licence files were not read again. `go list -m all` still prints this module
 - The review added tests. The same command ran in a clone with those tests and the scan as it was at `7787806`: exit 1,
   36 of 66 changes fail. In 22 of them the old scan reports nothing (`got []`), for example an explicit key, `exit 1`
   removed, or the Go inputs under `env:`. In the other 14 the old scan reports the fault, but in fewer or other words.
+- The tests of the comparison with the dependency sheet are part of both runs above. They left this branch in `cbbeaf6`:
+  seven changes to the fixture, and the test of a sheet without an action row.
 
 ## Green run
 
 - The same command with the implementation: exit 0, no failure. The slowest test takes 0.01 s without the race detector.
 - The same command at `4098b2b`, after the review: exit 0, all 66 changes to the fixture pass.
+- The same command at `cbbeaf6`, without the comparison: exit 0, the remaining 59 pass.
 - `make mod-check`, `make adr-check` and `make ci`: exit 0.
 
 ## Rules broken on purpose
@@ -117,6 +121,9 @@ The script ran again at `4098b2b` with cases for the new code: 57 changes to the
 and one to `go.mod`. A test failed for all 72, and the control passed. The first round had two survivors. Two tests now
 hold them: a second setup step without inputs, and a `command -v` line inside another condition.
 
+It ran once more at `cbbeaf6`, without the seven cases of the comparison: 52 changes to the scan, 12 to `ci.yml` and one
+to `go.mod`. A test failed for all 65, and the control passed.
+
 The Makefile targets, in a scratch copy unless noted:
 
 | Change | Result |
@@ -129,8 +136,8 @@ The Makefile targets, in a scratch copy unless noted:
 ## The fresh-clone script
 
 Ruby's YAML parser took the script out of `ci.yml`. It is word for word the one of section 6.3 of the foundation spec.
-It ran with `bash -e` in a new clone of this branch at `2d79424`. The first case ran again at `00a180f` and at `4098b2b`,
-and the script is the same at all three:
+It ran with `bash -e` in a new clone of this branch at `2d79424`. The first case ran again at `00a180f`, `4098b2b` and
+`cbbeaf6`, and the script is the same at all four:
 
 | Case | Result |
 |---|---|
@@ -151,11 +158,11 @@ Why the two targets have `-count=1`. A wrapper named `git` stood first on the `P
 
 ## Checks
 
-On `4098b2b`, all exit 0: `gofmt -l cmd internal tools` (prints nothing), `go vet ./...`, `go build ./...`,
+On `cbbeaf6`, all exit 0: `gofmt -l cmd internal tools` (prints nothing), `go vet ./...`, `go build ./...`,
 `go test -race -count=1 ./...`, `CGO_ENABLED=0 go build -o /dev/null ./cmd/signalbox`,
 `go test -race ./internal/tools/repocheck/`, `make ci` and `make -j8 ci`.
 
-- `go test -count=1 -cover ./internal/tools/repocheck/`: 99.2% of statements.
+- `go test -count=1 -cover ./internal/tools/repocheck/`: 99.1% of statements.
 - `go list -deps ./cmd/signalbox` does not name `repocheck`, so the product does not contain it.
 - `grep -n -E 'uses:|permissions:|runs-on:|secrets\.' .github/workflows/ci.yml`: one `permissions:` line, three
   `runs-on: ubuntu-24.04` lines, six pinned `uses:` lines, no `secrets.` line.
@@ -170,23 +177,21 @@ GNU awk here. Stock Ubuntu has dash and mawk, and neither is installed here. So 
 
 ## Size
 
-Production code: 405 added lines, five over the limit of 400. That is 283 for the scan (237 without comments and blank
-lines), 87 for the workflow and 35 for the Makefile. Before the review it was 385. The fixes added 18 lines to the scan
-and two to the workflow. "Needs decision 3" asks what follows from that.
-
-The card estimated 175. The scan is larger than its estimate of 90, because it reads a whole step for the Go version and
-refuses other YAML forms. Tests: 309 lines of Go and 58 of fixtures.
+Production code: 374 added lines by `wc -l`, below the limit of 400. That is 252 for the scan (209 without comments and
+blank lines), 87 for the workflow and 35 for the Makefile. It was 385 before the review and 405 with the fixes. The
+removal of the comparison took 31 lines. The card estimated 175. The scan is larger than its estimate of 90, because it
+reads a whole step for the Go version and refuses other YAML forms. Tests: 279 lines of Go and 42 of fixture.
 
 ## Deviations
 
 - `test-integration` and `test-nocgo` have `-count=1`, which section 5.1 of the foundation spec does not show. `spec.md`
   gives the reason. It settles open point 44 of the second read across the area specs.
-- The scan checks four things beyond the list in section 6.2 of the foundation spec: the tag in the comment, a job that
-  does not set up Go, the block of the fresh-clone script that ends the job, and YAML forms that can hide a key.
-  `spec.md` says so.
+- The scan checks three things beyond the list in section 6.2 of the foundation spec: a job that does not set up Go, the
+  block of the fresh-clone script that ends the job, and YAML forms that can hide a key. `spec.md` says so.
+- The scan does not compare a pin with its row in the dependency sheet, and does not look at the tag comment. Section 6.2
+  of the foundation spec and the sheet give that check to M0-19. The follow-up task brings it, see "Needs decision 3".
 - The card gives the `go` job without `make mod-check` and `make adr-check`. The foundation spec has both, and it is
   followed.
-- Production code is over 400 lines, see "Size".
 
 ## Review
 
@@ -199,18 +204,20 @@ a clone or against the text, and each one is fixed: the code in `4098b2b`, the s
 | R-2: unpinned `uses:` and job permissions pass in more YAML forms | IMPORTANT | Fixed: the scan refuses three classes of lines (rule 8 of `spec.md`). The package comment and the spec no longer claim a single gap. | 14 test changes. They cover the four forms of the finding, and also escapes, flow mappings and flow lists, which passed too. |
 | R-3: the Node check can lose its `exit 1` | IMPORTANT | Fixed: the scan wants the block word for word, up to its `fi` | `exit 1 removed`, `exit 1 after the block`, `only in a comment behind a command` |
 | R-4: the Go inputs count outside `with:` | NIT | Fixed: both inputs have to be the first lines under `with:` | `inputs under env`, `inputs under env below a with`, `inputs beside with` |
-| R-5: no test holds the rule about `action-sha` rows | NIT | Fixed: a fixture row with a SHA and another Install value | `action whose row is not a pin`. It passes on the old scan too, and fails when the condition is cut from the pattern. |
+| R-5: no test holds the rule about `action-sha` rows | NIT | Fixed: a fixture row with a SHA and another Install value | `action whose row is not a pin`. It passes on the old scan too, and fails when the condition is cut from the pattern. It left with the comparison, and the follow-up brings it back. |
 | R-6: this file refers to a text outside the repository | NIT | Fixed | "Deviations" |
 | R-7: `make adr-check` on the runner is missing from the unverified points | NIT | Fixed | "Checks", last paragraph |
 
 The fixer changed the real `ci.yml` in a clone in 18 ways, those of the review among them. Before the fixes the scan
 missed 17 of the 18, and now it misses one. That one is a quoted value over several lines at the top of the file, whose
 text looks like a `permissions` block. `spec.md` names this limit under "Constraints". How GitHub reads any of these forms
-was not tried.
-
+was not tried. At `cbbeaf6` the same 18 changes give the same result.
 
 ## Follow-ups
 
+- The follow-up task, on a branch stacked on this one: `git revert cbbeaf6` brings the comparison back. Tried in a clone
+  with `--no-commit`: it applies without a conflict, and every file outside `tasks/` is then the one of `7057305`.
+  `go vet ./...` and `go test -race -count=1 ./...` pass there, with all 66 changes to the fixture.
 - `tasks/foundation-ci/spec.md`: add `-count=1` to the two commands in section 5.1, and say in 6.3 that both cases of the
   script have run. This task did not edit the approved text.
 - M0-41: each new job has to set up Go with the two inputs, or the scan fails. That includes `gen-check`. The two inputs
@@ -224,10 +231,10 @@ Proposed edit to `AGENTS.md`, not made here because it needs an explicit request
 
 ## Last verified state
 
-2026-12-27, at `4098b2b`: `make ci` exits 0 in this worktree, and the fresh-clone script exits 0 in a new clone. The fixer
+2026-12-27, at `cbbeaf6`: `make ci` exits 0 in this worktree, and the fresh-clone script exits 0 in a new clone. The fixer
 verified this after the independent review. The commit after it changes only this file. A verification of the fixes
-follows, and the orchestrating session records its result here. Nothing is pushed, and no GitHub setting was read or
-changed.
+follows, and the orchestrating session records its result here. The agents of this task pushed nothing, and read or
+changed no GitHub setting.
 
 ## Open decisions
 
@@ -267,5 +274,5 @@ before anything is pushed. So no pushed state lacks the comparison.
 
 ## Next action
 
-The verification of the review fixes, and "Needs decision 3" by the orchestrating session. After them, the merge into the
-local `develop`, and decisions 1 and 2 above for the owner.
+The verification of the review fixes, and the follow-up task on the stacked branch. After them, the orchestrating session
+merges both into the local `develop`, pushes it, and records the first hosted run. Decision 2 waits for the owner.
