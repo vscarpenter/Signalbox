@@ -18,7 +18,7 @@ It changes nothing itself. Only SQLite undoes an unfinished write first, if a ro
 ## Scope
 
 - `internal/store/damage.go` with its tests, brought back by the revert of the last commit of
-  [M0-24](../M0-24/spec.md#the-split) that changes code, and its call in `Open`.
+  [M0-24](../M0-24/spec.md) that changes code, and its call in `Open`.
 - The comment of `Open` names the `*DamagedError` again and loses the warning that the content is not checked.
 - From the verification of the three parts: a message that is true after an undone write, the refusal of a journal without
   its database, and the recovery plan (sections 8.1 to 8.3 of the area spec), which had gaps.
@@ -80,7 +80,7 @@ example a schema format that does not exist). Every other error, such as a lock 
 | The journal is cut, or is no journal | SQLite puts back what it can read of it, if anything. If the database is damaged after that, it is refused. |
 | A journal with content is beside a database that is missing or has 1 byte | Refused, and nothing changes. The spec of M0-24 let SQLite delete it. If the database was only moved, its unfinished write is undone once it is back. The daemon itself never leaves this: it makes `signalbox.db` before SQLite makes a journal. |
 | A journal with content is beside a database of 0 bytes | Opened like a new one. A kill of the daemon's first start leaves this, and a refusal would lock it out. |
-| The database has 1 byte, for example after `echo > signalbox.db` | With a `-wal` or a `-journal` that has content, refused. SQLite would delete either without a word. Alone, opened like a new one. No kill of the daemon leaves such a file. |
+| The database has 1 byte, for example after `echo > signalbox.db` | With a `-wal` or a `-journal` that has content, refused. SQLite would delete either without a word. Alone, opened like a new one. The daemon never makes such a file. If a start with one is killed at the wrong moment, a journal stays beside it and the next start refuses. |
 | The database has 2 to 101 bytes | Left to SQLite. It keeps a `-wal` then: the start is refused, or has every row if the log has every page. With a `-journal` the start is refused too, unless that journal says that the database was empty. |
 | The `-wal` belongs to another file | Not noticed: `quick_check` says `ok` while rows are gone. The same steps prevent it. |
 | The `-wal` itself is damaged | SQLite reads it up to the first frame with a wrong checksum and ignores the rest. This check does not see that. If SQLite had begun to move that log into the database, the two no longer fit, and the check finds only a part of the damage. |

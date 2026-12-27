@@ -162,6 +162,16 @@ A second independent verification looked at these fixes and found nine more:
 | W-8 | NIT | The `damaged-` directories and a left `restored.db` are not among the places that can hold a leaked secret. | Fixed in `4202df2`, sections 2.2, 4.4 and 8.4. |
 | W-9 | NIT | `....db.partial-journal` does not end in `.partial`. | Fixed in `4202df2`: a name that does not end in `.db` is no backup. What `~/.sqliterc` does no longer matters. |
 
+A third independent verification found five sentences to correct. No behaviour of the code changed:
+
+| Id | Severity | Finding | Action |
+|---|---|---|---|
+| Y-1 | IMPORTANT | Section 8.2 says that `quick_check` finds a broken `CHECK` at every start. The start reads through `mode=ro`, and SQLite ignores every `CHECK` there. | Corrected in the row. The code stays; see "Follow-ups". |
+| Y-2 | IMPORTANT | Step 8 of section 8.3 does not say to set `D`. With another data directory the block fails each time, or moves away a good database in `~/.signalbox`. | Corrected in the step. |
+| Y-3 | NIT | A start with a database of 1 byte that is killed leaves that byte with a journal (18 of 948 kills), and the next start refuses. | Corrected in `spec.md` and in the comment of `checkSideFiles`. |
+| Y-4 | NIT | Section 1.4 of the area spec says that the block moves nothing for a damaged backup. | Corrected. |
+| Y-5 | NIT | A link in `spec.md` goes to a heading that does not exist. | Corrected. |
+
 ## Checked by hand
 
 Small programs outside the repository, on disposable directories, with the code of `d4cb787`.
@@ -367,6 +377,8 @@ For the fixes of the second verification 30 rules of the check, at `a0dd08e`. A 
 - M0-25: the comparison of `user_version` goes into `findDamage` in `damage.go`, where `ask` reads the number and drops it.
   **Add a test that the version is read before `quick_check`**: today none notices when the read is missing. `newestBackup`
   knows the form of the names. If M0-25 writes them, one constant should hold the form.
+- M0-25: `quick_check` after a migration needs a connection that may write, or it finds no broken `CHECK`. The check of a new
+  backup only reads too. M2-63: a test with a row that breaks a `CHECK`, which the start does not see.
 - M2-63: a damaged `-wal` loses commits without a message, and can damage the database once SQLite has begun to move it. That
   task can decide whether to look for it.
 - Whoever changes the steps of a restore: a journal or a log of another file damages the restored one, and the daemon
@@ -376,11 +388,12 @@ For the fixes of the second verification 30 rules of the check, at `a0dd08e`. A 
 
 2026-12-27: an independent verification of the three parts found V-1 to V-8. The second fixer ran the checks under "On this
 branch" with the files of `60bffc3`. A second verification found W-1 to W-9. The third fixer ran the checks again with the
-files of `a0dd08e`, the last commit that changes code or tests. Nobody else has looked at these fixes yet.
+files of `a0dd08e`, the last commit that changes code or tests. A third verification passed the code and found Y-1 to Y-5.
+The session corrected them; that commit changes a comment and documents only.
 
 ## Open decisions
 
-- **For the owner: section 8 of the area spec, the recovery plan, has changed at 23 places** since the commit that gate M0-18
+- **For the owner: section 8 of the area spec, the recovery plan, has changed at 24 places** since the commit that gate M0-18
   names (`0800fa5`). The list below has all of them, those of M0-24 included, and takes the place of the one in
   `tasks/M0-24/todo.md`. No person has confirmed the plan, neither the old text nor the new one (section 8.5). Until one does,
   nobody proposes a merge of store code into `main`.
@@ -455,7 +468,21 @@ one found every line that `git diff` calls added or removed in the list.
     table of section 5.1.
     ```
 
-6. Section 8.2, a new row.
+6. Section 8.2, the first row, the columns "Finds" and "Does not find".
+
+    Before:
+
+    ```text
+    | `PRAGMA quick_check` at every start and after a migration | Damaged pages, broken rows, a value that breaks a `CHECK` or `NOT NULL` | A wrong value that is well formed. It does not compare indexes with their tables ([sqlite.org/pragma.html](https://www.sqlite.org/pragma.html)). |
+    ```
+
+    Now:
+
+    ```text
+    | `PRAGMA quick_check` at every start and after a migration | Damaged pages, broken rows, a value that breaks a `NOT NULL` | A wrong value that is well formed. At the start also one that breaks a `CHECK`: SQLite ignores every `CHECK` on a connection that only reads (run for M0-53). It does not compare indexes with their tables ([sqlite.org/pragma.html](https://www.sqlite.org/pragma.html)). |
+    ```
+
+7. Section 8.2, a new row.
 
     Before: nothing. It is new, after the line that begins with ``| `user_version` at every start | A database``.
 
@@ -465,7 +492,7 @@ one found every line that `git diff` calls added or removed in the list.
     | The look for a `-wal` with content beside a `signalbox.db` that is missing or has 0 bytes or 1 byte, and for a `-journal` with content beside one that is missing or has 1 byte, at every start | A database that was deleted, moved or emptied after a crash | Such a `signalbox.db` without such a file. It counts as a first start. |
     ```
 
-7. Section 8.2, the row about a new backup, last column.
+8. Section 8.2, the row about a new backup, last column.
 
     Before:
 
@@ -479,7 +506,7 @@ one found every line that `git diff` calls added or removed in the list.
     | The check of a new backup (section 4.2) | A copy that is empty, cut short or of another version | Damage to the file later. A restore looks only at its header and its size, and the start after it runs `quick_check`. |
     ```
 
-8. Section 8.2, a new row.
+9. Section 8.2, a new row.
 
     Before: nothing. It is new, after the line that begins with ``| An error of a query while the daemon runs``.
 
@@ -489,7 +516,7 @@ one found every line that `git diff` calls added or removed in the list.
     | No check of `signalbox.db-wal` | - | A damaged, cut or deleted log. SQLite reads it up to the first damaged place and ignores the rest without a word. Run for M0-53: of 300 rows in the log, 0 to 260 were left. If SQLite had begun to move the log into the database, the database can be damaged too, and `quick_check` finds a part of that. |
     ```
 
-9. Section 8.2, a new row.
+10. Section 8.2, a new row.
 
     Before: nothing. It is new, after the line that begins with ``| No check of `signalbox.db-wal` | - | A dam``.
 
@@ -499,7 +526,7 @@ one found every line that `git diff` calls added or removed in the list.
     | `quick_check`, after SQLite has used a `-wal` or a `-journal` of another file | A part of the damage. Run for M0-53: all 72 databases that the journal of a first start after a restore had damaged | In the same run all 40 logs, 36 of 40 journals that another program had left in a large write, and all 50 databases that the journal of a first start in a new directory had emptied. The daemon then starts with other rows than before, or with none, and no message. |
     ```
 
-10. Section 8.2, the sentence after the table.
+11. Section 8.2, the sentence after the table.
 
     Before:
 
@@ -515,7 +542,7 @@ one found every line that `git diff` calls added or removed in the list.
     No automatic repair follows.
     ```
 
-11. Section 8.3, step 2.
+12. Section 8.3, step 2.
 
     Before:
 
@@ -535,7 +562,7 @@ one found every line that `git diff` calls added or removed in the list.
        `signalbox backup` prints it for a file with another name. Without a backup go to step 8.
     ```
 
-12. Section 8.3, step 3.
+13. Section 8.3, step 3.
 
     Before:
 
@@ -554,7 +581,7 @@ one found every line that `git diff` calls added or removed in the list.
        does not see a damaged page, which the start finds as a rule, or a changed value inside a row, which nothing reports.
     ```
 
-13. Section 8.3, the block. It needs no `sqlite3` now, and the journal moves too (M0-24).
+14. Section 8.3, the block. It needs no `sqlite3` now, and the journal moves too (M0-24).
 
     Before:
 
@@ -615,7 +642,7 @@ one found every line that `git diff` calls added or removed in the list.
     ```
     ````
 
-14. Section 8.3, step 4.
+15. Section 8.3, step 4.
 
     Before:
 
@@ -635,7 +662,7 @@ one found every line that `git diff` calls added or removed in the list.
        and run the block again with the same backup.
     ```
 
-15. Section 8.3, step 5.
+16. Section 8.3, step 5.
 
     Before:
 
@@ -650,7 +677,7 @@ one found every line that `git diff` calls added or removed in the list.
        refuses the restored file as damaged, run the block with the next older backup.
     ```
 
-16. Section 8.3, step 7.
+17. Section 8.3, step 7.
 
     Before:
 
@@ -667,16 +694,16 @@ one found every line that `git diff` calls added or removed in the list.
        that file before you read it. A `restored.db` that stayed behind is a copy and can be deleted.
     ```
 
-17. Section 8.3, a new step with its block.
+18. Section 8.3, a new step with its block.
 
     Before: nothing. It is new, after the line that begins with ``that file before you read it. A `restored.db``.
 
     Now:
 
     ````text
-    8. **If no good backup is left**, run the block below, and run it again if it does not print `moved`. Then start the
-       daemon. Its database is empty: let no agent go on before you have registered each repository again and applied each
-       freeze, pause and lock-out again. Section 8.1 has what else is lost. Step 7 holds here too.
+    8. **If no good backup is left**, set `D` and run the block below. If it does not print `moved`, check `D` and run it
+       again. Then start the daemon. Its database is empty: let no agent go on before you have registered each repository
+       again and applied each freeze, pause and lock-out again. Section 8.1 has what else is lost. Step 7 holds here too.
 
     ```sh
     D="$HOME/.signalbox"
@@ -692,7 +719,7 @@ one found every line that `git diff` calls added or removed in the list.
     ```
     ````
 
-18. Section 8.3, the note about the files.
+19. Section 8.3, the note about the files.
 
     Before:
 
@@ -708,7 +735,7 @@ one found every line that `git diff` calls added or removed in the list.
       SQLite would write what it holds into that file, without a message (section 8.2).
     ```
 
-19. Section 8.3, the note about the check of the copy.
+20. Section 8.3, the note about the check of the copy.
 
     Before:
 
@@ -726,7 +753,7 @@ one found every line that `git diff` calls added or removed in the list.
       size at byte 16 times the number of pages at byte 28, which is the size of a whole backup.
     ```
 
-20. Section 8.3, the note about `sqlite3`. What has run is in its place.
+21. Section 8.3, the note about `sqlite3`. What has run is in its place.
 
     Before:
 
@@ -743,7 +770,7 @@ one found every line that `git diff` calls added or removed in the list.
       manual pages of macOS have the same options of `od` and `wc`.
     ```
 
-21. Section 8.4, the row about a restore, last column.
+22. Section 8.4, the row about a restore, last column.
 
     Before:
 
@@ -757,7 +784,7 @@ one found every line that `git diff` calls added or removed in the list.
     | A restore | What was written after the backup (section 8.1). The control counter does not go back (section 5.5). | The `damaged-` directory, as far as a program for SQLite can read it |
     ```
 
-22. Section 8.4, the last paragraph.
+23. Section 8.4, the last paragraph.
 
     Before:
 
@@ -776,7 +803,7 @@ one found every line that `git diff` calls added or removed in the list.
     where it was issued.
     ```
 
-23. Section 8.5, question 2.
+24. Section 8.5, question 2.
 
     Before:
 
@@ -792,4 +819,4 @@ one found every line that `git diff` calls added or removed in the list.
 
 ## Next action
 
-A look at the fixes of the second verification, then the merge into `develop` after M0-52 and M0-24. M0-25 builds on it.
+The merge into `develop` after M0-52 and M0-24. M0-25 builds on it.

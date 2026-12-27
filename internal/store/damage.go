@@ -80,8 +80,8 @@ var errJournalAlone = errors.New("it is missing or empty, but signalbox.db-journ
 // checkSideFiles refuses a log or a journal with content that has lost its
 // database. A database that was only moved can need its journal to be whole, and
 // SQLite would delete it. Beside a database of 0 bytes a journal is in order: a
-// kill of the first start leaves that. It never leaves 1 byte, which SQLite takes
-// for empty too.
+// kill of the first start leaves that. The daemon never makes a file of 1 byte,
+// which SQLite takes for empty too.
 func checkSideFiles(path string) error {
 	if err := checkLog(path); err != nil {
 		return err

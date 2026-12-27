@@ -73,7 +73,8 @@ For this document, each run on SQLite 3.54.1 with the SQL taken out of this file
 2. Statements that the keys, checks and triggers must refuse fail, and the matching correct ones succeed.
 3. Every member of the wire contract's stored types is in section 6.1 or 6.2, and every column named there exists.
 4. The restore block of section 8.3 brings back every row of a disposable database that a killed process left with a
-   write-ahead log. It moves nothing when the backup is missing, damaged, empty, cut short or of another version.
+   write-ahead log. It moves nothing when the backup is missing, empty, cut short or of another version. If a page of
+   the backup is damaged, the next start refuses it.
 5. The purge block of section 4.4 removes one repository's rows and no other row, and changes no spend figure of another
    repository.
 6. The statement of section 5.5 that raises the control counter gives no value twice, also after a restore.
@@ -1679,7 +1680,7 @@ table of section 5.1.
 
 | Check | Finds | Does not find |
 |---|---|---|
-| `PRAGMA quick_check` at every start and after a migration | Damaged pages, broken rows, a value that breaks a `CHECK` or `NOT NULL` | A wrong value that is well formed. It does not compare indexes with their tables ([sqlite.org/pragma.html](https://www.sqlite.org/pragma.html)). |
+| `PRAGMA quick_check` at every start and after a migration | Damaged pages, broken rows, a value that breaks a `NOT NULL` | A wrong value that is well formed. At the start also one that breaks a `CHECK`: SQLite ignores every `CHECK` on a connection that only reads (run for M0-53). It does not compare indexes with their tables ([sqlite.org/pragma.html](https://www.sqlite.org/pragma.html)). |
 | `user_version` at every start | A database of a newer binary. A file with a damaged header, whose version cannot be read. | - |
 | The look for a `-wal` with content beside a `signalbox.db` that is missing or has 0 bytes or 1 byte, and for a `-journal` with content beside one that is missing or has 1 byte, at every start | A database that was deleted, moved or emptied after a crash | Such a `signalbox.db` without such a file. It counts as a first start. |
 | The error of the migration runner, with the name of the file | A failed migration | - |
@@ -1752,9 +1753,9 @@ N=2
    two: the older one has the files from before the restore, the newer one the backup that the daemon refused. After an
    interruption the `-wal` or `-journal` of the older `signalbox.db` can be in the newer directory: put it back beside
    that file before you read it. A `restored.db` that stayed behind is a copy and can be deleted.
-8. **If no good backup is left**, run the block below, and run it again if it does not print `moved`. Then start the
-   daemon. Its database is empty: let no agent go on before you have registered each repository again and applied each
-   freeze, pause and lock-out again. Section 8.1 has what else is lost. Step 7 holds here too.
+8. **If no good backup is left**, set `D` and run the block below. If it does not print `moved`, check `D` and run it
+   again. Then start the daemon. Its database is empty: let no agent go on before you have registered each repository
+   again and applied each freeze, pause and lock-out again. Section 8.1 has what else is lost. Step 7 holds here too.
 
 ```sh
 D="$HOME/.signalbox"
