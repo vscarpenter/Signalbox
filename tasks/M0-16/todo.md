@@ -14,7 +14,8 @@ Risk: high. Agent policy files and the V1 plan come under version control. The s
 
 Unattended. The owner wrote on 2026-12-26: "Accept this as my blanket approval for this project. Continue till
 completion of all of the work". The session reads this as the explicit request that this task needs. That
-reading is the session's own. It does not reach a push, a pull request or a merge into `main`.
+reading is the session's own. It does not reach a push, a pull request or a merge into `main`. The owner confirmed the
+reading on 2026-12-26, after this was written (see "Open decisions" below).
 
 ## Plan
 
@@ -204,13 +205,15 @@ the checklist and the cards have to agree. The tracked files are the result, and
 
 - Needs decision, for a person with a Claude Code login: the linked-worktree check, written out in "Gate M0-16 record".
   Until it is done the checklist line stays `[~]`.
-- The standing approval is read by the session as the explicit request for this task. The owner has not confirmed that
-  reading in separate words.
+- Settled on 2026-12-26: the session reads the standing approval as the explicit request for this task, and the owner
+  confirmed the reading in `plan.md` section 1 with one word, "Confirmed". The question also named the two rows below.
+  That the word answers both halves of it is the session's reading (record of gate M0-17).
 - Settled by plan upkeep 1: the two gaps that the plan named under "Resuming From Here". Task M1-50 builds the control
   "Pause live updates", and the follow-ups of the finished tasks are on the cards. Those of M0-11 (in part), M0-13,
   M0-14 and M0-15 wait for the second upkeep.
-- Two rows of the dependency sheet are not added before the owner answers in separate words:
-  `@axe-core/playwright` and `actions/setup-node`. The record of gate M0-17 puts all 18 open rows to the owner.
+- Settled on 2026-12-26: the owner approved two rows of the dependency sheet, `@axe-core/playwright` and
+  `actions/setup-node`, which were not to be added before that answer. The other 16 open rows still wait for the owner
+  (record of gate M0-17).
 
 ## Last verified state
 
@@ -227,6 +230,6 @@ Nothing is pushed.
 
 ## Next action
 
-Done: the merge into `develop` (`7e36225`), the plan sent to the owner with section 1 of `plan.md` pointed out, and the
-record of gate M0-17 (`104c693`). Next: the merge of `docs/plan-upkeep-1` into `develop`, then the merges of M0-14 and
-M0-15, one independent read across the area specs, and the record of gate M0-18.
+Done: the merge into `develop` (`7e36225`), the plan sent to the owner with section 1 of `plan.md` pointed out, the
+record of gate M0-17 (`104c693`), and the merge of `docs/plan-upkeep-1` into `develop` (`1d4a1ab`). Next: the merges of
+M0-14 and M0-15, one independent read across the area specs, and the record of gate M0-18.
