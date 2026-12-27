@@ -16,6 +16,7 @@ const (
 	setupGoPin  = "actions/setup-go@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb # v7.1.0"
 
 	unpinned       = ": not pinned to a 40-hex commit SHA: "
+	noRow          = ": no row in the dependency sheet: "
 	badPermissions = ": permissions must be one top-level block with the single entry contents: read"
 	namesSecret    = ": names a secret"
 	refusedForm    = ": not in the YAML form that the scan reads: "
@@ -59,6 +60,25 @@ var brokenRules = []brokenRule{
 			{"quoted key", "- uses: " + checkoutPin, `- "uses" : actions/checkout@v7.0.1`, []string{
 				"14" + refusedForm + `- "uses" : actions/checkout@v7.0.1`, "14" + unpinned + `"uses" : actions/checkout@v7.0.1`,
 			}},
+		},
+	},
+	{
+		name: "should_fail_when_a_pinned_sha_differs_from_the_dependency_sheet",
+		changes: []change{
+			{"another SHA", checkoutPin, "actions/checkout@dddddddddddddddddddddddddddddddddddddddd # v7.0.1",
+				[]string{"14: differs from the dependency sheet, which has " + checkoutPin}},
+			{"SHA of another action", checkoutPin, "actions/checkout@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb # v7.0.1",
+				[]string{"14: differs from the dependency sheet, which has " + checkoutPin}},
+			{"another tag", checkoutPin, strings.Replace(checkoutPin, "v7.0.1", "v7.0.0", 1),
+				[]string{"14: differs from the dependency sheet, which has " + checkoutPin}},
+			{"no tag", checkoutPin, strings.TrimSuffix(checkoutPin, " # v7.0.1"),
+				[]string{"14: differs from the dependency sheet, which has " + checkoutPin}},
+			{"action without a row", checkoutPin, "actions/cache@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v7.0.1",
+				[]string{"14" + noRow + "actions/cache@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v7.0.1"}},
+			{"directory of a listed action", checkoutPin, "actions/checkout/sub@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v7.0.1",
+				[]string{"14" + noRow + "actions/checkout/sub@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v7.0.1"}},
+			{"action whose row is not a pin", checkoutPin, "actions/labeler@eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee # v7.3.0",
+				[]string{"14" + noRow + "actions/labeler@eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee # v7.3.0"}},
 		},
 	},
 	{
@@ -193,11 +213,20 @@ func TestCheckWorkflows(t *testing.T) {
 
 func TestCheckWorkflowsInputs(t *testing.T) {
 	workflow := readFixture(t, "ci.yml")
-	t.Run("should_return_an_error_when_go_mod_is_missing", func(t *testing.T) {
+	t.Run("should_report_every_action_when_the_sheet_has_no_action_row", func(t *testing.T) {
 		repo := repoWith(t, workflow)
-		delete(repo, "go.mod")
-		if _, err := CheckWorkflows(repo); err == nil || !strings.Contains(err.Error(), "go.mod") {
-			t.Errorf("error = %v, want one that names go.mod", err)
+		repo[sheetFile] = &fstest.MapFile{Data: []byte("# Dependency baseline\n")}
+		if got := check(t, repo); len(got) != strings.Count(workflow, "uses: ") {
+			t.Errorf("problems = %q, want one for each uses: line", got)
+		}
+	})
+	t.Run("should_return_an_error_when_the_sheet_or_go_mod_is_missing", func(t *testing.T) {
+		for _, name := range []string{sheetFile, "go.mod"} {
+			repo := repoWith(t, workflow)
+			delete(repo, name)
+			if _, err := CheckWorkflows(repo); err == nil || !strings.Contains(err.Error(), name) {
+				t.Errorf("error = %v, want one that names %s", err, name)
+			}
 		}
 	})
 	t.Run("should_return_an_error_when_go_mod_has_no_go_line", func(t *testing.T) {
@@ -236,11 +265,12 @@ func check(t *testing.T, repo fs.FS) []string {
 	return problems
 }
 
-// repoWith returns a repository with a go.mod and one workflow.
+// repoWith returns a repository with the fixture sheet, a go.mod and one workflow.
 func repoWith(t *testing.T, workflow string) fstest.MapFS {
 	t.Helper()
 	return fstest.MapFS{
 		fixtureFile: {Data: []byte(workflow)},
+		sheetFile:   {Data: []byte(readFixture(t, "sheet.md"))},
 		"go.mod":    {Data: []byte("module example.com/m\n\ngo 1.27.0\n")},
 	}
 }
