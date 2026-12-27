@@ -1,7 +1,7 @@
 # Task cards: M2
 
 Part of the plan in `tasks/v1-plan/`. Read `todo.md` first, then `plan.md` for decisions and conventions.
-One card per task, in execution order. Depends on, Unblocks and Covers are generated from the outline and the traceability table.
+One card per task, in execution order. Depends on, Unblocks and Covers were generated when the plan was assembled; from now on they are edited by hand with the checklist (`plan.md` section 1).
 
 ### M2-01 · Draft the control-plane area spec
 
