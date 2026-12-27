@@ -39,10 +39,10 @@ func (r *Redactor) ToolInput(document []byte) (ToolInput, error) {
 // cut returns the first n bytes of text, or fewer: it splits no character and
 // no marker. text is valid UTF-8. A negative n is taken as 0.
 func cut(text string, n int) string {
+	n = max(n, 0)
 	if n >= len(text) {
 		return text
 	}
-	n = max(n, 0)
 	for !utf8.RuneStart(text[n]) {
 		n--
 	}

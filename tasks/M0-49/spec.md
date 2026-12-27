@@ -42,7 +42,8 @@ strings of an array under a secret-like name (M0-50), chunked input (M3-08).
 | The fifth pass still replaced something | Only this string value is the marker alone, and the report says so |
 | A document that is malformed anywhere, empty, or followed by anything but white space | `*SyntaxError`, no output. This holds behind the bound of a tool input too. |
 | A duplicate member name | Kept, both filtered. The decoders of M1-04 refuse it before it gets here. |
-| A tool input of megabytes | At most 131072 bytes of string values are filtered, and the writing stops just behind 65536 bytes, also inside a member name or a number |
+| A tool input of megabytes | At most 131072 bytes of string values are filtered. The writing stops just behind 65536 bytes, also inside a member name or a number. A string value is first written to its end, which the first limit bounds, and then the copy is cut. |
+| The first limit leaves nothing of a string value: it is used up exactly, or the next character does not fit | The value is the marker, and the copy ends there. An empty value behind the limit stays, and the copy goes on. |
 | A `Redactor` that `New` did not make, zero or nil | Panic in both methods, also for a document without a string or a malformed one |
 
 ## 5. Choices of this task
@@ -79,7 +80,7 @@ The numbers are the ones of `tasks/M0-27/spec.md` before the split. All tests ar
 | 11 | A malformed document gives an error that repeats nothing of it, and no output | `should_return_error_and_no_output_when_json_is_malformed` |
 | 12 | The value of a member with a secret-like name is replaced, with the exceptions of section 9.5 | `should_redact_value_when_json_member_name_is_secret_like`, `should_look_at_the_name_again_when_the_filter_took_the_reference_away` |
 | 13 | Refused characters are written as `\u` escapes | `should_write_refused_characters_as_escapes_when_a_document_holds_them` |
-| 14 | A tool input is bounded as section 9.7 says | `should_filter_a_bounded_part_when_a_tool_input_is_megabytes_long`, `should_leave_no_half_secret_when_the_bound_cuts_a_value`, `should_stop_writing_when_a_member_name_is_longer_than_the_copy`, `should_keep_the_marker_whole_when_the_copy_is_cut_inside_it`, `should_equal_the_unbounded_walk_when_a_tool_input_is_small` |
+| 14 | A tool input is bounded as section 9.7 says | `should_replace_the_next_value_when_the_bound_leaves_nothing_of_it`, `should_end_the_copy_at_the_value_that_does_not_fit_when_the_bound_is_anywhere`, `should_filter_a_bounded_part_when_a_tool_input_is_megabytes_long`, `should_leave_no_half_secret_when_the_bound_cuts_a_value`, `should_stop_writing_when_a_member_name_is_longer_than_the_copy`, `should_keep_the_marker_whole_when_the_copy_is_cut_inside_it`, `should_equal_the_unbounded_walk_when_a_tool_input_is_small` |
 | 16 | One `Redactor` gives the same documents to many goroutines | `should_give_identical_results_when_one_redactor_walks_for_many_goroutines`, under `-race` |
 | 17 | No secret of the corpus comes out of a document with fuzzed text around it; the output is valid UTF-8 and stays as it is when walked again | `FuzzJSON`: `should_never_emit_a_corpus_secret_when_a_document_holds_fuzzed_text` |
 | 18 | The package comment says that member names are not redacted | read by the reviewer |
@@ -92,8 +93,10 @@ From the repository root:
 
 1. `go test -race ./internal/redact/...`
 2. `go test -run '^$' -fuzz=FuzzJSON -fuzztime=60s ./internal/redact/`, and the same with `FuzzRedact`
-3. `make ci` and `make test-nocgo`
-4. `git diff 4852db3 -- internal/redact` prints nothing: the code is the one that the review of M0-27 and its fixes ended with
+3. `make ci` and `make test-nocgo`, after the merge: this branch starts before the target `ci`. On the branch: `make fmt-check`,
+   `make test` and `make test-nocgo`.
+4. `git diff 4852db3 17e00b5 -- internal/redact` prints nothing: the revert brought back the code that the review of M0-27 and
+   its fixes ended with. The fix of the verification comes after it.
 
 ## 9. Known limits
 

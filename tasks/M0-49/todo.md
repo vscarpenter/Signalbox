@@ -17,8 +17,8 @@ the first edit.
 
 ## Size
 
-Production code by `wc -l`: `json.go` 245 and `toolinput.go` 55, together 300. Tests 388: `json_test.go` 220,
-`toolinput_test.go` 142, `json_fuzz_test.go` 26. M0-27 keeps 287 (`redact.go` 118, `patterns.go` 169) and 698 lines of tests.
+Production code by `wc -l`: `json.go` 245 and `toolinput.go` 55, together 300. Tests 422: `json_test.go` 220,
+`toolinput_test.go` 176, `json_fuzz_test.go` 26. M0-27 keeps 287 (`redact.go` 118, `patterns.go` 169) and 698 lines of tests.
 
 ## Runs
 
@@ -84,6 +84,19 @@ The independent review read the whole package on the branch of M0-27, before the
 | R-6: a whole member name is written before the limit is looked at | minor | fixed in `5449f2e` | Red: `600003 bytes written, want at most 65552`. The loop goes on until the end of a marker fits behind the limit. If it stopped at the limit itself, a name that holds the marker there would be cut inside it, and `should_keep_the_marker_whole_when_the_copy_is_cut_inside_it` fails. |
 | R-7: a zero `Redactor` lets every secret through | minor | fixed in `5449f2e`: `walk` calls the check as well | Red: `a zero Redactor: panic "", want one that names redact.New`, also for a document that never reaches `String`. |
 
+## Verification
+
+An Opus agent that wrote no part of the package verified M0-27 at `52bae8f` and this branch at `17e00b5` on 2026-12-27. M0-27
+passed. This branch did not:
+
+| Finding | Severity | Action | Evidence |
+|---|---|---|---|
+| V-1: `ToolInput` panics when the string values use up exactly 131072 bytes and a value that is not empty follows, or when 1 to 3 bytes are left and the next character is longer. `cut` looked at the first byte of an empty text. | blocking | fixed: `cut` takes a negative length as 0 before it compares it | Red, on the code of `17e00b5`: `panic: runtime error: index out of range [0] with length 0` in `should_split_no_character_when_the_limit_is_inside_it` with a new row, `should_replace_the_next_value_when_the_bound_leaves_nothing_of_it` and `should_end_the_copy_at_the_value_that_does_not_fit_when_the_bound_is_anywhere`. The last one walks a small document at every bound, because fuzzed text never comes near the real one. Green after the fix. |
+| V-2: the row "A tool input of megabytes" in `spec.md` did not say that a string value is written to its end before the cut | minor | fixed in the row | read |
+| V-3: `make ci` is no target on this branch | minor | fixed in section 8 of `spec.md` | read |
+
+The fault was there from the first version on. The review and both fuzz targets missed it.
+
 ## Deviations
 
 1. The card has one fuzz target. There are two, because the plain filter stands alone in M0-27. `FuzzJSON` is not called
@@ -94,14 +107,16 @@ The independent review read the whole package on the branch of M0-27, before the
 ## For the tasks that use the package
 
 - M1-11: the rule for member names and the cut at 131072 bytes are here, unexported (`member`, `cut`, `maxRead`, `maxTail`).
-  Export what the log handler needs, so that there is one copy of the rule.
+  Export what the log handler needs, so that there is one copy of the rule. Its cut meets the case of V-1 too.
 - M1-09: `isRefused` has the characters of section 12.2, unexported.
 - M2-42: a typed name covers a string and the strings of an array, not the members of an object.
-- M2-48: `ToolInput` takes the raw input. The hash is taken before, by the caller.
+- M2-48: `ToolInput` takes the raw input. The hash is taken before, by the caller. Test the hook with a tool input whose
+  string values end exactly at 131072 bytes (V-1).
 
 ## Last verified state
 
-The commit that reverts `3437184`: the runs above, run by the orchestrating session.
+The commit that fixes V-1, run by the orchestrating session on 2026-12-27: `make fmt-check`, `make test` and
+`make test-nocgo` exit 0, and so do 60 seconds of `FuzzJSON`. The verifier looks at the fix again.
 
 ## Open decisions
 

@@ -85,6 +85,40 @@ func TestToolInputBound(t *testing.T) {
 		document := object("a", openKeyBlock(131072), "b", "")
 		checkToolInput(t, document, `{"a":"`+Marker+`","b":""}`, false, map[Kind]int{KindPrivateKey: 1})
 	})
+	t.Run("should_replace_the_next_value_when_the_bound_leaves_nothing_of_it", func(t *testing.T) {
+		want := `{"a":"` + Marker + `","b":"` + Marker + `"`
+		// In the second document one byte is left, and the next character has two.
+		for _, document := range []string{
+			object("a", openKeyBlock(maxRead), "b", "ok"),
+			object("a", openKeyBlock(maxRead-1), "b", "é"),
+		} {
+			checkToolInput(t, document, want, true, map[Kind]int{KindPrivateKey: 1})
+		}
+	})
+	t.Run("should_end_the_copy_at_the_value_that_does_not_fit_when_the_bound_is_anywhere", func(t *testing.T) {
+		// The values have 7, 0, 2 and 1 bytes. A value that is cut loses more at
+		// its end than these have, so nothing but the marker is left of it.
+		document := object("a", "aé€b", "b", "", "c", "é", "d", "x")
+		for _, c := range []struct {
+			from, to int
+			want     string
+		}{
+			{0, 6, `{"a":"` + Marker + `"`},
+			{7, 8, `{"a":"aé€b","b":"","c":"` + Marker + `"`},
+			{9, 9, `{"a":"aé€b","b":"","c":"é","d":"` + Marker + `"`},
+			{10, 11, document},
+		} {
+			for bound := c.from; bound <= c.to; bound++ {
+				w, err := redactor.walk([]byte(document), nil, bound, maxWritten)
+				if err != nil {
+					t.Fatalf("bound %d: %v", bound, err)
+				}
+				if got := string(w.out); got != c.want || w.stopped != (c.want != document) {
+					t.Errorf("bound %d: %s, stopped %v, want %s", bound, got, w.stopped, c.want)
+				}
+			}
+		}
+	})
 }
 
 func TestToolInputCut(t *testing.T) {
@@ -131,7 +165,7 @@ func TestToolInputCut(t *testing.T) {
 			want string
 		}{
 			{"aé€b", 2, "a"}, {"aé€b", 3, "aé"}, {"aé€b", 5, "aé"}, {"aé€b", 6, "aé€"}, {"aé€b", 7, "aé€b"}, {"aé€b", 9, "aé€b"},
-			{"é", 1, ""}, {"ab", 0, ""}, {"ab", -4096, ""}, {"", 0, ""},
+			{"é", 1, ""}, {"ab", 0, ""}, {"ab", -4096, ""}, {"", 0, ""}, {"", -4096, ""},
 			{Marker + Marker, 10, Marker}, {Marker + Marker, 11, Marker}, {Marker + Marker, 19, Marker}, {Marker, 9, ""},
 		} {
 			if got := cut(c.text, c.n); got != c.want {
