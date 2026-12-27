@@ -1,7 +1,7 @@
 # ADR-0010: Network exposure, threat model and operator session
 
 - Date: 2026-12-26
-- Status: Accepted
+- Status: Proposed
 - Deciders: Repository owner, at gate M0-18
 
 ## Context
