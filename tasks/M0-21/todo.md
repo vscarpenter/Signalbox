@@ -176,6 +176,10 @@ vet ./...`, `go build ./...`, `go test -race -count=1 ./...`, `CGO_ENABLED=0 go 
 - `go list -deps ./internal/domain`: the standard library, `internal/clock` and the package itself. `go.mod` is
   unchanged.
 - No test of the package takes 100 ms, under the race detector too.
+- After the last code commit, `go test ./internal/domain/ -update` left `git status --porcelain
+  internal/domain/testdata` empty.
+- `develop` at `00f3739` merges without a conflict (`git merge-tree`). In a copy of the merged tree `gofmt`,
+  `go vet ./...` and `go test -race -count=1 ./...` passed. The integration tier did not run there.
 - Part 1 alone: `gofmt`, `go vet`, `go build`, `go test -race` and `make test-nocgo` passed on its tree before the
   commit.
 
