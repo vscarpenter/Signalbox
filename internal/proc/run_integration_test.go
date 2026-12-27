@@ -1,0 +1,358 @@
+//go:build integration
+
+package proc
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// outcome is what one call of Run returned.
+type outcome struct {
+	result Result
+	err    error
+}
+
+// begin calls Run in a goroutine of its own.
+func begin(ctx context.Context, spec Spec) <-chan outcome {
+	ended := make(chan outcome, 1)
+	go func() {
+		result, err := Run(ctx, spec)
+		ended <- outcome{result, err}
+	}()
+	return ended
+}
+
+func TestKill(t *testing.T) {
+	for name, tt := range map[string]struct {
+		cause error
+		want  Kind
+	}{
+		"should_kill_process_group_when_deadline_passes":    {context.DeadlineExceeded, KindTimedOut},
+		"should_kill_process_group_when_the_caller_cancels": {context.Canceled, KindCanceled},
+	} {
+		t.Run(name, func(t *testing.T) {
+			family := newFamily(t)
+			ctx := newEndingContext(t, tt.cause)
+			call := begin(ctx, helperSpec(t, "parent", family.address(), "in group"))
+			family.await(t, "child", "grandchild")
+
+			ended := time.Now()
+			ctx.end()
+			got := <-call
+			// The grandchild holds the outputs open. If it were not killed, the
+			// call would last for the whole wait delay.
+			if elapsed := time.Since(ended); elapsed >= waitDelay {
+				t.Errorf("the call went on for %v, want less than %v", elapsed, waitDelay)
+			}
+			checkKind(t, got.err, tt.want)
+			if !errors.Is(got.err, tt.cause) {
+				t.Errorf("error = %v, want one that is %v", got.err, tt.cause)
+			}
+			family.checkGone(t, "child")
+			family.checkGone(t, "grandchild")
+		})
+	}
+}
+
+func TestTimeout(t *testing.T) {
+	t.Run("should_time_out_when_only_the_spec_has_a_deadline", func(t *testing.T) {
+		family := newFamily(t)
+		spec := helperSpec(t, "connect", family.address(), "child")
+		spec.Timeout = 100 * time.Millisecond
+		start := time.Now()
+		_, err := Run(t.Context(), spec)
+		checkKind(t, err, KindTimedOut)
+		if elapsed := time.Since(start); elapsed < spec.Timeout || elapsed > spec.Timeout+waitDelay {
+			t.Errorf("the call went on for %v, want its deadline of %v", elapsed, spec.Timeout)
+		}
+	})
+}
+
+func TestLeftover(t *testing.T) {
+	for name, kind := range map[string]string{"holding_the_output": "in group", "without_the_output": "quiet"} {
+		t.Run("should_kill_a_leftover_grandchild_when_the_child_has_ended/"+name, func(t *testing.T) {
+			family := newFamily(t)
+			call := begin(t.Context(), helperSpec(t, "parent", family.address(), kind))
+			family.await(t, "child", "grandchild")
+			family.hangUp("child")
+			if got := <-call; got.err != nil {
+				t.Errorf("error = %v, want none: the child has ended by itself", got.err)
+			}
+			family.checkGone(t, "grandchild")
+		})
+	}
+}
+
+func TestWaitDelay(t *testing.T) {
+	const name = "should_return_within_deadline_plus_wait_delay_when_grandchild_holds_stdout_open"
+	// check waits for the call, which has to last for the wait delay. If it is
+	// shorter, the grandchild did not hold the output, and the test shows nothing.
+	check := func(t *testing.T, call <-chan outcome, ended time.Time) {
+		t.Helper()
+		select {
+		case got := <-call:
+			checkKind(t, got.err, KindTimedOut)
+			if !errors.Is(got.err, context.DeadlineExceeded) {
+				t.Errorf("error = %v, want one that is %v", got.err, context.DeadlineExceeded)
+			}
+			if elapsed := time.Since(ended); elapsed < waitDelay || elapsed > 2*waitDelay {
+				t.Errorf("the call went on for %v, want %v and a little", elapsed, waitDelay)
+			}
+		case <-time.After(waitDelay + patience):
+			t.Fatal("the call did not return")
+		}
+	}
+	t.Run(name+"/outside_the_group", func(t *testing.T) {
+		t.Parallel()
+		family := newFamily(t)
+		ctx := newEndingContext(t, context.DeadlineExceeded)
+		call := begin(ctx, helperSpec(t, "parent", family.address(), "escaped"))
+		family.await(t, "child", "grandchild")
+		ended := time.Now()
+		ctx.end()
+		check(t, call, ended)
+		family.checkGone(t, "child")
+	})
+	t.Run(name+"/after_the_child_has_ended", func(t *testing.T) {
+		t.Parallel()
+		family := newFamily(t)
+		call := begin(t.Context(), helperSpec(t, "parent", family.address(), "escaped"))
+		family.await(t, "child", "grandchild")
+		ended := time.Now()
+		family.hangUp("child")
+		check(t, call, ended)
+	})
+}
+
+func TestFullOutput(t *testing.T) {
+	t.Run("should_kill_the_child_when_output_exceeds_cap_and_it_runs_on", func(t *testing.T) {
+		family := newFamily(t)
+		spec := helperSpec(t, "write and connect", family.address(), "child")
+		spec.MaxStdout = len(pattern) - 1
+		start := time.Now()
+		_, err := Run(t.Context(), spec)
+		checkKind(t, err, KindTruncated)
+		// It writes nothing more, so only a kill ends it before its deadline.
+		if elapsed := time.Since(start); elapsed > spec.Timeout/2 {
+			t.Errorf("the call went on for %v", elapsed)
+		}
+	})
+}
+
+func TestOutput(t *testing.T) {
+	const limit = 100_003 // no multiple of a buffer size
+	want := strings.Repeat(pattern, limit/len(pattern)+1)[:limit]
+	for _, output := range []string{"stdout", "stderr"} {
+		call := func(t *testing.T, count string) (got, other []byte, result Result, err error) {
+			spec := helperSpec(t, "write", output, count)
+			spec.MaxStdout, spec.MaxStderr = limit, limit
+			result, err = Run(t.Context(), spec)
+			if output == "stdout" {
+				return result.Stdout, result.Stderr, result, err
+			}
+			return result.Stderr, result.Stdout, result, err
+		}
+		t.Run("should_return_truncated_flag_when_output_exceeds_cap/"+output, func(t *testing.T) {
+			got, other, result, err := call(t, "endless")
+			checkKind(t, err, KindTruncated)
+			if !result.Truncated {
+				t.Error("the result is not marked as truncated")
+			}
+			if string(got) != want {
+				t.Errorf("%d bytes, want the first %d of the output", len(got), limit)
+			}
+			if len(other) != 0 {
+				t.Errorf("the other output has %d bytes, want none", len(other))
+			}
+			if cap(got) > 2*limit {
+				t.Errorf("the buffer has room for %d bytes, want at most twice the cap", cap(got))
+			}
+		})
+		t.Run("should_return_whole_output_when_it_fills_the_cap_exactly/"+output, func(t *testing.T) {
+			got, _, result, err := call(t, "100003")
+			if err != nil || result.Truncated || string(got) != want {
+				t.Errorf("%d bytes, truncated %t, error %v; want all %d and no error",
+					len(got), result.Truncated, err, limit)
+			}
+		})
+	}
+}
+
+func TestChildEnvironment(t *testing.T) {
+	secret := strings.Repeat("value of the daemon ", 2)
+	for _, name := range secretNames {
+		t.Setenv(name, secret+name)
+	}
+	for _, name := range inheritedNames {
+		if name != "PATH" {
+			t.Setenv(name, filepath.Join(t.TempDir(), name))
+		}
+	}
+	for _, tool := range []Tool{Git, GitHubCLI} {
+		t.Run("should_pass_only_allow_listed_variables_when_parent_environment_has_secrets/"+string(tool),
+			func(t *testing.T) {
+				spec := helperSpec(t, "environment")
+				spec.Tool = tool
+				if tool == Git {
+					spec.GitEnv.IndexFile = "/shadow/index"
+				}
+				result, err := Run(t.Context(), spec)
+				if err != nil {
+					t.Fatalf("run: %v", err)
+				}
+				if strings.Contains(string(result.Stdout), secret) {
+					t.Error("a value that the child must not have reached it")
+				}
+				got := slices.Sorted(strings.Lines(string(result.Stdout)))
+				want := slices.Sorted(slices.Values(environment(spec, os.LookupEnv)))
+				if strings.Join(got, "") != strings.Join(want, "\n")+"\n" {
+					t.Errorf("environment = %q\nwant %q", got, want)
+				}
+			})
+	}
+}
+
+func TestStandardInput(t *testing.T) {
+	t.Run("should_give_end_of_input_when_child_reads_stdin", func(t *testing.T) {
+		// The standard input of a test is the null device already, so a Run that
+		// handed it on would pass. This one has something to read.
+		reader, writer, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer reader.Close()
+		writer.WriteString("for the daemon only")
+		writer.Close()
+		stdin := os.Stdin
+		os.Stdin = reader
+		defer func() { os.Stdin = stdin }()
+
+		result, err := Run(t.Context(), helperSpec(t, "stdin"))
+		if got, want := string(result.Stdout), "0 bytes, error <nil>, null device true"; err != nil || got != want {
+			t.Errorf("child read %q, error %v; want %q", got, err, want)
+		}
+	})
+}
+
+func TestSigpipe(t *testing.T) {
+	t.Run("should_end_child_by_sigpipe_when_its_reader_closes", func(t *testing.T) {
+		program := filepath.Join(t.TempDir(), "sigpipe")
+		build := exec.Command("go", "build", "-ldflags=-checklinkname=0", "-o", program, "./testdata/sigpipe")
+		build.Env = append(os.Environ(), "CGO_ENABLED=0")
+		if out, err := build.CombinedOutput(); err != nil {
+			t.Fatalf("build the program: %v\n%s", err, out)
+		}
+		// What main does. An ignored signal would stay ignored in the child.
+		signals := make(chan os.Signal, 1)
+		signal.Notify(signals, syscall.SIGPIPE)
+		defer signal.Stop(signals)
+
+		spec := helperSpec(t)
+		spec.Path = program
+		_, err := Run(t.Context(), spec)
+		if failure := checkKind(t, err, KindExitCode); failure.Signal != syscall.SIGPIPE || failure.ExitCode != -1 {
+			t.Errorf("error = %v, want an end by SIGPIPE", err)
+		}
+	})
+}
+
+func TestExitCode(t *testing.T) {
+	t.Run("should_return_exit_code_and_output_when_child_fails", func(t *testing.T) {
+		result, err := Run(t.Context(), helperSpec(t, "fail"))
+		if failure := checkKind(t, err, KindExitCode); failure.ExitCode != 3 || failure.Signal != 0 {
+			t.Errorf("error = %#v, want exit code 3 and no signal", failure)
+		}
+		if want := "proc: probe: exit code 3"; err.Error() != want {
+			t.Errorf("text = %q, want %q", err, want)
+		}
+		if result.ExitCode != 3 || string(result.Stdout) != "an answer" || string(result.Stderr) != "a complaint" {
+			t.Errorf("result = %+v, want exit code 3 and both outputs", result)
+		}
+	})
+}
+
+func TestFailedStart(t *testing.T) {
+	plainFile := filepath.Join(t.TempDir(), "git")
+	if err := os.WriteFile(plainFile, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, tt := range map[string]struct {
+		change func(*Spec)
+		kind   Kind
+		want   string
+		is     error
+	}{
+		"the_program_is_gone": {func(s *Spec) { s.Path = plainFile + "-gone" },
+			KindToolMissing, "proc: probe: tool missing: no such file or directory", fs.ErrNotExist},
+		"the_working_directory_is_gone": {func(s *Spec) { s.Dir += "/gone" },
+			KindNotStarted, "proc: probe: not started: no such file or directory", fs.ErrNotExist},
+		"the_file_is_no_program": {func(s *Spec) { s.Path = plainFile },
+			KindNotStarted, "proc: probe: not started: permission denied", fs.ErrPermission},
+		"an_argument_has_a_zero_byte": {func(s *Spec) { s.Args = []string{"a\x00b"} },
+			KindNotStarted, "proc: probe: not started: invalid argument", syscall.EINVAL},
+	} {
+		t.Run("should_return_typed_error_when_child_cannot_start/"+name, func(t *testing.T) {
+			spec := helperSpec(t, "fail")
+			tt.change(&spec)
+			_, err := Run(t.Context(), spec)
+			checkKind(t, err, tt.kind)
+			if err.Error() != tt.want || !errors.Is(err, tt.is) {
+				t.Errorf("error = %v, want %s, which is %v", err, tt.want, tt.is)
+			}
+			// The text leaves the path out. A caller must not find it below either.
+			if hidden, ok := errors.AsType[*fs.PathError](err); ok {
+				t.Errorf("the error holds the path %q", hidden.Path)
+			}
+		})
+	}
+}
+
+func TestFind(t *testing.T) {
+	t.Run("should_return_absolute_path_when_a_relative_entry_comes_first", func(t *testing.T) {
+		root := t.TempDir()
+		for name, mode := range map[string]fs.FileMode{
+			"relative/git": 0o700, "no-program/git": 0o600, "first/git": 0o700, "second/git": 0o700,
+		} {
+			file := filepath.Join(root, name)
+			if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, nil, mode); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Chdir(filepath.Join(root, "relative"))
+		t.Setenv("PATH", strings.Join([]string{
+			"", ".", "../relative", root + "/no-program", root + "/first", root + "/second",
+		}, string(filepath.ListSeparator)))
+
+		path, err := Find(Git)
+		if want := filepath.Join(root, "first/git"); err != nil || path != want {
+			t.Errorf("path = %q, error %v; want %q", path, err, want)
+		}
+	})
+	t.Run("should_run_git_when_it_was_found", func(t *testing.T) {
+		t.Setenv("HOME", t.TempDir())
+		path, err := Find(Git)
+		if err != nil {
+			t.Fatalf("find git: %v", err)
+		}
+		spec := helperSpec(t)
+		spec.Path, spec.Args = path, []string{"version"}
+		result, err := Run(t.Context(), spec)
+		if err != nil || !strings.HasPrefix(string(result.Stdout), "git version ") {
+			t.Errorf("stdout = %q, error %v; want a version", result.Stdout, err)
+		}
+	})
+}
