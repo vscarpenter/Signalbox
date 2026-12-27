@@ -230,9 +230,9 @@ the first five rows here. These rules have no test:
 | A new directory gets 0700 with its creation and not only with the chmod | A test cannot see the moment between the two. |
 | The error of closing `runtime.json.tmp` is returned | Only some file systems report a failed write that late, such as NFS. |
 | The lock file is closed when another daemon has the lock | Only a descriptor stays open, and the command that gets this error ends. The lock of the other daemon is not touched. |
-| A refused new directory is removed only when it is empty, and a file in its place stays | Another program would have to act between the creation and the removal. The code calls `rmdir`, which removes nothing else. |
 | When a refused new directory cannot be removed, the error says so | Something would have to put a file in it between the creation and the removal. |
 | When a new directory cannot be looked at, the error says why | The directory would have to vanish right after its creation. |
+| A refused new directory is removed only when it is empty, and a file in its place stays | Another program would have to act between the creation and the removal. The code calls `rmdir`, which removes nothing else. |
 | A new directory is refused for its mode, and not only for its owner | No file system of a test ignores a chmod. The check is the same function, and the run by hand above shows it. An earlier version of this table said that this chmod does not fail on a local disk. That missed a chmod that does nothing. |
 | `lock <file>: <error>` for a file system without `flock` | None was available. |
 | A failed `Stat` of the open `runtime.json` | It does not fail for an open file on a local disk. |
@@ -289,8 +289,10 @@ root.
   the commands should is for their specs; from M2-04 on the owner check of the socket covers it.
 - M0-24: the check of `backups/`, `shadow/` and the database files needs the rules of `refusal` in `datadir.go`, for
   files with mode 0600, and the quotes of `shellWord` in its chmod command. Neither is exported yet, because nothing uses
-  them. What it creates needs the check after the creation as well (V-2).
-- M0-35: a daemon calls `RemoveRuntime` before `Close`. `Open` wants an absolute path and an existing parent. For
+  them. What it creates needs the check after the creation as well (V-2). If it removes a directory that it refuses, it
+  calls `rmdir`, which cannot delete a file.
+- M0-35: `errors.As` finds the errors of `Open`; a type assertion does not find each of them. An error can have two lines
+  when a refused directory cannot be removed. A daemon calls `RemoveRuntime` before `Close`. `Open` wants an absolute path and an existing parent. For
   `~/.signalbox` the parent is the home directory.
 - M2-63 compares the messages of section 3.4 of the area spec. The chmod command has its path in single quotes when the
   path has a special character, and the refusals under "Beyond the area spec" are new. Whoever next changes the area spec
@@ -335,9 +337,15 @@ IMPORTANT, three NIT. All five were reproduced on `33f3fe9`.
 
 ## Last verified state
 
-The second fixer ran every check above on the code of the commit that adds this text. The review of `5eb41a7` and the
-verification of `33f3fe9` are done, and "Review" has an action for each of their findings. The fixes of the verification are
-not yet verified independently; the orchestrating session records the result here.
+The second fixer ran every check above at `2d183f2`. The review of `5eb41a7` and the verification of `33f3fe9` are done,
+and "Review" has an action for each of their findings.
+
+Second verification, 2026-12-27, by the Opus agent that made the first one and wrote no part of the task. `2d183f2`: pass,
+with nothing blocking, nothing important and four minor points. The first was that `os.Remove` could delete a file that
+another program puts in the place of the new directory. `d0b51e8` takes them up, with `syscall.Rmdir`. The same agent
+verified that commit too: pass, with two points on wording, which the commit of this text closes. In its probe, `2d183f2`
+deleted 385 files of 500 and `d0b51e8` none. A trial merge onto `develop` at `3d6abcf` passes `make ci` and
+`make test-nocgo`. No code changed after that.
 
 ## Open decisions
 
@@ -351,4 +359,5 @@ not yet verified independently; the orchestrating session records the result her
 
 ## Next action
 
-The verification of the fixes for V-1 to V-5, then the merge into `develop`. M0-24 is the next task that builds on it.
+The orchestrating session merges the branch into `develop`. M0-47, the resolver of the listen address, and M0-24 are the
+next tasks that build on it.
