@@ -6,7 +6,7 @@ database, the logs and later the hashes of the operator sessions from other user
 Area spec: [`tasks/store-schema-v1/spec.md`](../store-schema-v1/spec.md), sections 2.1 to 2.4 (directory, files,
 permissions, lock and runtime file) and 3.4 (rows 1 and 2: the messages). The reasons are in
 [ADR-0009](../../docs/adr/0009-data-directory-and-process-model.md). This file repeats what the task builds. Where it
-differs from the area spec, the area spec is right.
+differs from the area spec, the area spec is right, except for the points under "Beyond the area spec".
 
 Split on 2026-12-27: the function of section 2.5 of the area spec, which picks an address from four sources, moves to a
 follow-up task. With it `internal/datadir` had 407 lines by `wc -l`, over the limit of 400, and the card of this task
@@ -26,14 +26,14 @@ that daemon listens, so that two daemons never share a database and no other loc
 
 | Function | Contract |
 |---|---|
-| `Resolve(flagValue)` | The absolute path of the directory: the flag value, else `SIGNALBOX_HOME`, else `.signalbox` below `os.UserHomeDir()`. An empty value counts as not given. Reads and creates nothing on disk. |
+| `Resolve(flagValue)` | The absolute path of the directory: the flag value, else `SIGNALBOX_HOME`, else `.signalbox` below `os.UserHomeDir()`. An empty value counts as not given. A path that begins with `~` is refused. Reads and creates nothing on disk. |
 | `Open(path, clock)` | Creates or checks the directory, takes the lock, removes the runtime file of a crash. Returns a `*Dir`. The start time is the time of this call. |
 | `(*Dir).Path()` | The path of the directory. |
 | `(*Dir).WriteRuntime(address)` | Writes `runtime.json`: pid, address, start time, `buildinfo.Version`. |
 | `(*Dir).RemoveRuntime()` | Removes `runtime.json`. No error if there is none, so that a start that fails can call it. |
 | `(*Dir).Close()` | Releases the lock. |
-| `ReadRuntime(dir)` | The content of `runtime.json`, or an error that is `ErrNoRuntimeFile`, whatever the cause. It reads this file and nothing else. |
-| `SetPathGuard(check)` | For tests only: from then on `Resolve` and `Open` ask `check` about each path and fail with its error. |
+| `ReadRuntime(dir)` | The content of `runtime.json`, or an error that is `ErrNoRuntimeFile`, whatever the cause. It reads this file and nothing else, at most its first 16 KiB, and never waits for another program. |
+| `SetPathGuard(check)` | For tests only: from then on `Resolve` and `Open` ask `check` about each path and fail with its error. A scan of the source fails when a file that is no test uses it. |
 
 On disk, in the directory with mode 0700:
 
@@ -51,7 +51,7 @@ On disk, in the directory with mode 0700:
 
 Errors that a caller can tell apart: `*RefusedError` with path and reason, `*LockHeldError` with the directory,
 `ErrNoRuntimeFile`, and `ErrBadAddress` for an argument of `WriteRuntime` that is not `host:port`. The first two have the
-words of section 3.4 of the area spec.
+words of section 3.4 of the area spec, with the additions below.
 
 `internal/testutil/homeguard`: `New(t)` returns a temporary directory, points `HOME` and `SIGNALBOX_HOME` into it,
 and sets a path guard until the test ends. A path outside that directory fails the test, and `Resolve` or `Open` returns
@@ -62,6 +62,19 @@ in this task reads `SIGNALBOX_ADDR` or knows the default address. Point 46 of
 [`tasks/cross-review-2/todo.md`](../cross-review-2/todo.md), whether the function with the four sources is built although
 no V1 command calls it, goes with the follow-up. The owner has not struck it.
 
+## Beyond the area spec
+
+The independent review found cases that the area spec leaves open. The behavior here is stricter or says more, and the
+area spec is not changed. Nobody has confirmed these points.
+
+| Case | Area spec | Here | Reason |
+|---|---|---|---|
+| The path from the flag, `SIGNALBOX_HOME` or `HOME` begins with `~` | 2.1: a relative path is made absolute against the working directory | Refused: `<path> begins with "~", which signalbox does not expand; write the path in full, or put ./ before it for a directory with that name` | A shell would have expanded it, but bash and sh do not in `--data-dir=~/x`, and nothing does in a service file. `~` alone made a directory named `~` in the working directory, so the daemon would use another database in each directory it starts in. To expand it here would add a second rule for what `~` means, with `~name` as its hard part. |
+| The parent of the directory is missing | Says nothing | Refused: `<path> cannot be created, because <parent> does not exist; create that directory first, or choose another one with --data-dir or SIGNALBOX_HOME` | A chain of directories would need modes of its own, and a typing error would make one. |
+| The directory lacks a bit of its owner, such as mode 0500 | 2.3: refused for a group or other bit | Refused with the same message: the mode must be 0700 | The daemon could not create files in it. Before, the person saw only `permission denied`. |
+| The path in `chmod 700 <path>` has a space or another character that a shell treats specially | 3.4: the path as it is | In single quotes. A plain path stays as it is. | Without them the command names other paths. `Library/Application Support` on macOS is such a path. |
+| `signalbox.lock` is a symbolic link | Says nothing | `<path of the lock file> is a symbolic link; signalbox does not use it` | The words of section 3.4 in place of `too many levels of symbolic links`. |
+
 ## Constraints
 
 - Standard library only. `flock` is `syscall.Flock`, which exists on Linux and macOS, so the package builds with cgo off
@@ -71,9 +84,8 @@ no V1 command calls it, goes with the follow-up. The owner has not struck it.
 - A new file gets 0600 with its creation, before the first byte.
 - The time comes from `internal/clock`. The package does not import `internal/domain`, which another branch creates.
 - Whether a daemon runs is decided by the lock alone. No code reads the pid.
-- Assumption: only the last directory of the path is created. If its parent is missing, `Open` fails and names the path.
-  The area spec does not say. A chain of directories would need modes of its own, and `SIGNALBOX_HOME='~/x'`, which no
-  shell expands, would make a directory named `~`.
+- Assumption: only the last directory of the path is created. If its parent is missing, `Open` refuses the path and names
+  the parent.
 - Assumption: `host:port` has a host and a number from 1 to 65535. The area spec gives the form and no limits.
 
 ## Edge Cases
@@ -82,6 +94,7 @@ no V1 command calls it, goes with the follow-up. The owner has not struck it.
 |---|---|
 | The path is a symbolic link, also when it ends in a slash | Refused. The link and its target stay as they are. |
 | The path is a file, or relative | Refused; an error. |
+| The path begins with `~` | `Resolve` refuses it. `./~` and an absolute path with a directory `~` in it are accepted. |
 | Two daemons start at the same time in a new directory | Both may find or create it. One gets the lock, the other `*LockHeldError`. |
 | A second `Open` while the lock is held | `*LockHeldError`, and the runtime file of the first daemon stays. |
 | The umask takes reading or writing from the owner, such as 0777 | The new lock file is open once and not again: the next `Open` fails until a person repairs its mode. Nothing is open to others. |
@@ -90,8 +103,10 @@ no V1 command calls it, goes with the follow-up. The owner has not struck it.
 | `WriteRuntime` or `RemoveRuntime` after `Close` | An error. Another daemon can hold the directory by then. |
 | Writing the runtime file fails half way | The temporary file is removed, and the former `runtime.json`, if there is one, stays whole. |
 | `runtime.json` is missing, unreadable, empty, half an object, or has a member of another type or form, or no address | `ErrNoRuntimeFile`. Members that the reader does not know are ignored. |
+| `runtime.json` is a named pipe, a directory or a device, or an object of more than 16 KiB | `ErrNoRuntimeFile` at once. A daemon writes less than 1 KiB. |
 | `runtime.json` is left from a crash | `ReadRuntime` returns it. It does not say that a daemon runs: the caller finds out when it connects. |
-| `signalbox.lock` is a symbolic link | An error. It is not followed. |
+| `signalbox.lock` is a symbolic link | Refused. It is not followed. |
+| `runtime.json.tmp` is a symbolic link when `WriteRuntime` starts | An error. The target is not written, and the link is removed. |
 | Somebody deletes `signalbox.lock` while a daemon runs | A second daemon could start. Nothing in Signalbox deletes it. |
 | Somebody can write to the parent of the directory | They could swap the directory between the check and its use. The default parent is the home directory. Not defended. |
 
@@ -130,7 +145,9 @@ Tests are in `internal/datadir`, in the integration tier unless marked "unit". A
    `should_create_directory_with_mode_0700_when_missing`: umask 022, 000 and 0177. The last one takes a bit of the owner
    away, so only the explicit chmod gives 0700.
 2. A directory with a group or other bit is refused. The error has the path, the mode and the command to run, and nothing
-   on disk changes. `should_refuse_to_start_when_directory_is_group_or_world_accessible`: 0750, 0705, 0777.
+   on disk changes. `should_refuse_to_start_when_directory_is_group_or_world_accessible`: 0750, 0705, 0777, each of the
+   six bits alone, and 0500, which lacks a bit of the owner. A shell can run the command for any path:
+   `should_name_a_command_that_a_shell_can_run_when_the_path_has_special_characters`.
 3. A symbolic link and a directory of another user are refused with path and reason, and nothing on disk changes.
    `should_refuse_when_directory_is_a_symlink_or_owned_by_another_user`; the test passes the user id to the check. So are
    a file, a relative path and a path whose parent is missing: `should_fail_when_path_cannot_be_the_directory`.
@@ -138,7 +155,7 @@ Tests are in `internal/datadir`, in the integration tier unless marked "unit". A
    succeeds after `Close`. `should_fail_with_lock_held_error_when_second_instance_starts`. Of several that start at once
    in a new directory one gets the lock: `should_give_the_lock_to_one_when_several_start_in_a_new_directory`. An `Open`
    that fails after it took the lock releases it: `should_free_the_lock_when_the_start_fails`. A lock file that is a
-   symbolic link is not followed: `should_fail_when_the_lock_file_is_a_symlink`.
+   symbolic link is refused and not followed: `should_fail_when_the_lock_file_is_a_symlink`.
 5. The same holds between two processes, and a killed one frees the lock at once.
    `should_free_the_lock_when_the_daemon_is_killed`: the test starts its own binary again, and kills it.
 6. A child process does not keep the lock. `should_not_leave_the_lock_with_a_child_when_the_daemon_closes`
@@ -148,19 +165,28 @@ Tests are in `internal/datadir`, in the integration tier unless marked "unit". A
    remains. `should_write_runtime_file_with_mode_0600_when_umask_is_permissive`. A second write puts a new file in place,
    so no reader sees a part: `should_put_a_new_file_in_place_when_the_runtime_file_is_written_again`. A write that fails
    leaves nothing new: `should_leave_no_temporary_file_when_the_runtime_file_cannot_be_replaced`,
-   `should_write_nothing_when_the_address_is_not_host_and_port`.
+   `should_write_nothing_when_the_address_is_not_host_and_port`. One that stops half way keeps the former file whole:
+   `should_keep_the_former_file_when_the_new_one_is_written_only_in_part`. A link in the place of the temporary file is not
+   followed: `should_not_write_through_a_link_when_one_has_the_name_of_the_temporary_file`. An IPv6 address and the port
+   65535 come back as written: `should_give_back_the_address_when_it_is_ipv6_with_the_highest_port`.
 9. After `RemoveRuntime` and `Close` only the lock file is left, and a second `RemoveRuntime` is no error.
    `should_remove_runtime_file_when_shutdown_completes`
 10. A closed handle changes no runtime file. `should_leave_runtime_file_alone_when_handle_is_closed`
 11. The directory comes from the flag, then `SIGNALBOX_HOME`, then the home directory, is absolute, and resolving creates
     nothing. Unit: `should_prefer_flag_then_environment_then_home_when_directory_is_resolved`,
-    `should_return_error_when_there_is_no_home_directory`
+    `should_return_error_when_there_is_no_home_directory`. A path that begins with `~` is refused, and `./~` is not:
+    `should_refuse_the_path_when_it_begins_with_a_tilde`,
+    `should_accept_a_directory_named_tilde_when_the_path_says_so`.
 12. A missing, unreadable or malformed runtime file means "no runtime file".
     `should_report_no_runtime_file_when_it_is_malformed`. A member that the reader does not know does not make it
-    malformed: `should_ignore_members_when_the_reader_does_not_know_them`.
+    malformed: `should_ignore_members_when_the_reader_does_not_know_them`. The reader waits for nobody and reads no more
+    than 16 KiB: `should_report_no_runtime_file_at_once_when_it_is_a_named_pipe`, which has a deadline of five seconds, and
+    `should_read_only_the_first_16_kib_when_the_file_is_larger`.
 13. A path outside the temporary directory fails the test that has the guard, and nothing is created there.
     `should_fail_test_run_when_resolved_directory_is_outside_the_temp_root`. The guard of an outer test holds again when
-    an inner one ends: `should_guard_the_outer_directory_again_when_an_inner_test_ends`.
+    an inner one ends: `should_guard_the_outer_directory_again_when_an_inner_test_ends`. Only tests set the guard or import
+    a package below `internal/testutil`. Unit, in `internal/testutil/homeguard`:
+    `should_find_no_use_outside_of_tests_when_the_repository_is_scanned`.
 14. No test listens on or dials port 4310, and none touches the real home directory. Check: read the tests; run the
     compiled tests with a `HOME` of their own and see that it stays empty.
 15. The package builds with cgo off for Linux and macOS.
@@ -172,6 +198,7 @@ Commands, from the repository root:
 
 - `go test -race ./internal/datadir/...`
 - `go test -race -tags=integration ./internal/datadir/...`
+- `go test -race ./internal/testutil/homeguard`
 - `GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build ./internal/datadir/...`
 - `make test` and `make test-nocgo`
 - `make fmt-check` and `make vet`
