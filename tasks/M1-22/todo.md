@@ -43,7 +43,9 @@ Out of scope: section 5 of the spec names the owner of each item.
 - [x] Break each rule in a copy; the marker run; project checks
 - [x] Independent review and its fixes
 - [x] Move the lists to M1-52 and the required checks to M1-53; run everything on what is left
-- [ ] Verification of the three parts, by an agent that wrote none of them
+- [x] Verification of the three parts, by an agent that wrote none of them: three important findings and three nits
+- [x] The fixes of these findings
+- [ ] A look at the fixes, by an agent that wrote none of them
 - [ ] Merge into `develop`, directly followed by M1-52 and M1-53
 
 ## Acceptance criteria
@@ -99,6 +101,17 @@ For the review, against the code before each fix, exit 1:
    added before the commit). Among them `repository_without_a_host`: `complaint = "", reason "", exit code 0; want a
    reason about "--repo" and a failure`
 
+For the verification, against the code before each fix, exit 1:
+
+1. V-1, commit `7a978ca`: 22 rows of `TestCallSites`, among them
+   `should_report_the_parameter_when_another_package_gives_the_name`: `call sites = [], want ["internal/a/a.go:5"]`, and
+   the same for a field and for an alias of `proc.Spec`
+2. V-2, commit `81b9c7d`: four rows of `should_fail_the_test_when_a_call_breaks_a_rule`, among them `query_from_a_file`:
+   `complaint = "", reason "", exit code 0; want a reason about "=@" and a failure`
+3. V-6 (c), commit `cef0db6`: `should_report_a_failed_call_when_the_probe_has_no_clear_answer`: `error = <nil> (<nil>),
+   want an Error of the kind "unreadable" with a method`. With it the exit code that M1-53 needs, against a stub that says
+   0: `should_give_the_exit_code_to_the_reader_when_gh_has_ended`: `exit code = 0, <nil>; want 1`
+
 ## Green run
 
 The same commands with `-race`, exit 0:
@@ -108,32 +121,37 @@ The same commands with `-race`, exit 0:
    added with the code showed a mistake first: the host was lowered before its check, and the Kelvin sign became a `k`.
    The check comes first now. A test of a large answer wrote 8 MiB and took two seconds for each method; it now sets a
    small cap.
-3. After each fix of the review: `ok` for all three packages, both tiers.
+3. After each fix of the review and of the verification: `ok` for all three packages, both tiers.
 
 ## Each rule broken in a copy
 
 A script outside the repository changed one rule at a time in a copy of the module and ran both tiers of the three
 packages, each run with a temporary directory of its own. The unchanged copy passed first. The PATH of the runs held Go
-and the marker program below, and no real `gh`. There are three lists: 190 changes of the implementer, 18 of the reviewer
-and 67 of the fixer to what the fixes added. On this part alone, at `d91cff2`:
+and the marker program below, and no real `gh`. There are four lists: 190 changes of the implementer, 18 of the reviewer,
+67 of the first fixer, and those of the second one to what the fixes of the verification added. On this part alone, with the
+code of `98cb2d6`:
 
 | List | Changes that apply here | A test fails |
 |---|---|---|
 | Implementer | 114 | 114 |
-| Reviewer | 11 | 9 |
-| Fixer | 49, one of them only for the core: a null member is accepted | 48 |
+| Reviewer | 11 | 10 |
+| First fixer | 49, one of them only for the core: a null member is accepted | 48 |
+| Second fixer | 23 | 22 |
 
-The others are about files of M1-52 and M1-53, or the text they change is gone. `tasks/M1-53/todo.md` has the run on the
+The others are about files of M1-52 and M1-53, or the text they change is gone. 15 entries of the first three
+lists were rewritten to the text that has the same rule now. `tasks/M1-53/todo.md` has the run on the
 whole. These three go unnoticed and stay:
 
 | Change | Why it stays |
 |---|---|
 | Reviewer: the words of a rate limit count only beside a non-zero exit code | No rule says which kind an unreadable answer with exit code 0 and such words has |
-| Reviewer: an end by a signal counts as no answer | No rule names a signal. The JSON decides, and a cut one is unreadable. |
-| Fixer: the scan leaves out a directory that it cannot read | The walk reads the same directory again and gives the error itself |
+| First fixer: the scan leaves out a directory that it cannot read | The walk reads the same directory again and gives the error itself |
+| Second fixer: a call with a literal and more arguments counts as a conversion | A conversion has one argument, so no such code compiles |
 
 - 12 of the implementer's changes got past the tests at first. Commit `be6387f` adds what was missing for them. 5 of the
   fixer's did, and `37f6dfd` adds a row for each. The same changes then failed a test.
+- The change "an end by a signal counts as no answer" of the reviewer went unnoticed until the verification. The spec has a
+  rule for it now, and a test. One of the second fixer's changes got past too, and `98cb2d6` adds a row for it.
 - The reviewer's finding R-5 named two more, which are with the parts that they belong to.
 
 ## Review
@@ -150,23 +168,42 @@ R-5 in `tasks/M1-52/todo.md`.
 | R-6: the fake accepts calls that name no repository or host | nit | fixed in `be6c770`: a table of the commands, flags and fields of section 6.3; everything else is refused | Red run above. `docs/testing.md` says what is not checked. |
 | R-8: the spec leaves the configuration of `gh` out | nit | fixed in `spec.md` section 1, and the package comment. Sections 2.2 and 6 of the area spec claim no more than they should and were left alone. | `gh config --help`, read with an empty configuration, lists `api_host` and `http_unix_socket` |
 
+## Verification
+
+An independent agent verified the three parts on 2026-12-27, at `f1015dd`, `94b92e3` and `fe0298d`. The orchestrating
+session decided how each finding is settled.
+
+| Finding | Severity | Action | Evidence |
+|---|---|---|---|
+| V-1: a tool or a `Spec` that a second package takes, and that a third one names, gets past the scan | important | fixed: every use of the type `proc.Tool` is reported but the conversion of a literal, and each type that is declared as `proc.Spec` or as a pointer, list or map of it. A directory named like a test file is looked at too. | Red run above. A scratch copy with the reported and the missed forms compiled, and the scan gave what `spec.md` says. The scan for git reports nothing in `ghrun`. |
+| V-2: the fake answers a value that `gh` reads from a file | important | fixed: `=@` is refused in every argument | Red run above. The help pages of `gh api`, `gh pr list`, `gh pr view` and `gh auth status` name a file, among the flags that the fake takes, for `--field` alone. |
+| V-3: a failed call without `errors` reads as "nothing is required" | important | fixed in M1-53; the exit code reaches the reader here | `tasks/M1-53/todo.md` |
+| V-4: a commit list with more than one entry | nit | fixed in M1-53 | `tasks/M1-53/todo.md` |
+| V-5: a list of 100 checks can be a cut one | nit | said in M1-52 where a caller reads it | `tasks/M1-52/todo.md` |
+| V-6 (a): `Probe` does not refuse the zero identity when there is no `gh` | nit | the comment and section 2.1 say what happens | `should_report_absent_when_there_is_no_gh_and_no_identity` |
+| V-6 (b): a signal after a whole answer | nit | the comment and section 3 say that it counts as an exit code | `should_read_the_answer_when_a_signal_ended_gh` |
+| V-6 (c): null for a host reads as a logout | nit | fixed: unreadable, like null for `hosts` | Red run above |
+
+In the rows of the scan where one file only brings the import, that file has another declaration now, one that is not
+reported itself. So each row still shows one rule, and no expected value of an earlier row changed.
+
 ## The real `gh` never starts
 
-- The implementer did not run the real program, neither in a test nor by hand. The reviewer and the fixer read its help
-  pages, with an empty configuration directory and no token variable.
+- The implementer did not run the real program, neither in a test nor by hand. The reviewer, the verifier and the fixers
+  read its help pages, with an empty configuration directory and no token variable.
 - A program named `gh` that writes a marker file and ends with 97 was put first on the `PATH`. Called by hand it wrote the
   marker. Then `go test -race -count=1 -tags=integration ./...` ran for the whole module with that `PATH`: exit 0 and no
   marker.
 - The proof can fail: with the change "the fake does not replace the PATH" in the copy, the marker was written 67 times.
-- On this part alone, at `d91cff2`, every check below ran with such a program first on the `PATH`: no marker. With the
-  change above it was written 37 times.
+- On this part alone, at `d91cff2` and again at `98cb2d6`, every check below ran with such a program first on the `PATH`:
+  no marker. With the change above it was written 37 times.
 
 ## Checks
 
-On this part alone, at `d91cff2`, on linux/amd64, all exit 0: `go build ./...`, `CGO_ENABLED=0 go build -o /dev/null
-./cmd/signalbox`, `make ci`, `make test`, `make test-nocgo`, `go test -race -count=15 -tags=integration` for the three
-packages, and `GOOS=darwin GOARCH=arm64 go vet -tags=integration` for them. After the first removal, `c94f97f`, `go
-build`, `go vet` and both tiers of the three packages under the race detector exit 0 too.
+On this part alone, at `98cb2d6`, on linux/amd64, all exit 0: `go build ./...`, `CGO_ENABLED=0 go build -o /dev/null
+./cmd/signalbox`, `make ci`, which has `make test` in it, `make test-nocgo`, `go test -race -count=10 -tags=integration`
+for the three packages, and `GOOS=darwin GOARCH=arm64 go vet -tags=integration` for them. After the first removal,
+`c94f97f`, `go build`, `go vet` and both tiers of the three packages under the race detector exit 0 too.
 
 These print nothing: `gofmt -l cmd internal tools`, `git diff --stat develop...HEAD -- go.mod go.sum`, `git diff --check
 develop...HEAD`, `git status --porcelain`.
@@ -181,16 +218,17 @@ By `wc -l`, with comments and blank lines, against `develop`:
 
 | Part | Lines |
 |---|---|
-| Production code: `decode.go` 36, `error.go` 39, `host.go` 172, `identity.go` 48, `runner.go` 96 | 391 |
-| Only tests import it: `fakegh.go` 190, `program.go` 257, `toolscan.go` 178 | 625 |
+| Production code: `decode.go` 36, `error.go` 40, `host.go` 175, `identity.go` 48, `runner.go` 97 | 396 |
+| Only tests import it: `fakegh.go` 190, `program.go` 258, `toolscan.go` 235 | 683 |
 | Canned answers, those for M1-52 and M1-53 included | 163 |
-| Tests | 1,190 |
-| `docs/testing.md` | 21 |
+| Tests | 1,367 |
+| `docs/testing.md` | 24 |
 
 ## Deviations
 
-- Size, and the split above. The whole has 893 lines of production code by `wc -l` after the fixes, 874 before them. M1-52
-  brings 279 of them and M1-53 223.
+- Size, and the split above. The whole had 893 lines of production code by `wc -l` after the fixes of the review, 874
+  before them. `tasks/M1-52/todo.md` and `tasks/M1-53/todo.md` have the count of their parts.
+- The reader of an answer has one more parameter, the exit code. It is for M1-53, and the core itself does not use it.
 - The first commit holds this file beside the spec, not the spec alone.
 - The tests in `be6387f` came after the code they check. A broken copy showed each of them failing. The same holds for
   the five rows that the fixer added last.
@@ -208,7 +246,9 @@ The area spec was followed.
 - M1-16: `toolscan.CallSites(toolscan.Repository(t), toolscan.Tool{Constant: "Git", Program: "git", Runner: ...})`, as in
   `scan_test.go` of `ghrun`. It exempts only the directory of the runner, not those below it, and tests. Helpers under
   `internal/testutil` count. In a package that imports `internal/proc` every literal `"git"` is reported, also one that
-  is no program, and so is each conversion of a variable to `proc.Tool`.
+  is no program, and so is each use of the type `proc.Tool` but the conversion of a literal. A runner needs none: it
+  takes a `proc.Spec` in its fields and parameters, which is not reported. A type that is declared as `proc.Spec` is. The
+  scan for `gh` looks at the git runner too, and the other way round.
 - M1-17: make the identity with `ghrun.NewIdentity`, store what `Host()`, `Owner()` and `Name()` return, and store no
   identity when it gives an error. The error names the part and never its value, so it can be logged.
 - M1-23: depends on M1-52 in place of this task. Build the identity from the stored row with `NewIdentity` too.
@@ -233,10 +273,9 @@ The area spec was followed.
 
 ## Last verified state
 
-`d91cff2`: every check above. The commit after it changes this file only. An independent verification of the three parts
-follows.
+`98cb2d6`: every check above. The commit after it changes this file only.
 
 ## Next action
 
-The verification. Then the orchestrating session merges this branch, `feat/gh-pull-lists` and `feat/gh-required-checks`
-into `develop`, in this order. M1-23 comes next.
+A look at the fixes of the verification. Then the orchestrating session merges this branch, `feat/gh-pull-lists` and
+`feat/gh-required-checks` into `develop`, in this order. M1-23 comes next.
