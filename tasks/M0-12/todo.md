@@ -24,7 +24,7 @@ Routine: documentation only. No code, schema, interface or dependency changes. T
 ## Out of scope
 
 - Field tables (M0-10), routes (M0-11), tables and columns (M0-13), git commands (M0-15), stale and offline timing (M2-18), holds and Kill (M2-01), any Go code.
-- `spec.md`: read, not changed.
+- `spec.md`: the first version read it only. The review made five small changes necessary (see Deviations).
 
 ## Plan
 
@@ -35,6 +35,7 @@ Routine: documentation only. No code, schema, interface or dependency changes. T
 - [x] Write ADR-0006 and ADR-0007
 - [x] Green run, defect run, the commands of the card, the record checks, the `spec.md` checks
 - [x] Commit
+- [x] Independent review: 14 findings checked, corrected and recorded under Review
 
 ## Acceptance criteria
 
@@ -93,18 +94,63 @@ Facts probed in temporary repositories with git 2.56.1 and SQLite 3.54.1: `lifec
 - The card says a duplicate registration is refused. M1-17 returns the existing repository. `lifecycle.md` follows M1-17; there is no second row either way.
 - The card calls the remote configurable. No request type has a member for it, so V1 uses `origin`.
 - `tool_activity` also comes from PostToolUseFailure, as M2-46 says; the card lists three hook events.
-- `lifecycle.md` is about 600 lines; the card estimated 310. The turn table, 25 examples and the hand-over make the difference.
+- `lifecycle.md` is 732 lines; the card estimated 310. The turn table, 33 examples, the turn sequences and the hand-over make the difference.
+- `spec.md` is changed in five places after the review, because the two documents would contradict each other at the gate: the meaning of `TaskCard.branch` (7.3), the rule for the cost of a card (7.3), and three sentences that repeat that rule (4.2, 4.3, 13.2). No type, field, owner or enum changes, and the parts written by a script are untouched.
+- D-06 names the path in the key of a card. TI-11 lets the path of an unfinished card change when its branch moves to another worktree. The id stays.
+
+## Review
+
+An independent reviewer examined `3be1ca2` and `ba99e92`: 1 blocking, 12 important, 1 nit. All 14 are valid. I declined none and deferred none.
+
+| Id | Severity | Action | Evidence |
+|---|---|---|---|
+| R-1 | BLOCKING | Fixed: SE-9, section 4.3, CW-4, SE-5, `spec.md` 7.3 | Reproduced in SQLite with one session on `main`, `feat/x`, `main`, `feat/y`. Old rule: `feat/x` nothing, `feat/y` 6.00 USD. New rule: 3.00 and 1.50 USD, and the parts add up to the total. |
+| R-2 | IMPORTANT | Fixed: 6.1, 7.2, 8, 13 | A blocked prompt sends no event. After an answer that ends a turn the daemon sends `interrupt`; what Claude Code sends then is open until spike S4. |
+| R-3 | IMPORTANT | Fixed: end table of 4.1, E-30, 13 | `interrupt`, `stop_failure`, a closing `prompt_submitted` and a SessionStart of the parent end its subagent sessions. The last one is not in the finding: a resume after a killed process has the same effect. |
+| R-4 | IMPORTANT | Fixed: 7, 7.1, 7.4 | Reproduced by replaying 7.4 under both old readings. "Only the prompt writes": the missed prompt ends `running`. "Every tool event writes": a report of P1 during P2 ends `running`. |
+| R-5 | IMPORTANT | Fixed: 1.7, TI-9, E-26 | git 2.56.1 lists a hand-deleted worktree with its branch and `prunable`; a locked one has no such mark. |
+| R-6 | IMPORTANT | Fixed: TI-3, TI-5, TI-7, E-27 | git reports the main worktree in a stopped rebase as `detached` only. The rule needs no stored value now, and no canceled card stays behind. |
+| R-7 | IMPORTANT | Fixed: TI-1, `spec.md` 7.3, 14 (M1-18, M1-23) | `spec.md` said "Null for a detached HEAD". |
+| R-8 | IMPORTANT | Fixed: TI-11, TI-12, E-28, ADR-0006 | git keeps the branch in `worktree move`. The card now follows its branch, so there is no second card to choose from. |
+| R-9 | IMPORTANT | Fixed: SE-7, 6.1, E-31, 6.5 | No `session_start` for a runner; M2-06 sends `session_end` for the session it replaces. |
+| R-10 | IMPORTANT | Fixed: first row of 3.2 | A check evaluates the table for every combination of the three members. Before: one had no row and one contradicted `spec.md` 8.1. |
+| R-11 | IMPORTANT | Fixed: CW-2, CW-7, CW-8, 4.2, 14 | A path that is gone cannot be resolved (checked). A failed list gives "unknown" and not "not registered". |
+| R-12 | IMPORTANT | Fixed: heartbeat row of 7.2, 7.3, 7.4 | Replay with the old row: `queued`, then `heartbeat` ends `running`. The new row needs the stored value `reported_stage`. |
+| R-13 | IMPORTANT | Fixed: marks in the text, 12 | The draft rule, the cost, the ends of runner and subagent sessions and the order of SE-5 have rows, and so have the defaults these corrections add. |
+| R-14 | NIT | Fixed: 9.2, 9.4, ADR-0007 | Both tables say that the first row that applies decides. |
+
+Found while correcting, and corrected as well: the awaiting-input item would have opened on a held card, whose session cannot take a prompt (9.4). A card of the default branch with a hold stays listed (9.2).
+
+Red run, 2026-12-26 21:17 PST, on the committed text and before any edit: `check_review.py`, a second script in the session's scratch directory with one check per finding, 0 of 14 pass. R-1 and R-4 failed there only because their tables did not exist; the replays in the table above show the wrong results themselves. One check had a mistake of its own: it took the wrong row of 9.4 for the session end. I corrected the row it looks for.
+
+Green run, 2026-12-26 21:20 PST, on the corrected text:
+
+| Check | Result |
+|---|---|
+| `check_review.py` | 14 of 14 |
+| `check_lifecycle.py` | 15 of 15 |
+| Defect run, now 36 planted defects | 36 caught; the unchanged copy passes |
+| The 29 checks of M0-10 on the changed `spec.md` | 29 pass |
+| The commands of the card, the checks of `docs/adr/README.md` | As before: three files listed, nothing else printed |
+| `gofmt -l`, `go vet`, `go build`, `go test -race -count=1 ./...`, the build without cgo, `make fmt-check test-integration test-nocgo` | Pass |
+
+Not covered: most checks for R-2, R-3, R-5 to R-9, R-11 and R-13 look for the rule in the text. They do not prove that the rule is right.
 
 ## Follow-ups for other tasks
 
-`lifecycle.md` section 14 lists what other tasks take from it. Two entries change what a card says today:
+`lifecycle.md` section 14 lists what other tasks take from it. These entries change what a card or a draft says today:
 
+- M0-13, whose draft is being written at the same time: the cost of a card is the sum of the increases of its spend events, not the newest counters of the sessions attached now. When a purge removes the earlier events of a session that moved to another repository, the next increase must stay right. Shown in SQLite: with stored counters only, 3.00 USD becomes 4.00 USD. New stored value: `reported_stage`.
+- M2-20 reads the latest cumulative row of the task. It has to read the cost of section 4.3.
+- M1-18 records a detached HEAD with a null branch and does not list the enumeration for the resolver. M2-45 has to run it.
+- M1-23 skips detached worktrees. A card that keeps its branch by TI-5 is still polled.
+- M2-49 has to send `interrupt` after an answer that ends a turn. M2-39 has to give the answer to a gating event when the resolver says "unknown".
 - M2-71 refuses "mark done" while an escalation is open. The awaiting-input item has to be an exception, or a card whose session was killed while idle cannot be closed.
 - M1-18 keys a detached worktree by its path. A worktree that detaches from a branch has to keep its card, or a stopped rebase cancels it.
 
 ## Last verified state
 
-The three documents are committed on `docs/spec-identity-lifecycle`. I ran the checks above myself. An independent review and a verification follow; whoever applies their findings records the results here.
+2026-12-26 21:20 PST. The corrections of the review are committed on `docs/spec-identity-lifecycle`, and all checks listed under Review pass on that text. A verification of the corrections by somebody else has not happened yet.
 
 ## Open decisions
 
@@ -114,7 +160,10 @@ For the owner at gate M0-18. All defaults are in `lifecycle.md` section 12; thes
 2. Finished cards are listed for 7 days.
 3. A runner that is finished reports `queued`, or `ReportedStage` gets an `idle` value before M1-05.
 4. V1 has no action that reopens a card marked done by mistake.
+5. What a session spent stays with the card it was spent on. This replaces the sum that `spec.md` had.
+6. A draft pull request moves a card to In Review.
+7. A card follows its branch when the worktree moves, so the path in the key of D-06 can change.
 
 ## Next action
 
-Review the branch against the card, then merge it into `develop`. After the merge M0-15 can start from `lifecycle.md` section 14.
+Verify the corrections against the findings, then merge the branch into `develop`. Give the entry for M0-13 above to that task before its draft is committed. After the merge M0-15 can start from `lifecycle.md` section 14.
