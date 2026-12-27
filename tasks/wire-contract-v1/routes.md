@@ -326,9 +326,11 @@ and none of the response headers of the security baseline. The list can change w
 answer that is not JSON as a generic failure. `tasks/M0-28/spec.md` has the requests that were run, with the header limit
 of the daemon.
 
-The second: once the daemon drains, a request on an open connection gets no answer and the connection closes. A client
-treats that like `SHUTTING_DOWN`. The third: a stream that has started cannot answer an error any more. It ends, and the
-client connects again.
+The second: once the daemon drains, a request that arrives on an open connection gets no answer and the connection
+closes. A client treats that like `SHUTTING_DOWN`. A request that still runs at the deadline of the shutdown is cut in
+the same way, and its action may have happened. A client cannot tell the two apart, so it repeats the request with the
+same idempotency key (`spec.md` section 3.2). The third: a stream that has started cannot answer an error any more. It
+ends, and the client connects again.
 
 ## 5. Error codes
 

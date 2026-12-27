@@ -48,6 +48,7 @@ Inside the package the later tasks use the row type and `writeError`.
 |---|---|---|
 | Time to read the headers | 5 s | Finding V2-23, "about 5 s" |
 | Idle connection | 2 minutes | This task's choice. A page that polls or loads assets keeps its connection, and a closed laptop does not hold one for long. |
+| Header values | 500, `Host` included | The default of `net/http` in Go 1.27 (`Server.MaxHeaderValueCount`), left as it is. No client of the contract comes near it. |
 | Header size | 64 KiB | This task's choice. A browser sends the cookies of every program on the same host name, whatever its port, so a developer's browser can send more than a few KiB. `net/http` adds 4 KiB of its own to the limit. |
 | Default write deadline | 90 s from the arrival of the request | This task's choice, see the next section |
 | Server-wide write timeout | None | Finding V2-23: it would end every stream and long poll |
@@ -135,6 +136,7 @@ Answers of `net/http` itself have no envelope and no `X-Request-Id`. Run on Go 1
 |---|---|
 | A header block of up to 67 KiB | Passes |
 | One of 68 KiB and more | 431, `text/plain` |
+| More than 500 header values, `Host` included, whatever their size | 431, `text/plain` |
 | A malformed header; no `Host` in HTTP/1.1 | 400, `text/plain` |
 | `OPTIONS *` | 400 without a body, from the router, after the middleware. So M0-29 checks its `Host`. |
 | An unknown `Transfer-Encoding` | 501, `text/plain` |

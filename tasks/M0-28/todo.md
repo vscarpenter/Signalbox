@@ -138,10 +138,11 @@ unchanged control passed before and after each run.
 - Two earlier runs, with 102 and 107 changes, had found two gaps of this part, which are closed: `New` installs no
   handler, after which `net/http` would serve its global router, and the stack in the message of the 500.
 - By the fixer, on the whole: 19 changes to what the fixes added, and a test failed for each.
-- By the reviewer, on the whole: 32 changes, of which 12 went unnoticed. After the fixes 7 do. `tasks/M0-51/todo.md`
-  has the last run and says why these 7 stay.
+- By the reviewer, on the whole: 32 changes, of which 12 went unnoticed. After the fixes 7 did, and since a test row
+  that M0-51 brings 6 do. `tasks/M0-51/todo.md` has the last run and says why these 6 stay.
 - By the fixer, on this part alone (`bd46244`): those of the changes above that apply here, 86 of them. 82 fail a
-  test. 4 go unnoticed, and all 4 are among the 7.
+  test. 4 go unnoticed here: 3 are among the 6, and the test of the fourth, a status that counts before it is sent,
+  comes with M0-51.
 
 ## Review
 
@@ -220,6 +221,8 @@ release. No browser and no real client has talked to the server yet.
 - M2-62: a purge can take longer than the default write deadline of 90 s and may have to clear it.
 - M2-65, the first run on macOS (from general knowledge, not run): 127.0.0.2 gives `EADDRNOTAVAIL`, which the test
   accepts, and a busy port is `EADDRINUSE`.
+- M0-38 and M2-39: a client that sends its whole body before it reads does not see a 413 above 256 KiB, because
+  `net/http` closes the connection after 500 ms. The client of Go and curl do see it; no browser was tried.
 - An ordinary handler has to bound its work below 90 s, because the deadline cuts the answer and does not end the
   handler.
 
@@ -230,9 +233,13 @@ release. No browser and no real client has talked to the server yet.
 
 ## Last verified state
 
-`bd46244`, the removal. The fixer ran the checks and the trials above on it. The commit after it changes only this file.
-The review read the whole before its fixes. Nobody but the fixer has read the fixes and the split yet.
+`78d1f2c`, verified on 2026-12-27 together with M0-51 by an Opus agent that wrote no part of them. Verdict: pass. 34 of 35
+criteria pass, all 14 findings of the review are fixed, and both merges into `develop` pass `make ci` and
+`make test-nocgo` in a clone. The 35th is unverified: no test ran on macOS or with a release of Go other than 1.27.5.
+Four minor points, all in texts. Three are taken up in this commit and in the last one of M0-51. The fourth stays: a
+comment in `errors.go` speaks of headers that the middleware sets, and the first one comes with M0-51, which merges
+directly after this task. Nobody else has read the commit with these texts.
 
 ## Next action
 
-A verification of both parts by an agent that wrote no part of them. Then both merges into `develop` and one push.
+The orchestrating session merges this branch and M0-51 into `develop` and pushes once. M0-29 comes next.
