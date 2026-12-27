@@ -17,7 +17,8 @@ closed, and a check that is left out could be the failed one.
 ## 1. Goal
 
 M1-23 and M1-24 get the open, the merged and one single pull request of the pinned repository as typed values, or an
-error, and never a list that is shorter than what GitHub said without a sign of it.
+error, and never a list of pull requests that is shorter than what GitHub said without a sign of it. The checks of one
+pull request are the exception: `gh` cuts them at 100, and only the length shows it (section 4).
 
 ## 2. Inputs and outputs
 
@@ -48,6 +49,8 @@ Beside those of M1-22:
 | Case | Result |
 |---|---|
 | `statusCheckRollup` is null or empty | An empty list of checks |
+| `statusCheckRollup` has 100 checks | Given as it is. The query text inside `gh` 2.106.0 asks for the first 100 checks of a pull request, so the list can be a cut one, and a failed check after it would not show. The caller has to take 100 checks for a cut list (M1-24). |
+| `gh` ends with a failure and prints a whole list or pull request | An answer, by section 6.1 of the area spec. So an empty list of checks in it does not prove that there is none. No real answer of this form is known. The row "CI" of section 7.3 of the area spec is `missing` for an empty list and blocks, so nothing passes by it. |
 | A pull request in one of the lists lacks a member, or has a number below 1, a head that is no object id, no branch or no creation time | The whole answer is unreadable: a shorter list would look whole. |
 | A pull request in the merged list has no time of its merge or update | The same |
 | A member that was asked for is null | Unreadable, except for the owner of the head, the author, the merging login, `mergedAt` and `closedAt` of H5, and the checks: there null says that GitHub knows none. |
@@ -67,7 +70,7 @@ Beside those of M1-22:
 |---|---|
 | Which checks are required, H6 | M1-53, on the branch after this one |
 | Matching, links, the order and the covered period of merges | M1-23 |
-| Meaning of check states, the newest run of a name, the cut of a list of checks | M1-24 |
+| Meaning of check states, the newest run of a name, what a list of 100 checks means | M1-24 |
 | Comparing the names of the members with a real answer | The owner, at gate M1-47 |
 
 ## 6. Data-loss recovery
@@ -90,6 +93,6 @@ Rollback: revert the merge of M1-53 first, then the one of this task.
 
 ## 8. Verification steps
 
-1. `git diff c94f97f HEAD -- '*.go'` prints nothing on this branch: the revert brought back the code that was reviewed
-   and fixed, without the part of M1-53.
+1. `git diff c94f97f e498e1b -- '*.go'` prints nothing: the revert brought back the code that was reviewed and fixed,
+   without the part of M1-53. What came after it is in the notes under "Verification".
 2. The steps of section 8 of `tasks/M1-22/spec.md` pass on this branch.

@@ -62,6 +62,8 @@ type Account struct {
 // OpenPullRequest is an entry of the open list.
 type OpenPullRequest struct {
 	PullRequest
+	// Checks has at most 100 entries, because gh asks GitHub for no more. A list
+	// of 100 can be a cut one, and nothing else says so.
 	Checks []Check `json:"statusCheckRollup"`
 }
 
@@ -87,7 +89,7 @@ type PullRequestDetail struct {
 	MergedAt time.Time        `json:"mergedAt"` // zero unless it was merged
 	MergedBy Account          `json:"mergedBy"`
 	ClosedAt time.Time        `json:"closedAt"` // zero while it is open
-	Checks   []Check          `json:"statusCheckRollup"`
+	Checks   []Check          `json:"statusCheckRollup"` // can be cut, as in OpenPullRequest
 }
 
 // PullRequestState is a state as GitHub names it.
