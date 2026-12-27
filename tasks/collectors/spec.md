@@ -732,7 +732,7 @@ An origin that changed keeps the pinned identity: polling goes on for the reposi
 | Working directory | The data directory, never a repository |
 | Values | In the form `--flag=value`. Pull request numbers are positive integers. |
 | Placeholders | `{owner}`, `{repo}` and `{branch}` of `gh api` are never used; they resolve from the current directory. |
-| Answer | The JSON fields, never the exit code: valid JSON with a non-zero exit is an answer. An answer without the fields asked for is a failed call; for H2 see section 6.8. Cut output is an error. |
+| Answer | The JSON fields, never the exit code: valid JSON with a non-zero exit is an answer. What an answer says is not there (no pull request, no check, no merge beyond a merged list that is below its limit) is believed only when `gh` ended with exit code 0; otherwise H3, H4 and H5 are failed calls, and H6 leaves that pull request unknown. An answer without the fields asked for is a failed call; for H2 see section 6.8. Cut output is an error. |
 | Tokens | Never read, passed or stored. `--show-token` and `gh auth token` are never used. |
 | Writes | None. Signalbox changes nothing on GitHub in V1. |
 

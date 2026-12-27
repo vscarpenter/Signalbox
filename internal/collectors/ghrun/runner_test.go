@@ -34,6 +34,27 @@ var methods = map[string]method{
 		fakegh.Canned("rate_limit.json"),
 		[]string{"resources", "graphql", "limit", "remaining", "reset"},
 	},
+	"OpenPullRequests": {
+		func(ctx context.Context, r *Runner, repo Identity) (any, error) { return r.OpenPullRequests(ctx, repo) },
+		fakegh.Canned("open_pull_requests.json"),
+		[]string{"number", "url", "headRefName", "headRefOid", "headRepositoryOwner", "isCrossRepository", "isDraft",
+			"author", "createdAt", "statusCheckRollup", "__typename", "status", "conclusion", "startedAt", "context", "state"},
+	},
+	"MergedPullRequests": {
+		func(ctx context.Context, r *Runner, repo Identity) (any, error) {
+			return r.MergedPullRequests(ctx, repo)
+		},
+		fakegh.Canned("merged_pull_requests.json"),
+		[]string{"number", "url", "headRefName", "headRefOid", "headRepositoryOwner", "isCrossRepository", "isDraft",
+			"author", "createdAt", "updatedAt", "mergedAt", "mergedBy"},
+	},
+	"PullRequest": {
+		func(ctx context.Context, r *Runner, repo Identity) (any, error) { return r.PullRequest(ctx, repo, 12) },
+		fakegh.Canned("pull_request.json"),
+		[]string{"number", "url", "state", "isDraft", "headRefName", "headRefOid", "headRepositoryOwner",
+			"isCrossRepository", "author", "createdAt", "mergedAt", "mergedBy", "closedAt", "statusCheckRollup", "__typename",
+			"status", "conclusion", "startedAt"},
+	},
 }
 
 func TestMethodTable(t *testing.T) {
@@ -52,6 +73,18 @@ func eachMethod(t *testing.T, name string, test func(t *testing.T, m method)) {
 	for methodName, m := range methods {
 		t.Run(name+"/"+methodName, func(t *testing.T) { test(t, m) })
 	}
+}
+
+// mergedInAnswer is how many pull requests the good merged list has. With this
+// limit the list does not say that there is no other merge.
+const mergedInAnswer = 2
+
+// withoutGaps gives a check to each pull request of a good answer that has none.
+// With the limit above the answer then says of nothing that it is not there, so
+// it counts also when gh ended with a failure.
+func withoutGaps(answer string) string {
+	check := `"statusCheckRollup": [{"__typename":"StatusContext","context":"x","state":"PENDING"}]`
+	return strings.NewReplacer(`"statusCheckRollup": []`, check, `"statusCheckRollup": null`, check).Replace(answer)
 }
 
 func identity(t *testing.T) Identity {
@@ -105,6 +138,7 @@ func TestDefaultOptions(t *testing.T) {
 	t.Run("should_have_the_values_of_the_collectors_spec_when_nothing_else_is_said", func(t *testing.T) {
 		want := Options{
 			Dir: "/data", Timeout: 30 * time.Second, MaxOutputBytes: 8 << 20, MaxErrorBytes: 64 << 10,
+			OpenListLimit: 100, MergedListLimit: 100,
 		}
 		if got := DefaultOptions("/data"); got != want {
 			t.Errorf("options = %+v, want %+v", got, want)
@@ -153,7 +187,8 @@ func TestSpec(t *testing.T) {
 			got, fromCaller = spec, ctx.Value(key{})
 			return proc.Result{}, nil
 		}
-		r.options = Options{Dir: "/d", Timeout: 7, MaxOutputBytes: 8, MaxErrorBytes: 9}
+		r.options = Options{Dir: "/d", Timeout: 7, MaxOutputBytes: 8, MaxErrorBytes: 9,
+			OpenListLimit: 1, MergedListLimit: 1}
 		m.call(context.WithValue(t.Context(), key{}, true), r, identity(t))
 
 		if fromCaller != true {
@@ -208,11 +243,14 @@ func TestAnswer(t *testing.T) {
 	})
 	eachMethod(t, "should_read_the_answer_when_a_signal_ended_gh", func(t *testing.T, m method) {
 		endedBySignal := func(output string) *Runner {
-			return stubRunner(func(spec proc.Spec) (proc.Result, error) {
+			r := stubRunner(func(spec proc.Spec) (proc.Result, error) {
 				return proc.Result{ExitCode: -1, Stdout: []byte(output)},
 					&proc.Error{Method: spec.Method, Kind: proc.KindExitCode, ExitCode: -1, Signal: syscall.SIGTERM}
 			})
+			r.options.MergedListLimit = mergedInAnswer
+			return r
 		}
+		m.healthy = withoutGaps(m.healthy)
 		want, err := m.call(t.Context(), printing(fakegh.Answer{Stdout: m.healthy}), identity(t))
 		if err != nil {
 			t.Fatalf("read the good answer: %v", err)
