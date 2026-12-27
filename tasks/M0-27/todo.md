@@ -14,17 +14,19 @@ as on `develop` at `0800fa5`, last changed in `1282665`. The area spec of this t
 
 ## Goal
 
-`internal/redact` gives every sink one filter with an explicit, tested pattern list and a JSON walker that keeps the
-structure, so that secrets in agent-supplied text are replaced before anything is stored, streamed or logged, while
-SHAs, ids and ordinary words pass unchanged.
+`internal/redact` gives every sink one filter with an explicit, tested pattern list, so that secrets in agent-supplied text
+are replaced before anything is stored, streamed or logged, while SHAs, ids and ordinary words pass unchanged.
 
 ## Scope
 
-- `internal/redact`: the pattern list, the passes, the report, the JSON walker and the bounded walk of a tool input.
-- Its corpus, unit tests and fuzz target. Every token-shaped text is put together at run time.
+- `internal/redact`: the pattern list, the passes and the report, for plain text (`redact.go`, `patterns.go`).
+- Its corpus, unit tests and the fuzz target `FuzzRedact`. Every token-shaped text is put together at run time.
 
 ## Out of scope
 
+- The JSON walker and the bounded walk of a tool input, with their tests and the fuzz target `FuzzJSON`: M0-49, on a branch
+  stacked on this one. Deviation 1 has the reason.
+- The changes to the approved rules under "For the security baseline": M0-50.
 - Calling the filter: M0-32 (ingest), M1-10 (audit rows), M1-11 (logs), M1-28 (patches), M2-48 (tool input).
 - The class of each field: section 10 of the security baseline, applied by M0-32 and M1-09.
 - Chunked input: M3-08. Tokens of other vendors and an entropy rule: not in the approved list.
@@ -43,12 +45,12 @@ SHAs, ids and ordinary words pass unchanged.
 
 ## Acceptance criteria
 
-The 19 criteria of `tasks/M0-27/spec.md`, section 8, which has the test of each. Criterion 18, the package comment, is
-for the reviewer to read. The others have a run below.
+The criteria of `tasks/M0-27/spec.md`, section 8, which has the test of each and says which ones went to M0-49. Criterion
+18, the package comment, is for the reviewer to read. The others have a run below.
 
 ## Assumptions
 
-None is confirmed by the owner. They are in `tasks/M0-27/spec.md`, section 5, "Choices of this task".
+One, not confirmed by the owner. It is in `tasks/M0-27/spec.md`, section 5, "Choices of this task".
 
 ## Red run
 
@@ -161,10 +163,11 @@ covered, and nothing but the standard library is used. `FuzzRedact` ran for 60 s
 
 ## Deviations
 
-1. Size. The four non-test files have 569 lines, 380 without comments and blank lines. The limit is 400 lines of
-   production code and the card names the walker as the split point. It was not split: M0-32 needs both parts, the fuzz
-   target tests both, and the count without comments is under the limit. The card estimates 245. Not counted: 991 lines of
-   tests, and the Markdown of this folder.
+1. Size, and a split. The package had 587 lines of production code by `wc -l` in four files, over the limit of 400. The
+   card names the split point: the JSON walker with its tests and the fuzz test move to a follow-up task. That is M0-49, on a
+   branch stacked on this one. One commit here removes `json.go`, `toolinput.go`, their tests and two sentences about
+   documents in the comments of `redact.go`. It changes nothing else, and M0-49 starts by reverting it. A fuzz target for plain text stays here, so that each part has one. The orchestrating session
+   merges both into the local `develop`, one directly after the other, and pushes once. So no pushed state lacks the walker.
 2. A shortcut that section 9.2 of the security baseline does not name: after an unquoted value that stays, the search goes
    on at the last name in it. Without it `token=` repeated to 32 KiB took 5 to 6 s, four times as long for each doubling;
    with it 131072 bytes take 0.15 s. Text and counts are the same (criterion 15).
@@ -229,13 +232,10 @@ documents of the issuers"), and the 2.1 s that section 9.7 has for the slowest p
 
 ## For the tasks that use the package
 
-- M1-11: the rule for member names and the cut at 131072 bytes are here, unexported (`member`, `cut`, `maxRead`, `maxTail`).
-  Export what the log handler needs, so that there is one copy of the rule.
-- M1-09: `isRefused` has the characters of section 12.2, unexported.
+- All: make one `Redactor` with `New` and pass it on. The zero value and nil panic.
 - M1-28: `Report.Counts[KindPrivateKey]` and `Report.RanOut` say when to withhold a patch. The check for an end line alone is
   not here.
-- M2-42: a typed name covers a string and the strings of an array, not the members of an object.
-- M2-48: `ToolInput` takes the raw input. The hash is taken before, by the caller.
+- M1-09, M1-11, M2-42 and M2-48 use the walker. The notes for them are with M0-49.
 
 ## Resuming From Here
 
