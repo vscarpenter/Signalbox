@@ -33,7 +33,7 @@ func TestRacyRounds(t *testing.T) {
 				t.Fatal("diff-files ran the filter before a file was staged, so the rounds would show nothing")
 			}
 			c := newCollector(t, r, s)
-			w := c.inPlace(r.Path(gitfix.MainWorktree), gitvectors.BaseRef)
+			w := c.read(r.Path(gitfix.MainWorktree), gitvectors.BaseRef)
 			live := 0
 			for i := range rounds {
 				r.Write(gitfix.MainWorktree+"/staged.txt", gitvectors.Lines(fmt.Sprintf("round %d", i), 20))

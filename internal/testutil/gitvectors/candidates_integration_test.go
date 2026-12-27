@@ -14,27 +14,44 @@ import (
 	"github.com/vscarpenter/Signalbox/internal/proc"
 )
 
-var inPlaceRows = []string{
-	"G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8", "G9", "G10", "G11", "G12", "G13", "G14", "G15", "G16", "G17",
-	"G18", "G21",
-}
+var (
+	inPlaceRows = []string{
+		"G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8", "G9", "G10", "G11", "G12", "G13", "G14", "G15", "G16", "G17",
+		"G18", "G21",
+	}
+	shadowRows = slices.Concat(inPlaceRows, []string{"A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10"})
+)
+
+const stagedWithRenames = "diff-index --cached -M -l1000 --raw -z"
 
 // shadowDirectory is strategy A of section 3.6 of the area spec: the commands
 // that read the working tree use a git directory of the daemon, which has its
 // own configuration and index and borrows the objects of the repository.
 var shadowDirectory = strategy{
-	name:   "A",
-	rows:   slices.Concat(inPlaceRows, []string{"A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10"}),
-	names:  shadowNames,
-	counts: shadowCounts,
+	name: "A", rows: shadowRows,
+	open: openShadow, content: contentInPlace, staged: stagedWithRenames, names: shadowNames, counts: shadowCounts,
+}
+
+// shadowForContent is A with one change: no command that reads the content of a
+// file runs in place. The commands that read commits use the shadow directory
+// too, and G17 does not look for renames. git 2.45.0 needs this, see
+// TestLazyFetch.
+var shadowForContent = strategy{
+	name: "A+", rows: shadowRows,
+	open: openShadow, content: (*collector).inShadow, staged: "diff-index --cached --raw -z",
+	names: shadowNames, counts: shadowCounts,
 }
 
 // privateIndex is strategy D of that section: the commands that read the
 // working tree run in place on a copy of the index.
 var privateIndex = strategy{
-	name:  "D",
-	rows:  slices.Concat(inPlaceRows, []string{"G19", "G20"}),
-	names: privateIndexNames,
+	name: "D", rows: slices.Concat(inPlaceRows, []string{"G19", "G20"}),
+	open: func(*collector, *worktree) {}, content: contentInPlace, staged: stagedWithRenames, names: privateIndexNames,
+}
+
+func contentInPlace(c *collector, row string, w *worktree, args ...string) []byte {
+	c.t.Helper()
+	return c.at(row, w.root, args...)
 }
 
 // shadow is the directory of a worktree under A.
@@ -53,7 +70,7 @@ func (c *collector) inShadow(row string, w *worktree, args ...string) []byte {
 	return c.run(row, dir, env, slices.Concat(globalFlags, w.copied, args)...)
 }
 
-func shadowNames(c *collector, w *worktree) {
+func openShadow(c *collector, w *worktree) {
 	c.t.Helper()
 	settings := c.at("A8", w.root, "config", "--null", "--get-regexp", `^core\.(autocrlf|filemode)$`)
 	for setting := range strings.SplitSeq(strings.TrimSuffix(string(settings), "\x00"), "\x00") {
@@ -66,6 +83,10 @@ func shadowNames(c *collector, w *worktree) {
 		c.check(os.MkdirAll(info, 0o700))
 		c.check(os.WriteFile(filepath.Join(info, "alternates"), []byte(w.commonDir+"/objects\n"), 0o600))
 	}
+}
+
+func shadowNames(c *collector, w *worktree) {
+	c.t.Helper()
 	c.load(w)
 	c.inShadow("A3", w, "update-index", "-q", "--refresh")
 	w.uncommitted = c.names(c.inShadow("A4", w, diffArgs("diff-files --name-only -z", "--")...))
@@ -90,24 +111,23 @@ func (c *collector) load(w *worktree) {
 
 func shadowCounts(c *collector, w *worktree) {
 	c.t.Helper()
-	against := []string{"--end-of-options", w.head, "--"}
-	const counts = "diff-index -M -l1000 --numstat -z"
-	w.workingCounts = c.counts(c.inShadow("A6", w, diffArgs(counts, "--end-of-options", w.base, "--")...))
-	c.inShadow("A6", w, diffArgs(counts, against...)...)
-	for _, record := range c.records(c.inShadow("A5", w, diffArgs("diff-index -M -l1000 --raw -z", against...)...)) {
-		row, command, paths := "A7", "diff-index -p --full-index", []string{record.path}
-		if record.former != "" {
-			row, command, paths = "A10", "diff-index -M -l1000 -p --full-index", []string{record.former, record.path}
-		}
-		w.patches[record.path] = string(c.inShadow(row, w, diffArgs(command, slices.Concat(against, paths)...)...))
+	diffIndex := func(row, options, against string, paths ...string) []byte {
+		operands := slices.Concat([]string{"--end-of-options", against, "--"}, paths)
+		return c.inShadow(row, w, diffArgs("diff-index "+options, operands...)...)
 	}
+	w.note("A5", c.records(diffIndex("A5", "-M -l1000 --raw -z", w.head)))
+	w.workingCounts = c.counts(diffIndex("A6", "-M -l1000 --numstat -z", w.base))
+	diffIndex("A6", "-M -l1000 --numstat -z", w.head)
+	w.patches["edited.txt"] = string(diffIndex("A7", "-p --full-index", w.head, "edited.txt"))
+	w.patches["staged here.txt"] = string(
+		diffIndex("A10", "-M -l1000 -p --full-index", w.head, "staged away.txt", "staged here.txt"))
 }
 
 func privateIndexNames(c *collector, w *worktree) {
 	c.t.Helper()
 	index := c.copyIndex(w, time.Unix(0, 0))
 	w.uncommitted = c.names(c.withIndex("G19", w, index, diffArgs("diff-files --name-only -z", "--")...))
-	c.withIndex("G20", w, index, diffArgs("diff-files --raw -z", "--")...)
+	w.note("G20", c.records(c.withIndex("G20", w, index, diffArgs("diff-files --raw -z", "--")...)))
 }
 
 // withIndex runs git in place with another index.

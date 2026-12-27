@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -62,15 +63,20 @@ func Lines(name string, n int) string {
 func (r *Repository) work(worktree string) {
 	r.t.Helper()
 	write := func(name string, lines int) { r.Write(filepath.Join(worktree, name), Lines(name, lines)) }
+	// git has to read both files to find a rename that also changes a line.
+	rename := func(from, to string) {
+		r.Git(worktree, "mv", from, to)
+		r.Write(filepath.Join(worktree, to), Lines(from, 21))
+	}
 
 	write("committed.txt", 21)
 	write("added.txt", 3)
-	r.Git(worktree, "mv", "old name.txt", "new name.txt")
+	rename("old name.txt", "new name.txt")
 	r.Commit(worktree, "work in "+worktree)
 
 	write("staged.txt", 22)
 	write("staged new.txt", 4)
-	r.Git(worktree, "mv", "staged away.txt", "staged here.txt")
+	rename("staged away.txt", "staged here.txt")
 	r.Git(worktree, "add", "--all")
 	r.recordTimes(worktree, longAgo)
 
@@ -127,6 +133,10 @@ func (r *Repository) program(name string) string {
 // script writes an executable shell script and returns its absolute path.
 func (r *Repository) script(name string, lines ...string) string {
 	r.t.Helper()
+	// A program that a parallel test starts now would hold the file open for a
+	// moment, and the system runs no script that is open for writing.
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
 	r.Write(name, "#!/bin/sh\n"+strings.Join(lines, "\n")+"\n")
 	r.check(os.Chmod(r.Path(name), 0o755))
 	return r.Path(name)

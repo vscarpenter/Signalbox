@@ -16,21 +16,13 @@ import (
 //
 //	go test -tags=integration -run '^$' -bench . ./internal/testutil/gitvectors/
 func BenchmarkLargeRepository(b *testing.B) {
-	r := gitvectors.Plain().Plant(b)
-	for i := range 5000 {
-		name := fmt.Sprintf("tree/%02d/file %d.txt", i%100, i)
-		r.Write(gitfix.MainWorktree+"/"+name, gitvectors.Lines(name, 100))
-	}
-	r.Git(gitfix.MainWorktree, "add", "tree")
-	r.Git(gitfix.MainWorktree, "commit", "--quiet", "--message=tree", "--", "tree")
-	r.Git(gitfix.MainWorktree, "repack", "-a", "-d", "--quiet")
+	r := largeRepository(b)
 	root := r.Path(gitfix.MainWorktree)
-
 	measure := func(name string, s strategy, step func(*collector, *worktree)) {
 		b.Run(s.name+"/"+name, func(b *testing.B) {
 			c := newCollector(b, r, s)
 			defer func() { c.check(os.RemoveAll(c.data)) }()
-			w := c.inPlace(root, gitvectors.BaseRef)
+			w := c.read(root, gitvectors.BaseRef)
 			s.names(c, &w)
 			for b.Loop() {
 				step(c, &w)
@@ -56,7 +48,29 @@ func BenchmarkLargeRepository(b *testing.B) {
 	measure("names_when_nothing_moved", shadowDirectory, names)
 	measure("counts_and_patches", shadowDirectory, shadowCounts)
 	measure("names", privateIndex, names)
-	measure("commands_that_both_run_in_place", privateIndex, func(c *collector, w *worktree) {
-		c.inPlace(root, gitvectors.BaseRef)
-	})
+	for _, s := range strategies {
+		measure("commands_that_every_strategy_has", s, func(c *collector, _ *worktree) {
+			c.read(root, gitvectors.BaseRef)
+		})
+	}
+}
+
+// largeRepository has 5000 more files, two of them changed by the last commit.
+func largeRepository(b *testing.B) *gitvectors.Repository {
+	b.Helper()
+	r := gitvectors.Plain().Plant(b)
+	for i := range 5000 {
+		name := fmt.Sprintf("tree/%02d/file %d.txt", i%100, i)
+		r.Write(gitfix.MainWorktree+"/"+name, gitvectors.Lines(name, 100))
+	}
+	r.Git(gitfix.MainWorktree, "add", "tree")
+	r.Git(gitfix.MainWorktree, "commit", "--quiet", "--message=tree", "--", "tree")
+	// The base moves, or every file of the tree would count as work of the agent.
+	r.SetRemoteRef(gitfix.FirstBranch, word(r.Git(gitfix.MainWorktree, "rev-parse", "HEAD")))
+	for _, name := range []string{"tree/00/file 0.txt", "tree/01/file 1.txt"} {
+		r.Write(gitfix.MainWorktree+"/"+name, gitvectors.Lines(name, 110))
+	}
+	r.Git(gitfix.MainWorktree, "commit", "--quiet", "--message=work", "--", "tree")
+	r.Git(gitfix.MainWorktree, "repack", "-a", "-d", "--quiet")
+	return r
 }

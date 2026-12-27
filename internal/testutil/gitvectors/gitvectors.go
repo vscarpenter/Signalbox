@@ -68,6 +68,17 @@ func (r *Repository) Fired() []string {
 	return slices.Compact(names)
 }
 
+// Live reports whether this git knows the setting of the vector. One that does
+// not starts nothing, in the control either.
+func (r *Repository) Live() bool {
+	r.t.Helper()
+	if r.Vector.Setting == "" {
+		return true
+	}
+	settings := strings.Split(string(r.Git(gitfix.MainWorktree, "help", "--config")), "\n")
+	return slices.Contains(settings, r.Vector.Setting)
+}
+
 // Change is something that happened to a file or a directory.
 type Change struct {
 	Path string // relative to the root of the fixture

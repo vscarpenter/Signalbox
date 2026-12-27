@@ -27,12 +27,18 @@ var (
 	diffFlags = []string{"--no-ext-diff", "--no-textconv", "--ignore-submodules=all"}
 )
 
-// strategy is a candidate. Both read the commits, the index and the untracked
-// files in place (see collector.inPlace) and differ in how they read the rest.
+// strategy is a candidate. Each reads the names in commits, in the index and
+// of untracked files in place. They differ in how they read the rest.
 type strategy struct {
 	name string
 	// rows are the commands of section 3.3 of the area spec that it runs.
 	rows []string
+	// open makes what the other commands need.
+	open func(*collector, *worktree)
+	// content runs a command that reads the content of committed files.
+	content func(c *collector, row string, w *worktree, args ...string) []byte
+	// staged is G17, the status letters of staged files.
+	staged string
 	// names finds the uncommitted changes of a worktree.
 	names func(*collector, *worktree)
 	// counts reads their lines and patches. It is nil when that is not possible.
@@ -47,6 +53,7 @@ type collector struct {
 	strategy strategy
 	git      string
 	data     string // stands for the data directory of the daemon
+	blob     string // the content of committed.txt in the base
 
 	calls    []proc.Spec
 	failures []string            // "row: exit code"
@@ -65,9 +72,10 @@ type worktree struct {
 	uncommitted             []string
 	untracked               []string
 	committedCounts         []gitparse.NumStat
-	workingCounts           []gitparse.NumStat // against the merge base
-	patches                 map[string]string  // by the new name
-	copied                  []string           // the settings of A8, as options of git
+	workingCounts           []gitparse.NumStat  // against the merge base
+	patches                 map[string]string   // by the new name
+	letters                 map[string][]string // by the row, such as "M staged.txt"
+	copied                  []string            // the settings of A8, as options of git
 }
 
 // record is one record of a command with --raw -z.
@@ -83,7 +91,10 @@ func newCollector(t testing.TB, r *gitvectors.Repository, s strategy) *collector
 	if err := os.Mkdir(data, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	return &collector{t: t, r: r, strategy: s, git: r.GitProgram(), data: data, loaded: map[string]string{}}
+	blob := word(r.Git(gitfix.MainWorktree, "rev-parse", gitvectors.BaseRef+":committed.txt"))
+	return &collector{
+		t: t, r: r, strategy: s, git: r.GitProgram(), data: data, blob: blob, loaded: map[string]string{},
+	}
 }
 
 // run starts git once and returns its standard output. A failure is recorded
@@ -133,7 +144,7 @@ func (c *collector) pass() {
 	for _, entry := range list {
 		c.at("G5", main, "check-ref-format", "--branch", strings.TrimPrefix(entry.Branch, "refs/heads/"))
 		tip := word(c.at("G6", main, "rev-parse", "--verify", "--quiet", "--end-of-options", ref))
-		w := c.inPlace(entry.Path, tip)
+		w := c.read(entry.Path, tip)
 		c.strategy.names(c, &w)
 		if c.strategy.counts != nil {
 			c.strategy.counts(c, &w)
@@ -150,32 +161,40 @@ func (c *collector) probe(root string) worktree {
 	if len(lines) != 6 || lines[0] != root {
 		c.t.Fatalf("G2 in %s prints %q, want five lines with that root first", root, lines)
 	}
-	return worktree{root: root, gitDir: lines[1], commonDir: lines[2], patches: map[string]string{}}
+	return worktree{
+		root: root, gitDir: lines[1], commonDir: lines[2],
+		patches: map[string]string{}, letters: map[string][]string{},
+	}
 }
 
-// inPlace runs the commands that both strategies run in the worktree itself.
-func (c *collector) inPlace(root, tip string) worktree {
+// read runs the commands that every strategy has for a worktree.
+func (c *collector) read(root, tip string) worktree {
 	c.t.Helper()
 	w := c.probe(root)
 	w.head = word(c.at("G4", root, "rev-parse", "--verify", "--quiet", "--end-of-options", "HEAD"))
 	c.at("G9", root, "config", "--null", "--get-regexp", `^user\.(name|email)$`)
 	w.base = word(c.at("G10", root, "merge-base", "--end-of-options", tip, w.head))
-
-	trees := []string{"--end-of-options", w.base, w.head, "--"}
-	w.committed = c.names(c.at("G11", root, diffArgs("diff-tree -r --name-only -z", trees...)...))
-	w.committedCounts = c.counts(c.at("G12", root, diffArgs("diff-tree -r -M -l1000 --numstat -z", trees...)...))
-	records := c.records(c.at("G13", root, diffArgs("diff-tree -r -M -l1000 --raw -z", trees...)...))
-	for _, record := range records {
-		row, command, paths := "G14", "diff-tree -r -p --full-index", []string{record.path}
-		if record.former != "" {
-			row, command, paths = "G15", "diff-tree -r -M -l1000 -p --full-index", []string{record.former, record.path}
-		}
-		w.patches[record.path] = string(c.at(row, root, diffArgs(command, slices.Concat(trees, paths)...)...))
-		c.at("G21", root, "cat-file", "blob", record.blob)
-	}
+	c.strategy.open(c, &w)
+	c.commits(&w)
 	c.index(&w)
 	w.untracked = c.names(c.at("G18", root, "ls-files", "--others", "--exclude-standard", "-z"))
 	return w
+}
+
+// commits reads what changed between the merge base and HEAD.
+func (c *collector) commits(w *worktree) {
+	c.t.Helper()
+	diffTree := func(row, options string, paths ...string) []byte {
+		operands := slices.Concat([]string{"--end-of-options", w.base, w.head, "--"}, paths)
+		return c.strategy.content(c, row, w, diffArgs("diff-tree -r "+options, operands...)...)
+	}
+	w.committed = c.names(c.at("G11", w.root,
+		diffArgs("diff-tree -r --name-only -z", "--end-of-options", w.base, w.head, "--")...))
+	w.committedCounts = c.counts(diffTree("G12", "-M -l1000 --numstat -z"))
+	w.note("G13", c.records(diffTree("G13", "-M -l1000 --raw -z")))
+	w.patches["committed.txt"] = string(diffTree("G14", "-p --full-index", "committed.txt"))
+	w.patches["new name.txt"] = string(diffTree("G15", "-M -l1000 -p --full-index", "old name.txt", "new name.txt"))
+	c.strategy.content(c, "G21", w, "cat-file", "blob", c.blob)
 }
 
 // index compares the index with HEAD.
@@ -183,8 +202,16 @@ func (c *collector) index(w *worktree) {
 	c.t.Helper()
 	against := []string{"--end-of-options", w.head, "--"}
 	w.staged = c.names(c.at("G16", w.root, diffArgs("diff-index --cached --name-only -z", against...)...))
-	w.stagedRecords = c.records(c.at("G17", w.root,
-		diffArgs("diff-index --cached -M -l1000 --raw -z", against...)...))
+	w.stagedRecords = c.records(c.at("G17", w.root, diffArgs(c.strategy.staged, against...)...))
+	w.note("G17", w.stagedRecords)
+}
+
+// note keeps the letters that a row printed.
+func (w *worktree) note(row string, records []record) {
+	w.letters[row] = nil
+	for _, record := range records {
+		w.letters[row] = append(w.letters[row], record.letter+" "+record.path)
+	}
 }
 
 func (c *collector) check(err error) {
