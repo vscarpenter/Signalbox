@@ -1,0 +1,2280 @@
+# Task cards: M0
+
+Part of the plan in `tasks/v1-plan/`. Read `todo.md` first, then `plan.md` for decisions and conventions.
+One card per task, in execution order. Depends on, Unblocks and Covers are generated from the outline and the traceability table.
+
+### M0-01 · Create the Go module and the CLI skeleton
+
+- **Goal:** The repository is a Go module whose `signalbox` binary runs every command through one table and exits with 0 or 1 only, so later commands, the daemon and the hook entry point share one tested entry path.
+- **Risk:** routine — standard library only; it stores nothing, opens no listener and adds no dependency, and nothing is released yet whose interface could break. Reassessed after the review fixes: unchanged.
+- **Depends on:** none
+- **Unblocks:** M0-45, M0-04, M0-05
+- **Parallel:** no. Single-writer files this task created: `go.mod`, `.gitignore` and the command table in `internal/cli/cli.go`.
+- **Scope:** built, reviewed, verified and merged; described as it stands on 2026-12-26. One commit, `9f9bc39`, on the branch (created from `main` at `46673dd`), merged into the local `develop` branch by merge commit `12b845c`. Nothing is pushed. The commit holds `go.mod`, `.gitignore`, `cmd/`, `internal/` and the notes, `tasks/M0-01/todo.md`, which stay in the repository as the record of the task.
+  - `go.mod`, written by hand: `module github.com/vscarpenter/Signalbox`, `go 1.27.0`, `ignore ./web/node_modules`. No `require` line and no `go.sum`. `go mod init` would have written the machine's patch level, `go 1.27.5`.
+  - `cmd/signalbox/main.go` (40 lines): asks for SIGPIPE with `signal.Notify`, so a write to a closed pipe returns an error that the command reports; then the module's only `os.Exit`, on `cli.Run(arguments(os.Args), os.Stdout, os.Stderr)`. `arguments` returns nothing for a vector shorter than two, so an empty argument vector cannot panic outside the `recover`.
+  - `internal/cli/cli.go` (192 lines): `Run(args, stdout, stderr) int`; `ExitOK` 0 and `ExitFailure` 1; the command table (`name`, `summary`, `run`) with `version` and `help`; one `flag.ContinueOnError` flag set per command, with the flag package's own output discarded; a deferred `recover`; `exitCode`, which turns every non-zero return into 1.
+  - Rules that file implements: a command name matches exactly, with no prefix match and no case folding. Arguments are read left to right, and the first help request or the first error decides. As first argument only `-h` and `--help` ask for help. `help` takes no argument. Every echoed argument is escaped as in a Go string literal. A failed write to stdout is reported on stderr and exits 1.
+  - `internal/buildinfo/buildinfo.go`: `var Version = "dev"`, set with `-ldflags "-X github.com/vscarpenter/Signalbox/internal/buildinfo.Version=<version>"`. `.gitignore`: one entry, `/signalbox`.
+  - Still open, none of it code: the owner's word on four choices listed at the end of the notes (the help for one command is its usage line only; `help` takes no argument; which first arguments ask for help; left-to-right reading), and pushing.
+  - Branch: `feat/cli-skeleton`
+- **Out of scope:**
+  - The Makefile and the other ignore entries: M0-45.
+  - Other commands: `serve` (M0-35), `repo` (M1-17), `status` (M1-44), `hook` (M2-44), `init-claude` (M2-55).
+  - The source scan that bans `os.Exit` and `log.Fatal` on the hook path: M2-44. The scan for direct use of `os.Stdout`, `os.Stderr` and `println`, which the notes also ask for, is M1-11. The test that a child process gets the default SIGPIPE action is M1-14.
+  - Exit status 2 from the Go runtime itself. A fatal runtime error before `main` exits 2, and no code here can stop it. The notes list five reproduced triggers (`GOMEMLIMIT=garbage`, `GODEBUG=cgocheck=2`, `ulimit -u 1`, `ulimit -n 0`, `ulimit -v 100000`) and `SIGQUIT`. The hook spec (M2-39) and the installer spec (M2-40) need that list. It is in the notes under "Limits of the exit-status rule". The notes name two more cases for the hook task: a panic on another goroutine, and a stdout that is closed at start.
+  - Any edit to `AGENTS.md`. Its command list still says "unverified" and Go 1.23+. Propose the edit; do not make it.
+- **Tests first:** written before the code and seen to fail on assertions against a stub `Run` that returned -1. The red and green runs of each round are in the notes. Four test functions hold 55 subtests.
+  - unit, `internal/cli/cli_test.go`, `TestRun` (39 subtests), with the five tests the plan names: `should_print_the_version_on_stdout_and_exit_0_when_the_command_is_version`, `should_print_usage_on_stderr_and_exit_1_when_there_are_no_arguments`, `should_name_the_command_on_stderr_and_exit_1_when_the_command_is_unknown`, `should_name_the_flag_on_stderr_and_exit_1_when_version_gets_an_unknown_flag`, `should_print_one_line_on_stderr_and_exit_1_when_a_command_panics`.
+  - unit, same file, added by the review and the verification: near-miss command names (`VERSION`, `versions`, `ver`, `-help`, `--h`), control characters shown as escapes, the order of help and errors, `should_exit_1_when_a_command_returns_2` (also 256 and a negative number), and four `..._when_stdout_cannot_be_written_by_...` cases.
+  - `internal/cli/process_test.go`, `TestPanicInARealProcess`: runs the test binary again as a child and asserts one line and no stack trace on the real stderr.
+  - `cmd/signalbox/main_test.go`, `TestBinary` (12 subtests, skipped with `-short`): builds the binary with a link-time version and asserts real exit codes, the two broken-pipe cases and `should_print_the_version_set_at_link_time_when_the_command_is_version`.
+  - unit, `cmd/signalbox/main_test.go`, `TestArguments` (3 subtests), for example `should_return_no_arguments_when_the_vector_is_empty`.
+  - `TestPanicInARealProcess` and `TestBinary` start processes. They were built without a build tag; M0-03 moves them behind the `integration` tag.
+  - Checks: `CGO_ENABLED=0 go build ./cmd/signalbox` succeeds, `go list -m` prints the module path, and `go.mod` has no `require` line.
+- **Acceptance:** met. An independent verifier, which had not written or reviewed the change, passed the eight criteria of the notes on 2026-12-26.
+  - `signalbox version` prints `signalbox <version>` and a newline on stdout and exits 0. The version is `dev` unless set at link time.
+  - `signalbox help`, `-h` and `--help` print the usage on stdout and exit 0. No arguments: the usage on stderr and exit 1.
+  - An unknown command prints an error that names it and a hint line on stderr, nothing on stdout, and exits 1. An unknown flag or an unexpected argument prints a one-line error on stderr and exits 1. `signalbox version -h` prints that command's usage line on stdout and exits 0.
+  - A panic inside a command becomes one line on stderr with no stack trace, and exit 1.
+  - No argument list makes the binary exit with status 2. Failing cases assert exit code 1 as a number, in-process and on the built binary.
+  - `go test ./internal/cli -count=1 -cover` reports 100.0% of statements. The notes record 24 and 16 single-change mutants, all caught by the suite, and three verifier points closed afterwards, tests first.
+  - Known gap: no test fails if the `ignore` line is removed from `go.mod`.
+- **Verify:** from the repository root, on `develop`. No Makefile exists before M0-45.
+  - `git merge-base --is-ancestor 9f9bc39 develop && echo merged` (prints `merged`)
+  - `gofmt -l cmd internal` (prints nothing)
+  - `go vet ./...`
+  - `go test ./... -count=1` and `go test -race ./... -count=1` (`-race` needs cgo and a C compiler)
+  - `CGO_ENABLED=0 go build ./cmd/signalbox && ./signalbox version` (prints `signalbox dev`)
+  - `go list -m` (prints `github.com/vscarpenter/Signalbox`) and `grep -c require go.mod` (prints `0`)
+  - `go mod tidy -diff` (prints nothing)
+- **Covers:** RA-001, RA-022, RA-035, RA-051, RB-167
+- **Resolves:** V2-29 (the `go 1.27.0` line written by hand; the CI jobs are M0-19, the driver measurements M0-26, the cross-builds M2-65); V2-28 (the `ignore` line; the `go list` check after the web install is M0-36); V1-14 (exit codes 0 and 1 only, one `os.Exit`, no `flag.ExitOnError`, panic recovery; the hook's own exit-code table and scan are M2-39 and M2-44)
+- **Decisions:** D-01: option (c), only production code counts toward the 400 lines, so the task is within the limit. When it was merged the default still counted test code, and its notes record the size as a deviation. The owner may restore that rule at gate M0-18. D-03: default (a), Go 1.27 and one Go module with no third-party code yet.
+- **Size:** M. Measured with `wc -l` on commit `9f9bc39`: 249 lines of production code and configuration (242 Go, `go.mod` 5, `.gitignore` 2) and 724 lines of tests; 132 and 579 Go lines without blank and comment lines. The task was not split.
+- **New dependencies:** none
+
+### M0-45 · Add the build targets and complete the ignore file
+
+- **Goal:** One Makefile gives every later task and CI job the same build, test, vet and format commands, and the ignore file keeps build output out of git without hiding the agent rules or the task notes.
+- **Risk:** routine — local build commands and ignore rules only; no dependency, no interface, no data and no CI workflow.
+- **Depends on:** M0-01
+- **Unblocks:** M0-03, M0-06, M0-19
+- **Parallel:** M0-02, M0-04, M0-05, M0-08, M0-10. Single-writer files: `Makefile` (created here; later writers are M0-03, M0-06, M0-19, M0-22, M0-36, M0-40, M0-41 and M2-65) and `.gitignore` (M0-01 before, M0-40 after).
+- **Scope:** built, reviewed and merged into the local `develop` by merge commit `7fccc5d`; described as it stands on 2026-12-26.
+  - `Makefile` with targets `build`, `test`, `test-nocgo`, `vet` and `fmt-check`, all `.PHONY`. Each runs from the repository root with only Go installed: no Node, no `web/` directory.
+  - `build`: `CGO_ENABLED=0 go build -ldflags "-X github.com/vscarpenter/Signalbox/internal/buildinfo.Version=$(VERSION)" ./cmd/signalbox`. `VERSION` is a Make variable with the default `dev`; `make build VERSION=1.2.3` overrides it. A variable of that name in the environment is not read, and a value with any character outside letters, digits and `. _ + -` is refused. The output is `./signalbox`, which M0-01 already ignores.
+  - `vet`: `go vet ./...`. `test`: `vet`, then `go test -race ./...`; a comment says `-race` needs cgo and a C compiler (gcc on the developer machine). `test-nocgo`: `CGO_ENABLED=0 go test ./...`. M0-03 then split `test` into two tiers and added the integration tag to `vet` and `test-nocgo`.
+  - `fmt-check`: `gofmt -l` over a path list held in one variable: `cmd`, `internal`, `tools` when it exists, and the Go files directly in `web/` (`$(wildcard web/*.go)`). Never `.` and never the `web` directory. It prints the listed files and fails when the list is not empty or when `gofmt` itself fails. `tools/hookrecorder` (M0-06) and `web/embed.go` (M0-37) are then covered with no Makefile edit, and linked worktrees under `.claude/worktrees/` are never walked.
+  - `.gitignore`, below the M0-01 entry: `/bin/`, `web/node_modules/`, `web/dist/*` followed by `!web/dist/.placeholder` (M0-37 creates that file), the coverage paths `/coverage/` and `web/coverage/` with the two file names `/coverage.out` and `/cover.out`, and the two Claude Code paths that finding V4-12 names, `.claude/worktrees/` and `.claude/settings.local.json`. Later coverage output must land on the two coverage paths, because `.gitignore` has no writer between this task and M0-40.
+  - `tasks/M0-45/todo.md` lists each command this task made work, as a proposed edit to the `AGENTS.md` command list. Do not edit `AGENTS.md`.
+  - Branch: `chore/build-targets`
+- **Out of scope:**
+  - Targets `test-unit` and `test-integration` (M0-03), `recorder` (M0-06), `ci` (M0-19), `gen` and `gen-check` (M0-22), `web`, `lint`, `typecheck` and `web-test` (M0-36), `e2e` (M0-40), `release-check` (M2-65).
+  - `web/dist/.placeholder` and `web/embed.go`: M0-37. Ignore entries for Playwright output: M0-40.
+  - Ignore entries for database files: none, because data lives outside the repository.
+  - A linter suite or a vulnerability scanner: not adopted (D-03).
+  - CI workflows (M0-19, M0-41), the README (M0-44), and deriving a release version.
+- **Tests first:** checks, since a chore has no test code. Run each once before the change and record the failure as the red run ("No rule to make target", or a path that is not ignored).
+  - `make build` writes `./signalbox`, and `go version -m ./signalbox` shows `CGO_ENABLED=0`.
+  - `make test`, `make test-nocgo`, `make vet` and `make fmt-check` exit 0 on the tree.
+  - `make fmt-check` exits non-zero and names the file when a Go file under `internal/` is unformatted.
+  - `make fmt-check` exits 0 when the only unformatted Go file is under `web/node_modules`.
+  - `git check-ignore --no-index AGENTS.md CLAUDE.md .claude/settings.json tasks/x` matches nothing. The option is needed: three of these paths are tracked since commit `79d014f`, and plain `git check-ignore` never reports a tracked path (`git help check-ignore`, git 2.56.1). With `--no-index` the command tests the patterns themselves.
+  - Run the two planted-file checks in a copy of the tree outside the repository, so nothing is planted or deleted in the checkout.
+- **Acceptance:**
+  - `make build VERSION=1.2.3 && ./signalbox version` prints `signalbox 1.2.3`; plain `make build` gives `signalbox dev`.
+  - `make -n test` lists `go vet ./...` before `go test -race ./...`.
+  - `fmt-check` tests the output of `gofmt -l` and its exit status. Observed on the developer machine (Go 1.27.5): `gofmt -l` exits 0 while it lists an unformatted file, and exits 2 for a file that does not parse or a path that does not exist. Hence the test on output, and only existing paths in the list.
+  - `git check-ignore bin/x web/node_modules/x web/dist/app.js coverage/c.out web/coverage/x .claude/worktrees/x .claude/settings.local.json` prints all seven paths, and `git check-ignore web/dist/.placeholder` prints nothing.
+  - After `make build` and `make test`, `git status --porcelain` shows no file that was not there before.
+  - `AGENTS.md`, `CLAUDE.md` and the tracked files of `.claude/` are unchanged.
+- **Verify:** from the repository root:
+  - `make build && go version -m ./signalbox | grep CGO_ENABLED`
+  - `make fmt-check && make vet && make test && make test-nocgo`
+  - `git check-ignore --no-index AGENTS.md CLAUDE.md .claude/settings.json tasks/x` (prints nothing; exit status 1 on git 2.56.1)
+  - `git check-ignore bin/x web/node_modules/x web/dist/app.js coverage/c.out web/coverage/x .claude/worktrees/x .claude/settings.local.json` (prints the seven paths)
+  - `git diff --stat develop -- AGENTS.md CLAUDE.md .claude` (prints nothing)
+  - in the copy: plant `internal/cli/zz_unformatted.go` and run `make fmt-check` (must fail); remove it, plant `web/node_modules/x/y.go` and run `make fmt-check` (must pass)
+- **Covers:** RA-025, RA-030, RB-170, RB-226
+- **Resolves:** V2-31 (the Makefile and the ignore file; the area spec is M0-09, the workflows M0-19 and M0-41, branch protection M0-43, the README M0-44); V4-02 (`build` always with cgo off, `test` as vet plus race, `test-nocgo`; the CI jobs are M0-19)
+- **Decisions:** D-03: default (a), `gofmt` and `go vet` are the only Go static checks; no linter suite.
+- **Size:** S. Measured with `wc -l` on `develop`: production code 99 lines (`Makefile` 72, `.gitignore` 27, more than half of it comments), tests 0 lines. No Go code. The task was not split.
+- **New dependencies:** none
+
+### M0-02 · Create the decision-record directory, index and template
+
+- **Goal:** `docs/adr/` exists with an index that reserves ADR-0001 to ADR-0026 for named tasks, a template, and the first record (the router), so later tasks record decisions without colliding on numbers.
+- **Risk:** routine — documentation only. No code, dependency, interface, stored data, CI or hook change.
+- **Depends on:** none
+- **Unblocks:** M0-08, M0-09, M0-10, M0-11, M0-12, M0-13, M0-14, M0-15, M0-44
+- **Parallel:** M0-45, M0-04, M0-05. Single-writer resource: the ADR numbers, reserved here. Later tasks add record files and do not edit the index.
+- **Scope:** built, reviewed and merged into the local `develop` by merge commit `e8ccd9b`; described as it stands on 2026-12-26. Where a later card says something else about the form of a record or about the index, `docs/adr/README.md` applies.
+  - `docs/adr/README.md`: when to write a record (playbook section 4.3: the decision is hard to reverse, or a future engineer will ask why); the file-name rule `docs/adr/NNNN-short-title.md`; the status values `Proposed`, `Accepted`, `Deprecated` and `Superseded by NNNN`; one page per record, about 60 to 80 lines, not counting a part that a later task fills or a table of measured behaviour; an area spec links to the record for a decision both cover (finding V4-11).
+  - The index table in that file: one row per number from ADR-0001 to ADR-0026, in order, with number, title, writing task and later additions (M0-26 adds the measurements to ADR-0002, M1-15 the result to ADR-0014). The first cell is the plain number (`ADR-0001`). Titles and writers come from the decision-record backlog in plan section 3 (`tasks/v1-plan/plan.md`). The table has no status column: a status lives in its record only, and a row is not edited when its record is written, so parallel branches never change neighbouring rows.
+  - Rules in that file. Numbers: a reserved number belongs to the task named; a number is never reused; the next free number is ADR-0027, taken by appending a row in the branch that writes the record. Status: the deciders accept a record, never an agent. A record an agent writes is `Proposed`, unless it names what already settles the choice (an owner decision, a passed gate or a repository rule); then it is `Accepted`, and its Deciders field names that basis. A record written with an area spec stays `Proposed` until the gate of that spec is recorded; the gate stands in the Deciders field, and the branch of the gate (M0-17, M0-18, M2-02, M2-41) sets the status. A part left for a later task has a heading such as `### Result (open, M1-15)`, and the task that fills it sets the status where the record waited for it. A changed decision is a new record; the old one becomes `Superseded by NNNN`.
+  - `docs/adr/template.md`: the seven playbook fields in the playbook's order: Date (YYYY-MM-DD), Status, Deciders, Context, Decision, Consequences, Alternatives. Its layout (a title line, three lines of the form `- Field: value`, four level-2 sections) is the one every later record copies, and the four check commands at the end of the README read it.
+  - `docs/adr/0003-standard-library-router.md`: ADR-0003. Decision: `net/http` `ServeMux` with method and path patterns, `{id}` wildcards, no router dependency. Alternative: `go-chi/chi` (v5.5.0 when the review looked), rejected because the standard library covers every route in the spec and a dependency needs approval. Status `Accepted`. The basis it names: the repository rules and the D-03 default "no router", which the standing approval of 2026-12-26 covers and gate M0-17 records.
+  - Consequences in ADR-0003, each reproduced on Go 1.27.5 by finding V2-03: the spec's `:id` is literal text to the mux; conflicting patterns panic at registration, that is at daemon start; the built-in 404 and 405 answers are plain text; a `GET` pattern also serves `HEAD`; a catch-all under `/api/` also swallows wrong-method requests; `GET /` cannot be registered beside `/api/`; a response-writer wrapper must expose `Unwrap`; `http.TimeoutHandler` cannot wrap the stream. The record names M0-28 as the task whose route-table test guards them.
+  - Branch: `docs/adr-scaffold`
+- **Out of scope:**
+  - The other 25 records. Each is written by the task its row names, for example ADR-0013 by M0-08 and ADR-0001, ADR-0012 and ADR-0025 by M0-09.
+  - The route list and the error envelope (M0-11), the server and its route-table test (M0-28), the stream handler (M0-33).
+  - Any edit to `signalbox-spec.md` line 32. The review proposes an amendment; the owner decides.
+  - A Makefile target or a CI job for the checks below: M0-09 decides it and M0-19 builds it.
+- **Tests first:** checks, since this is documentation. Run them once before the files exist and record the failure as the red run.
+  - Every reserved number in the index names its writing task: one row each for ADR-0001 to ADR-0026, in order, each with a task id.
+  - Number, title and writing task of each row equal the backlog in plan section 3.
+  - ADR-0003 has all seven template fields, filled, with no placeholder text left.
+  - Relative links in `docs/adr/README.md` resolve, and so do those in the other two files.
+  - Each check also fails on a deliberately broken copy (a missing row, a missing field, a dead link), so it is known that it can fail.
+- **Acceptance:**
+  - The three files exist, and the branch changes nothing outside `docs/adr/` and `tasks/M0-02/`.
+  - `grep -cE '^\| ADR-00[0-9]{2} ' docs/adr/README.md` prints `26`, and no row lacks a task id of the form `M0-02`.
+  - The README states the number rules, the status rule, the one-page rule and the area-spec link rule in words a later task can follow without this card.
+  - ADR-0003 states nothing about `ServeMux` beyond the list above, unless the behaviour was reproduced on the Go toolchain and the command and its output are in `tasks/M0-02/todo.md`.
+  - Every command the README prints was run from the repository root on the committed tree and gives the result the README states.
+- **Verify:** from the repository root:
+  - `grep -cE '^\| ADR-00[0-9]{2} ' docs/adr/README.md` (prints `26`)
+  - `grep -E '^\| ADR-00[0-9]{2} ' docs/adr/README.md | grep -vcE 'M[0-3]-[0-9]{2}'` (prints `0`)
+  - `for f in Date Status Deciders Context Decision Consequences Alternatives; do grep -qE "^(#+ $f\$|- $f: |\| $f \|)" docs/adr/0003-standard-library-router.md || echo "missing: $f"; done` (prints nothing; the pattern accepts a heading, a list line or a table row)
+  - `grep -oE '\]\([^)#]+' docs/adr/README.md | sed 's/^](//' | grep -vE '^[a-z]+:' | while read -r p; do test -e "docs/adr/$p" || echo "broken: $p"; done` (prints nothing)
+  - the four check commands at the end of `docs/adr/README.md` (each prints nothing)
+- **Covers:** RA-023
+- **Resolves:** V4-11 (the directory, the index and the reserved numbers; each record is its own task); V2-03 (the router decision; the route list is M0-11, the route-table test M0-28, the full table M1-03)
+- **Decisions:** none
+- **Size:** S. The letter rates the effort: no production code and no tests. 348 lines of Markdown under `docs/adr/` (index and rules 242, template 23, record 83), reported and not counted. The task was not split.
+- **New dependencies:** none
+
+### M0-03 · Add the injected clock and the test tier conventions
+
+- **Goal:** Every package takes time from one injectable `Clock`, tests move a manual clock instead of sleeping, and one document fixes the test tiers and the red-then-green convention that all later tasks follow.
+- **Risk:** routine — internal helper and test documentation; no interface, data or dependency. The Makefile edit changes local commands only.
+- **Depends on:** M0-45
+- **Unblocks:** M0-06, M0-09, M0-19, M0-30, M1-12, M1-13
+- **Parallel:** M0-04, M0-05, M0-08, M0-10. Single-writer file: `Makefile` (created by M0-45).
+- **Scope:** built, reviewed and merged into the local `develop` by merge commit `6d27daf`.
+  - `internal/clock/clock.go`: the `Clock` interface with `Now() time.Time`, `NewTimer(d) Timer`, `NewTicker(d) Ticker` and `After(d) <-chan time.Time`. `Timer` and `Ticker` are this package's own interfaces: `C() <-chan time.Time` and `Stop()`; `Timer.Stop` returns whether it stopped the timer before it fired. No `Reset` until a caller needs one. `System()` returns the real clock, the only code that calls the clock functions of the `time` package.
+  - `internal/clock/manual.go`: `NewManual(start) *Manual` with `Set(t)` and `Advance(d)`. It starts no goroutine and reads no real time. `Advance` walks the due deadlines in time order. For each it sets `Now` to that deadline and sends the deadline value, without blocking, on a channel of capacity 1; a ticker then re-arms at deadline plus interval. It ends with `Now` at the target. Moving backwards panics: that is a test bug.
+  - Step function: `Manual.OnStep(fn)`. `Advance` calls `fn` after each fired deadline, outside its lock. Inside a `testing/synctest` bubble the test passes `synctest.Wait`, so receivers run between ticks and one `Advance` over several intervals delivers every tick. Without it an unread tick makes the next one drop, which is what the documentation of `time.NewTicker` says for slow receivers. Two rules from `go doc testing/synctest` (Go 1.27.5) go into the package comment: create the clock and its timers inside the bubble that uses them; and let one goroutine at a time advance a clock that steps with `synctest.Wait`, which must not be called concurrently in one bubble.
+  - Source scan, `internal/clock/scan_test.go`: a function over an `fs.FS` that parses every non-test `.go` file outside the system clock and reports each use of `time.Now`, `time.Since`, `time.Until`, `time.Sleep`, `time.After`, `time.AfterFunc`, `time.Tick`, `time.NewTimer` or `time.NewTicker` with file and line, import aliases included. A use without a call counts too: `now := time.Now` reads the real clock later. A dot import of `time` is reported as well. It skips `testdata`, `web/node_modules` and directories whose names start with a dot. The banned names sit in one table.
+  - `docs/testing.md`: the three tiers (unit: pure, no subprocess or socket, each test under 100 ms; integration: behind the `integration` build tag, with temporary files, real git, real SQLite files, an in-process server and the built binary; e2e: Playwright on the built binary in simulate mode, from M0-40). No test sleeps on the real clock. Inside a bubble a test calls neither `t.Run` nor `t.Parallel` nor `t.Deadline` (`go doc testing/synctest.Test`), so the named subtest opens the bubble. A test does not use a bubble where a goroutine waits on a mutex, a socket, a subprocess or a file: `go doc testing/synctest` leaves `sync.Mutex` out of the operations that durably block, and a trial bubble with a goroutine waiting for a mutex hung in `synctest.Wait` until the test timeout (Go 1.27.5). Such a test is an ordinary `-race` test that joins its goroutines. A compiling stub comes first, so the red run is an assertion failure. Red and green runs go into `tasks/<task-id>/todo.md`: the command, the failing test name with its key output line, the same command passing. Golden files change only with `-update`.
+  - `Makefile`: add `test-unit` (`go test -race ./...`) and `test-integration` (`go test -race -tags=integration ./...`). `test` becomes `vet`, `test-unit`, `test-integration`. `vet` also runs `go vet -tags=integration ./...`, so tagged files are vetted (finding V4-06). `test-nocgo` gets the tag as well, because the tests of the built binary move behind it.
+  - Two tests of M0-01 that start a process move behind the `integration` tag: `TestBinary` (`cmd/signalbox`) and `TestPanicInARealProcess` (`internal/cli`). `TestArguments` shares a file with `TestBinary`, starts no process and stays in the unit tier, so that file is split.
+  - Branch: `feat/clock`
+- **Out of scope:**
+  - Injecting the clock into the broker (M0-30), the reducer (M1-12), the scheduler (M2-18) and other callers: each caller's own task.
+  - ADR-0012 (test architecture) and the coverage rules: M0-09. Coverage gates and `docs/acceptance.md`: M0-41.
+  - The git fixture helper (M1-13), the fake `gh` (M1-22), the e2e harness (M0-40).
+  - Real-clock use through `context.WithTimeout` and `context.WithDeadline`: the scan does not see it, and `docs/testing.md` says so.
+- **Tests first:** all unit tier, package `internal/clock`, under `-race`. As delivered they are subtests of `TestClock` (each runs for `system` and for `manual`), `TestManual` and `TestRealClockScan`.
+  - `should_return_set_time_when_manual_clock_is_read`: `Now` is the start time, then the time given to `Set`, then that time plus the `Advance`.
+  - `should_fire_timer_when_clock_advances_past_deadline` (`TestClock/manual/...`): nothing is readable one nanosecond before the deadline; after it the channel holds the deadline, not the time advanced to.
+  - `should_not_fire_timer_when_stopped_before_deadline`: `Stop` returns true, later advances deliver nothing, and a second `Stop` returns false.
+  - `should_tick_once_per_interval_when_advanced_by_several_intervals`: in a bubble with `OnStep(synctest.Wait)`, one `Advance` of three intervals gives a receiving goroutine exactly three ticks, each stamped with its own deadline, and `Now` equals the stamp when each tick is read.
+  - `should_fire_deadlines_in_time_order_when_timers_and_tickers_are_mixed`.
+  - `should_deliver_on_after_channel_when_duration_has_passed`, and at once when the duration is zero or negative.
+  - `should_panic_when_ticker_interval_is_not_positive` (`time.NewTicker` documents the same panic) and `should_panic_when_manual_clock_is_moved_backwards`.
+  - `should_let_synctest_wait_return_when_goroutines_block_on_manual_timers`: a goroutine blocked on a manual timer counts as durably blocked, and the bubble ends with no goroutine left by the clock.
+  - `should_stay_consistent_when_timers_are_created_and_stopped_while_the_clock_advances`: one goroutine advances while others create and stop timers, with no step function; checked by the race detector.
+  - `should_report_file_and_line_when_a_non_test_file_calls_a_clock_function`: the scan on an in-memory tree with one planted call of each banned name, an aliased import, a call in a `_test.go` file and a call inside the system clock. Only the planted calls and the aliased one are reported.
+  - `should_report_a_clock_function_when_it_is_passed_on_and_not_called`.
+  - `should_find_no_real_clock_use_when_the_repository_is_scanned` (`TestRealClockScan/...`): the scan on the real tree, found by walking up to `go.mod`.
+- **Acceptance:**
+  - `make test-unit`, `make test-integration` and `make test` exit 0. `make -n test` lists vet, then the unit command, then the integration command.
+  - `go test -list . ./cmd/signalbox ./internal/cli` names neither `TestBinary` nor `TestPanicInARealProcess`; the same command with `-tags=integration` names both.
+  - In a copy of the tree, a planted `time.Now()` in a non-test file under `internal/cli` makes `make test-unit` fail and name the file and line.
+  - `manual.go` holds no `go` statement, and only the system clock calls the clock functions of the `time` package.
+  - Every command in `docs/testing.md` was run and exits 0, and every relative link resolves. The document names `make e2e` as arriving in M0-40.
+  - `make test-nocgo` and `make fmt-check` still pass.
+- **Verify:** from the repository root:
+  - `make fmt-check && make test && make test-nocgo`
+  - `make -n test`
+  - `go test -race -count=1 ./internal/clock/...`
+- **Covers:** RB-170, RB-226
+- **Resolves:** V4-06 (the controllable clock, the tier names, the tag rule for vet, the compiling-stub convention and where red and green runs are recorded; the decision record is M0-09, the coverage gates M0-41, the git and `gh` fixtures M1-13 and M1-22); V3-03 (the injected clock that the scheduler tick needs; the scheduler itself is M2-18)
+- **Decisions:** none
+- **Size:** M: production code about 250 lines, tests about 690 lines. Both are measured on `feat/clock` at `324f59b`, before its merge: `clock.go` 71 and `manual.go` 185; the clock tests 384 and the scan with its tests 303. `docs/testing.md` has 84 lines and is not counted. No split.
+- **New dependencies:** none
+
+### M0-04 · Implement the double-star path matcher
+
+- **Goal:** `internal/glob` matches repo-relative paths against gitignore-style patterns with `**`, so protected-path and policy checks do not silently miss nested files the way `path.Match` does.
+- **Risk:** routine — pure function, no input from disk or network.
+- **Depends on:** M0-01
+- **Unblocks:** M1-21, M2-21, M2-47
+- **Parallel:** M0-45, M0-02, M0-05, M0-08, M0-10. It touches no single-writer file.
+- **Scope:** built, reviewed and merged into the local `develop` by merge commit `ae0d089`; described as it stands on 2026-12-26.
+  - `internal/glob/glob.go`: `Compile(pattern string) (*Pattern, error)` and `(*Pattern).Match(path string) bool`. Standard library only. The package reads no file and starts nothing.
+  - Dialect, as this package's own rules (finding V3-19 names it "gitignore-style double star, slash-separated, repo-relative"). A pattern is split on `/`. A `**` segment matches zero or more whole segments, and one or more when it is the last segment. `*` matches any run of characters inside one segment. `?` matches one character inside one segment. Nothing else is special, and a leading dot is an ordinary character. Matching is byte-exact, so case-sensitive.
+  - Anchoring. A pattern with a `/` before its last character is anchored at the repository root. A pattern with no such `/` matches at any depth, as if written `**/<pattern>`. A trailing `/` means "everything below a directory of that name". A pattern that matches a leading directory of the path matches the path: `prisma/migrations` covers `prisma/migrations/x.sql`, and `docs/*` covers `docs/sub/a.md` through the directory `docs/sub`. Reason for the wide reading: a protected path that fails to match fails open.
+  - `Compile` errors are a typed `*glob.PatternError` with the pattern, a kind and a byte position; the leftmost problem is reported. The kinds: an empty pattern, an absolute path (leading `/`), a leading `!`, a `..` segment, a `.` segment, an empty segment, a backslash, `[`, `{`, and `**` beside other characters in one segment. A `.` segment is refused because `./.github/workflows/**` would otherwise be saved and match nothing. M2-21 shows the kind to the person who saved the pattern.
+  - `glob.CleanRel(path string) (string, error)`: lexical only. It strips `./`, drops `.` segments and doubled slashes, resolves `..`, and returns an error for an empty path, an absolute path or a path that climbs above the root. A backslash in a path is an ordinary byte. `Match` applies the same cleaning first, so `./a/b`, `a//b` and `a/x/../b` match as `a/b`; a path that `CleanRel` rejects never matches. A zero `Pattern` matches every path and a nil one panics, so a caller uses only a `Pattern` that `Compile` returned.
+  - Cost: matching is bounded by pattern segments times path segments (a table or a memo, not open backtracking), so a pattern with many `**` cannot stall a caller.
+  - Branch: `feat/glob-matcher`
+- **Out of scope:**
+  - Turning an absolute or symlinked path into a repo-relative one: M2-47. This package never touches the disk.
+  - Callers: protected-path matches (M1-21), the risk policy (M2-47), validation on save in the policy route (M2-21).
+  - Character classes, negation, escapes and brace lists: rejected by `Compile`, not implemented.
+  - Case folding for volumes that ignore case. Finding V3-19 leaves it undecided and unverified; M2-47 decides it for the protected paths. A limit on the length and the number of saved patterns: M2-21, because `Compile` limits neither.
+  - Equivalence with git's own ignore matching: not claimed and not tested.
+- **Tests first:** all unit tier, package `internal/glob`, table-driven.
+  - `should_match_nested_file_when_pattern_has_leading_double_star`: `**/auth/**` against `auth/mw.go`, `internal/auth/mw.go` and `internal/api/auth/session/token.go`; not against `author/x.go` or `internal/authz/x.go`.
+  - `should_match_directory_contents_when_pattern_ends_with_double_star`: `prisma/migrations/**` against `prisma/migrations/2026/01_init/migration.sql`; not against `prisma/migrations` itself or `prisma/schema.prisma`.
+  - `should_not_match_sibling_when_single_star_would_cross_a_slash`: `docs/*.md` matches `docs/a.md` and not `docs/sub/a.md`; `?` never matches `/`.
+  - `should_reject_pattern_when_it_contains_parent_segment`.
+  - `should_reject_pattern_when_it_contains_dot_segment`.
+  - `should_match_spec_examples_when_given_workflow_migration_and_auth_globs`: `.github/workflows/**`, `prisma/migrations/**` and `**/auth/**`, each at depth zero, one and three, with one near miss each.
+  - `should_return_typed_error_when_pattern_is_empty_absolute_backslashed_or_unsupported`: one row per kind, checked with `errors.As`.
+  - `should_match_at_any_depth_when_pattern_has_no_slash`: `*.pem` against `a.pem` and `keys/prod/a.pem`.
+  - `should_match_everything_below_when_pattern_names_a_directory`: `secrets/` and `prisma/migrations`; `secrets/` does not match a file named `secrets`.
+  - `should_match_the_cleaned_path_when_path_has_dot_or_parent_segments`, and for `CleanRel` `should_return_error_when_path_is_absolute_or_escapes_the_root`.
+  - `should_finish_when_pattern_has_twenty_double_stars_and_path_has_two_hundred_segments`: it fails by test timeout under naive backtracking.
+  - Fuzz check, `FuzzMatch`: `Compile`, `CleanRel` and `Match` never panic on an arbitrary pattern and path. The table rows are the seeds and run in every `go test`; fuzzing itself is run by hand.
+- **Acceptance:**
+  - `go test -race ./internal/glob/...` passes, and each test named above exists under its exact name.
+  - Every `Compile` failure is a `*glob.PatternError`. No input makes `Compile`, `Match` or `CleanRel` panic.
+  - The four cases finding V3-19 measured with `path.Match` (three false, one true) are all true here: `prisma/migrations/**` on `prisma/migrations/2026/01_init/migration.sql`, `**/auth/**` on `auth/mw.go` and on `internal/api/auth/session/token.go`, `.github/workflows/**` on `.github/workflows/ci.yml`.
+  - `internal/glob` imports the standard library only.
+  - A 30-second fuzz run finds no crash; the command and its result are in `tasks/M0-04/todo.md`.
+- **Verify:** from the repository root:
+  - `go test -race -count=1 ./internal/glob/...`
+  - `go test -run='^$' -fuzz=FuzzMatch -fuzztime=30s ./internal/glob`
+  - `make fmt-check && make test`
+- **Covers:** none
+- **Resolves:** V3-19 (the dialect and the in-repo matcher with table tests; making absolute and symlinked paths repo-relative is M2-47, validation on save M2-21, the protected-path use M1-21)
+- **Decisions:** none
+- **Size:** M. Measured with `wc -l` on `develop`: production code 286 lines, tests 518 lines. The task was not split.
+- **New dependencies:** none
+
+### M0-05 · Implement the git plumbing output parsers
+
+- **Goal:** `internal/gitparse` turns the bytes of the collector's git plumbing commands into typed records and refuses malformed output and output cut inside a record, so a collector does not show a broken list as complete.
+- **Risk:** routine — pure parsers over byte slices; no process is started here.
+- **Depends on:** M0-01
+- **Unblocks:** M0-15, M1-13, M1-18
+- **Parallel:** M0-45, M0-02, M0-04, M0-08, M0-10. It touches no single-writer file.
+- **Scope:** built, reviewed and merged into the local `develop` by merge commit `03b941d`; described as it stands on 2026-12-26.
+  - `internal/gitparse`: `ParseWorktreeList(b []byte) ([]Worktree, error)` for `worktree list --porcelain -z`. `Worktree` holds `Path`, `Head`, `Branch`, `Detached`, `Bare`, `Locked` with `LockReason`, and `Prunable` with `PruneReason`.
+  - Record shape, from `git help worktree` (git 2.56.1): one attribute per NUL-terminated field; a label, then one space and a value; `bare` and `detached` are labels only; `locked` comes with or without a reason, and the parser accepts both forms for `prunable` too; the first attribute is `worktree`; an empty line ends the record, which with `-z` is an empty field. `Branch` is the full ref as printed (`refs/heads/<name>`) and empty when detached or bare. A bare entry has no `HEAD` (finding V3-06). An unknown label is skipped, so a newer git does not break the parser.
+  - `ParseNameList(b []byte) ([]string, error)`: NUL-terminated names as `diff-index`, `diff-files`, `diff-tree` and `ls-files` print them with `-z`. `ParseNumStat(b []byte) ([]NumStat, error)` for raw `--numstat -z`: added count, tab, deleted count, tab, path, NUL. A rename or copy has an empty path field, then the old and the new name as two NUL-terminated fields. A binary file has `-` for both counts. `NumStat` holds `Added`, `Deleted`, `Binary`, `Path` and `OldPath`.
+  - `ValidObjectID(s string) bool`: exactly 40 or 64 characters from `0-9a-f`. Upper case is refused, because ids are compared as strings.
+  - Shared rules. Paths are Go strings holding the exact bytes: no unquoting, no UTF-8 repair, no cleaning. Empty input is an empty list. Malformed input, or input cut inside a record, returns no records and a `*gitparse.ParseError` with the format name, the byte offset and the reason. Output cut exactly between two records cannot be told from a complete list, so the runner reports capped output (M1-14, M1-16). The parsers hold no size cap.
+  - Fixtures: byte files under `internal/gitparse/testdata`, written by hand from the documented formats with `printf` and octal escapes, one command per file. `internal/gitparse/testdata/README.md` lists the commands, so a reviewer can rebuild each file and compare. They are not recordings.
+  - Branch: `feat/git-parsers`
+- **Out of scope:**
+  - Running git, its flags and its environment: M1-14 (subprocess wrapper) and M1-16 (git runner). No file here imports `os/exec`.
+  - Real-git fixtures and the check of these parsers against them: M1-13. Until then the record shapes are documented, not observed.
+  - `git status` output, `--name-status` output, patch-form diffs, `log` and `show`: no parser. The collectors take path sets from `--name-only -z`, because `ParseNameList` would return the status letters as file names. The command set is fixed in the collectors spec (M0-15).
+  - Caps on path counts, truncation flags and diff statistics: M1-19. Skipping bare and prunable entries and resolving task identity: M1-18.
+- **Tests first:** all unit tier, package `internal/gitparse`, each reading a fixture file.
+  - `should_parse_three_worktrees_when_one_is_detached_and_one_is_prunable`: the main worktree with a branch, one detached, one prunable with its reason text.
+  - `should_keep_path_bytes_when_name_contains_newline_or_non_utf8`: for a name list, a worktree path and a numstat path.
+  - `should_report_rename_under_both_names_when_numstat_has_rename_record`.
+  - `should_mark_binary_when_numstat_counts_are_dashes`.
+  - `should_return_error_when_record_is_truncated`: one row per parser: input cut inside a field, a worktree record without its empty end field, a rename record with one name. Each returns no records and an offset.
+  - `should_reject_object_id_when_length_or_alphabet_is_wrong`: 39, 41, 63 and 65 characters, the letter `g`, upper case, a space, the empty string.
+  - `should_parse_bare_and_locked_entries_when_record_has_no_head_or_has_a_reason`.
+  - `should_skip_unknown_attribute_when_worktree_record_has_one`.
+  - `should_return_empty_list_when_input_is_empty`: all three parsers.
+  - `should_return_error_when_numstat_count_is_not_a_number_or_only_one_is_a_dash`, and when a worktree `HEAD` value fails `ValidObjectID`.
+  - Fuzz check, `FuzzParsers`: no parser panics on arbitrary bytes. The fixtures are the seeds; fuzzing itself is run by hand.
+- **Acceptance:**
+  - `go test -race ./internal/gitparse/...` passes, with each test named above under its exact name.
+  - No parser returns records together with an error.
+  - `grep -rn '"os/exec"' internal/gitparse` prints nothing.
+  - Each fixture rebuilds byte for byte from its command in the fixture README (`cmp` reports no difference).
+  - A 30-second fuzz run finds no crash; the command and its result are in `tasks/M0-05/todo.md`.
+- **Verify:** from the repository root:
+  - `go test -race -count=1 ./internal/gitparse/...`
+  - `go test -run='^$' -fuzz=FuzzParsers -fuzztime=30s ./internal/gitparse`
+  - `make fmt-check && make test`
+- **Covers:** none
+- **Resolves:** V3-06 (parser unit tests for every record shape, including the `-z` rename form; the command set is M0-15, tests on real git M1-13, enumeration M1-18, statistics and caps M1-19)
+- **Decisions:** none
+- **Size:** M. Measured with `wc -l` on `develop`: production code 290 lines, tests 460 lines; fixture files are data and are not counted. The task was not split.
+- **New dependencies:** none
+
+### M0-06 · Build the development-only hook payload recorder
+
+- **Goal:** A person can record what Claude Code really sends to a hook, and return a prepared answer, with a small tool that is not part of the product binary, so spikes S1 to S5 and the later fixtures rest on recorded payloads.
+- **Risk:** routine — development tool outside the product binary; writes only to a directory the person names; no schema, interface or dependency. Raw payloads can hold secrets, which is why it refuses a directory inside a git work tree and writes mode 0600.
+- **Depends on:** M0-45, M0-03
+- **Unblocks:** M0-07, M0-42
+- **Parallel:** M0-08, M0-09, M0-10, M0-11. Single-writer file: `Makefile` (one new target; it merges the current `develop` in before review).
+- **Scope:**
+  - `tools/hookrecorder` (package `main`, standard library only). `main` only calls `os.Exit(run(...))`. `run` takes the arguments, stdin, an environment lookup, stdout and a `clock.Clock`, so tests run it in-process. Time comes from `internal/clock` (M0-03): the scan of that task fails on `time.Now` here.
+  - Off by default. With `SIGNALBOX_RECORD_DIR` unset or empty it reads nothing, writes nothing and exits 0. The directory must already exist; the tool creates no directory. It refuses, silently, a directory inside a git work tree: after resolving symlinks it walks up to the root and stops if any level holds an entry named `.git`, directory or file. It starts no process and does not import `os/exec`.
+  - Recording. Read stdin to the end (cap 32 MiB; a longer payload is cut there and marked `truncated`). Write the bytes unchanged to `<dir>/<utc-time>-<event>-<n>.json`. `<utc-time>` is `YYYYMMDDTHHMMSS.ffffffZ`. `<event>` is the payload's `hook_event_name` when the payload is a JSON object with that string, else the first argument, else `unknown`; it is reduced to letters, digits, `_` and `-` and cut at 64 characters. `<n>` starts at 1 and rises until an exclusive create succeeds, so recorders that run at the same instant never overwrite each other.
+  - Sidecar `<same stem>.meta.json`: the argument list, the event and where it came from, the planned exit code, whether a reply was used or why it was ignored, the payload size, `truncated`, and the sorted names of environment variables that start with `CLAUDE`. That covers `CLAUDE_*` and `CLAUDECODE`, which finding V4-01 documents. No value is written, with one named exception: a field for `AI_AGENT` says whether the variable is set and holds its value. The Claude Code changelog says it sets that variable for subprocesses, and it may carry the CLI version. Whether a hook process has it is unverified; spike S1 settles it (M0-07, M0-42). Both files are mode 0600 whatever the umask.
+  - Output. Nothing on stdout or stderr and exit 0, also on any internal error and on a recovered panic. Zero bytes and exit 0 leave the call to Claude Code's own permission flow (finding V1-03); Go's default panic status of 2 would read as a block (finding V1-14). Reply: `SIGNALBOX_RECORD_REPLY` names a JSON file `{"event": "<name>", "stdout": "<text>", "exit_code": <0 to 255>}`. When the payload's event equals `event`, the tool records first, then writes `stdout` exactly and exits with `exit_code`. Any other event, or a missing or malformed file, gives the silent exit 0, and the sidecar says why.
+  - `Makefile`: `recorder` builds `bin/hookrecorder` with `CGO_ENABLED=0`. `/bin/` is ignored since M0-45.
+  - Branch: `chore/hook-recorder`
+- **Out of scope:**
+  - Sanitising and committing recordings, and `tools/fixturesan`: M2-42. Nothing this tool writes is committed by this task.
+  - The checklist that tells a person how to use it: M0-07. Running it in a Claude Code session: gate M0-42, by a person. No test and no agent step starts the `claude` CLI.
+  - A delay, a crash or a missing-binary mode for spikes S2 and S3: M0-07 uses a two-line shell wrapper in the fixture repository.
+  - Any command or flag in the `signalbox` binary. A recorder flag there would be public interface (finding V4-01).
+- **Tests first:** in `tools/hookrecorder`. Tests that write temporary files carry the `integration` build tag (tier rules of M0-03); pure helpers are unit tests.
+  - integration: `should_write_payload_byte_for_byte_when_record_dir_is_set`: a payload with non-UTF-8 bytes, CRLF and no final newline.
+  - unit: `should_write_nothing_and_exit_zero_when_record_dir_is_unset`: nothing printed, stdin not read, and no reply even when the reply variable is set.
+  - integration: `should_refuse_when_record_dir_is_inside_a_git_work_tree`: `.git` as a directory, `.git` as a file, a nested directory, and a symlink that points inside.
+  - integration: `should_create_files_with_mode_0600_when_umask_is_permissive`: umask 0, both files.
+  - integration, on the built binary: `should_emit_prepared_reply_and_exit_code_when_reply_file_matches_event`: exact stdout bytes, exit status 2 as a number, payload still recorded. This test file imports `os/exec`; the import scan of M1-14 leaves test files out.
+  - integration: `should_stay_silent_and_exit_zero_when_reply_file_is_missing_malformed_or_names_another_event`.
+  - integration: `should_record_under_event_unknown_when_stdin_is_empty_or_not_json`.
+  - unit: `should_keep_the_file_inside_record_dir_when_event_name_has_path_separators`.
+  - integration: `should_keep_every_payload_when_twenty_recorders_run_at_the_same_instant`: in-process, one manual clock, twenty distinct files.
+  - integration: `should_list_names_and_no_values_when_environment_has_claude_variables`.
+  - integration: `should_record_the_ai_agent_value_and_no_other_value_when_it_is_set`.
+  - integration: `should_write_nothing_and_exit_zero_when_record_dir_is_missing_a_file_or_not_writable`.
+- **Acceptance:**
+  - `make recorder` writes `bin/hookrecorder`; `go version -m bin/hookrecorder` shows `CGO_ENABLED=0`; `git status --porcelain` does not list the binary.
+  - With the variable unset, `printf '{}' | bin/hookrecorder; echo $?` prints `0` and nothing else.
+  - No value of any environment variable except `AI_AGENT` appears in a file name or a sidecar.
+  - No non-test file under `tools/hookrecorder` imports `os/exec`, and `go list -deps ./cmd/signalbox` does not name the recorder.
+  - `tasks/M0-06/todo.md` records the red and green runs. Unverified until gate M0-42: that Claude Code passes the payload on stdin as its hooks reference says, and what it does with a reply.
+- **Verify:** from the repository root:
+  - `make recorder && go version -m bin/hookrecorder | grep CGO_ENABLED`
+  - `go test -race -count=1 -tags=integration ./tools/hookrecorder/...`
+  - `make fmt-check && make test`
+  - `go list -deps ./cmd/signalbox | grep -c hookrecorder` (prints `0`)
+- **Covers:** none
+- **Resolves:** V4-01 (the development-only recorder: off by default, writing only where the person names; recording the scenario set is M0-42, sanitised fixtures and their provenance M2-42, the replay M2-60)
+- **Decisions:** none
+- **Size:** M: production code about 270 lines, tests about 540 lines. Split point if production code passes 400 lines: recording and the sidecar first; the reply file with its tests second, and M0-07 waits for both.
+- **New dependencies:** none
+
+### M0-07 · Write the Claude Code spike checklist
+
+- **Goal:** A person can run spikes S1 to S5 from one document and hand back yes-or-no answers with saved evidence, so the hook and installer specs (M2-39, M2-40) rest on observed Claude Code behaviour.
+- **Risk:** routine — documentation; no agent runs the `claude` CLI. The steps it describes use a person's login and spend tokens, which is why a person runs them at gate M0-42.
+- **Depends on:** M0-06
+- **Unblocks:** M0-42
+- **Parallel:** M0-09, M0-11, M0-12, M0-13. It touches no single-writer file.
+- **Scope:**
+  - `docs/manual/claude-code-spikes.md`, written for a person who has not read the review. Sections: who runs it and what it costs; preparation; one level-2 heading per spike that starts with its id (`## S1` to `## S5`); results template; clean-up.
+  - Preparation: build the recorder with `make recorder`; create the fixture repository outside this checkout and outside any directory that holds `CLAUDE.md` or `.claude/` (finding V1-18), with no playbook hooks; create the recording directory outside every git work tree; write a fixture settings file that registers the recorder for each candidate event and pass it with `--settings`; limit `--setting-sources` to the files of the fixture repository, because hooks of all settings levels merge and `--settings` only adds to them (hooks reference and CLI reference); never use `--bare`, which skips hooks (finding V4-01); accept the workspace trust dialog first, since finding V2-25 says no settings-file hook runs before that; save the `claude --version` output; write down the spend cap the owner set. A pre-flight step pipes a sample payload into the recorder and checks that two files appear, because the recorder fails silently.
+  - Candidate events (finding V1-13): SessionStart, SessionEnd, UserPromptSubmit, PreToolUse, PermissionRequest, PostToolUse, PostToolUseFailure, PostToolBatch, Stop, StopFailure, Interrupt, SubagentStop, PreSkillShellCommand, Notification. An event the installed CLI warns about is removed and marked "not supported on this version". Version gates from finding V4-07: `onFailure` needs 2.1.295, PreSkillShellCommand 2.1.332, Interrupt 2.1.335, the `model` field 2.1.345; the installed CLI was 2.1.358 when the review read its help text.
+  - S1, scenarios: payload shape and stdout contract for each event over the scenario set of finding V4-01 (Manual, auto and `-p` modes; subagent call; MCP tool call; parallel batch; denied call; failing Bash command; interrupt; compaction; resume; `/clear`; worktree session), and these further ones: an API error (fires StopFailure); a skill with a shell command (fires PreSkillShellCommand); an idle session (fires Notification); an AskUserQuestion call; a `/loop` session and a background subagent that reports back, which fire UserPromptSubmit though no person typed; a SubagentStop from an internal agent such as a prompt suggestion; and Code Mode (experimental, needs 2.1.323 or later). For `-p`, use a probe tool that needs no approval: from 2.1.302 such a run denies calls that need approval.
+  - S1, questions: what tells a machine-made prompt from a typed one; whether the calls of a parallel batch overlap in time; whether a hook process has the variable `AI_AGENT`, and its value (the recorder's sidecar holds it); how a command such as `git push` reaches the hook in Code Mode, and what the tool `REPL` sends. A last step copies the transcript files of the recorded sessions into the recording directory, for M2-53 and M2-60. Four kinds are needed: a response with several blocks, a subagent file, a compaction boundary and a fork.
+  - S2: timeout, crash and missing-binary behaviour with and without `onFailure`; the crash case includes a wrapper that prints a trace on stderr and exits with status 2, as a fatal error of the Go runtime does; whether a hook that times out in Code Mode refuses the call; and whether any event reports that a hook was removed. S3: whether the terminal dialog stays usable while a PermissionRequest hook waits, and what `ask` does in each permission mode. S3 asks separately whether an AskUserQuestion is hidden in the terminal while its PreToolUse hook waits, and whether the answer supplied through `updatedInput` reaches Claude: this is another mechanism, so a negative answer for one says nothing about the other.
+  - S4: whether a PreToolUse deny together with `continue: false` ends the turn, also inside a subagent; and whether any channel reaches an idle session (candidate: `asyncRewake`, where exit 2 wakes the session). S5: which sources report tokens and cost for one session and whether they agree, and hook latency from the `Hooks:` duration lines of the debug log.
+  - Steps marked "confirm", each with the page that documents the behaviour: `continue: false` stops Claude and a PostToolBatch block stops the agentic loop, PreSkillShellCommand can block a command and cannot approve or change one, and hooks inherit the parent environment (hooks reference); the settings file of a worktree session is at the main checkout root (settings page); `/clear` changes the session id (environment variables page); `claude --version` prints the version (CLI reference).
+  - Every spike has a question, numbered steps with exact commands, the evidence to save (recordings, the debug log written with `--debug-file`, the version output) and a done condition answered yes, no or "could not determine". Prepared answers go through `SIGNALBOX_RECORD_REPLY`; a waiting or crashing hook is a two-line shell wrapper in the fixture repository. The results template has one row per question: the answer, the evidence path, and the decision default it confirms or overturns (D-10 hook architecture and versions, D-11 fail mode and lapsed gates, D-12 stop, hold, reply and relay, D-15 cost source, D-16 who validates). The filled-in results stay outside the repository; the gate record in `tasks/v1-plan/todo.md` names their place until M2-39 takes the answers over.
+  - Branch: `docs/claude-spike-checklist`
+- **Out of scope:**
+  - Running the spikes: gate M0-42, by the owner or a person the owner names. No agent starts Claude Code, and no step touches a real `~/.claude` file or this checkout's `.claude/`.
+  - Sanitising and committing the results (M2-39) or the recordings (M2-42).
+  - The release validation checklist with installed hooks: M2-67 and gate M2-68.
+  - Changing the recorder: M0-06. Answering D-10 to D-12, D-15 and D-16: the owner, at gate M2-41.
+- **Tests first:** checks, since this is documentation. Record each in `tasks/M0-07/todo.md`.
+  - Every spike has a done condition that a person can answer yes or no with saved evidence.
+  - Each unverified Claude Code item in the plan's risk list maps to one spike step: a deny together with `continue: false` (S4), delivery to an idle session (S4), the terminal dialog beside a waiting hook (S3), `ask` in each permission mode (S3), concurrency of parallel tool calls (S1), the source of the CLI version (S1), cost sources (S5). Each documented item maps to a "confirm" step that names its page.
+  - No step asks an agent to start Claude Code or to use a real `~/.claude` file.
+  - Links and commands in the document resolve: every relative link points at a file, and every command that needs no Claude Code session (`make recorder`, the pre-flight, the `git` commands that create the fixture repository) was run once in a temporary directory.
+  - Every statement about Claude Code cites a finding id from `tasks/v1-plan/spec-review.md` or a documentation page with its section, or is marked "unverified: this spike settles it".
+- **Acceptance:**
+  - The fixture repository, the recording directory and the settings file are paths the person chooses outside this checkout. The person confirms the recording directory with `git -C <recording directory> rev-parse --is-inside-work-tree`, which must fail.
+  - Each of the fourteen candidate events and each scenario appears in S1 with a place to mark "recorded" or "not recorded". M2-42 and M2-60 read these marks: an event nobody could record is listed by name and does not fail the replay check.
+  - The fixture settings example is valid JSON and uses only flags and fields the review quotes. Any other field is marked "unverified: copy it from the hooks reference and save that page with the evidence".
+  - The spend-cap step relies on no enforcement by the CLI, since none is verified. It names the amount and says when to stop.
+  - The person checks at the start of S1 that no hook of their own runs in the fixture session, and notes any that did.
+  - S2 states that its `onFailure` half needs Claude Code 2.1.295 or later. The clean-up section removes only what the checklist created, by name, and leaves the recordings in place.
+- **Verify:** from the repository root:
+  - `grep -c '^## S[1-5]' docs/manual/claude-code-spikes.md` (prints `5`)
+  - `grep -nE 'claude (-p|--settings|--setting-sources|--version)' docs/manual/claude-code-spikes.md`, then read each hit: every one sits in a step addressed to the person
+  - `grep -n '~/.claude' docs/manual/claude-code-spikes.md`, then read each hit: none is a step that reads or writes that directory
+  - the link loop of M0-02 with `docs/manual/` as the base directory (prints nothing)
+  - `make recorder`, then the pre-flight step, run once in a temporary directory outside the repository
+- **Covers:** none
+- **Resolves:** V4-07 (spikes S1 to S5 written with done conditions and the version gates; running them is M0-42, the minimum-version record M2-39); V4-01 (how the scenario set is recorded with the recorder; the fixtures are M2-42); V1-18 (the person-run checklist in a fixture repository outside this checkout; the release checklist is M2-67 with gate M2-68)
+- **Decisions:** D-16: default (a), a person validates against real Claude Code; no agent or CI step starts the `claude` CLI.
+- **Size:** M. The letter rates the effort: no production code and no tests. About 400 lines of Markdown in one file, reported and not counted. No split point.
+- **New dependencies:** none
+
+### M0-08 · Draft the dependency baseline sheet
+
+- **Goal:** One sheet lists every third-party module, package, tool and GitHub Action the plan uses, with exact version and licence, so the owner can approve or strike each row at gate M0-17 and later tasks can test against it.
+- **Risk:** routine — documentation; nothing is installed. Adding any listed item is the work of later high-risk tasks, after the gate.
+- **Depends on:** M0-02
+- **Unblocks:** M0-17
+- **Parallel:** M0-45, M0-04, M0-05, M0-10. It touches no single-writer file. ADR-0013 is reserved for this task in the index from M0-02.
+- **Scope:** built, reviewed and merged into the local `develop` by merge commit `aa3c333`.
+  - As built, the sheet has 51 rows: 21 named in plan section 4, 15 whose exact pin the sheet adds, and 15 outside the plan's wording (13 Go modules that only the module graph of the driver names, `ffmpeg` and GNU Make). It asks the owner eight questions, each with a default.
+  - `tasks/deps-baseline/spec.md`, the area spec for M0-19, M0-24, M0-36, M0-40, M0-41 and M1-45: scope, acceptance criteria, verification steps, then the tables. Columns: name, exact version, licence, purpose, runtime or development use, alternative considered, first task, how it is installed and audited. Format: Markdown tables, one item per row, the exact name alone in the first cell and the exact version in the second; an action row adds the 40-hex commit SHA and the tag it was resolved from. Later tests read these rows: M0-19 compares workflow pins with them, M0-36 compares `web/package.json`.
+  - Rows, all of them. Go: `modernc.org/sqlite` v1.64.0, `modernc.org/libc` pinned at exactly v1.80.1, and the other modules the driver's `go.mod` requires (M0-24). npm: `react` 19.3.1, `react-dom` 19.3.1, `vite` 8.4.6, `@vitejs/plugin-react` 6.4.0, `tailwindcss` 4.3.5, `@tailwindcss/vite` 4.3.5, `typescript` 7.1.2, `@types/react` 19.3.4, `@types/react-dom` 19.3.0, `vitest` 5.1.2, `@biomejs/biome` 2.6.12 (M0-36); `@playwright/test` 1.66.1 with its Chromium build (M0-40); `@vitest/coverage-v8` 5.1.2 (M0-41); `@axe-core/playwright` 4.14.1 (M1-45). GitHub Actions: `actions/checkout` and `actions/setup-go` (M0-19), `actions/setup-node` (M0-41). Tools used and not vendored: Go 1.27, gcc, Node with npm, git, `gh`.
+  - Facts the review verified on 2026-12-26, which the sheet may cite: the versions above; `modernc.org/sqlite` is BSD-3-Clause and declares `go 1.26.0`; `@axe-core/playwright` and `lightningcss` (pulled in by Vite) are MPL-2.0; none of the direct packages declares an install script; Vitest's `engines.node` is `^22.12.0 || ^24.0.0 || >=26.0.0`; Chromium revision 1260 is in the developer machine's Playwright cache. Every other licence and each SHA is read while the sheet is written, with its source named. What cannot be read is marked "unverified" with the task that settles it.
+  - Policies in the sheet: `engines.node` mirrors the Vitest range; npm with a committed `package-lock.json`, exact versions and `npm ci --ignore-scripts`; a release-age window of 7 days (`min-release-age`), with the time from which the lockfile can be created, 2026-12-31T05:16Z; the audit commands `npm audit --audit-level=high` and `npm audit signatures`; on the Go side `go mod verify`, which checks that downloaded modules are unmodified (`go help mod verify`, Go 1.27.5); the browser floor Chrome 111, Safari 16.4 and Firefox 128 (from Tailwind v4); Actions pinned by full commit SHA.
+  - The not-adopted list, with a reason each: a Go router (chi), a state library (Zustand, React Query), a Go linter suite, a glob library, a UUID library, a client router, a syntax highlighter, a virtual-list package, a file watcher, jsdom with a component test library, and `@types/node`. The sheet ends with the questions for the owner at gate M0-17; question 8 is `@types/node` for the setup files of M0-40, with the default "not added".
+  - `docs/adr/0013-package-manager-node-policy-and-frontend-stack.md`: ADR-0013 with the seven template fields. It records npm, the Node policy, no client router, no state library, Biome over ESLint, the TypeScript version and the browser floor. Status by the status rule in `docs/adr/README.md` (M0-02): `Proposed`, unless the record names what already settles the choice. Here that is the D-03 default, which the standing approval of 2026-12-26 covers and gate M0-17 records.
+  - Branch: `docs/deps-baseline`
+- **Out of scope:**
+  - Installing anything, and writing `go.sum`, `web/package.json`, `web/package-lock.json`, `web/.npmrc` or a workflow file: M0-24, M0-36, M0-40, M0-41, M0-19, M1-45.
+  - Recording the approval: gate M0-17. The standing approval of 2026-12-26 covers that step; the vetting in this sheet is still done for every row.
+  - `docs/adr/README.md` and `docs/adr/template.md`: M0-02. The index row for ADR-0013 is written there and is not edited here.
+  - A vulnerability scanner or a Go linter: not in the approved set.
+- **Tests first:** checks, since this is documentation. Run each before the sheet exists and record the failure as the red run.
+  - Every dependency named in the New dependencies line of a card has a row or a question to the owner. The list under Scope is that set on 2026-12-26.
+  - Each row has a version, a licence and a first task; no cell is empty.
+  - Each GitHub Action row has a 40-hex commit SHA.
+  - The sheet lists what is deliberately not adopted: router, state library, linter suite, glob library, UUID library, syntax highlighter, virtual list, file watcher.
+  - Each tool row (Go, gcc, Node with npm, git, `gh`) is present, and ADR-0013 has all seven fields.
+- **Acceptance:**
+  - Each SHA comes from a read-only `git ls-remote --tags https://github.com/actions/<name>`. For an annotated tag the commit is on the line that ends in `^{}` (`git help ls-remote`, git 2.56.1). The sheet records the tag beside the SHA.
+  - The lookups send nothing about this project: only public package and repository names.
+  - The sheet says that approval is gate M0-17 and that nothing is installed before it. The branch holds no manifest, lockfile or package.
+  - The sheet states which audit command blocks a task. M0-36's own check runs `npm audit --omit=dev`; the sheet says how that relates to `npm audit --audit-level=high`.
+  - Versions are those of the plan's list. Where a registry now shows a newer one, the sheet keeps the listed version and notes the newer one for the owner.
+  - Every relative link in the two documents resolves.
+- **Verify:** from the repository root:
+  - `for n in modernc.org/sqlite modernc.org/libc react react-dom vite @vitejs/plugin-react tailwindcss @tailwindcss/vite typescript @types/react @types/react-dom vitest @biomejs/biome @playwright/test @vitest/coverage-v8 @axe-core/playwright actions/checkout actions/setup-go actions/setup-node; do grep -qF "| $n |" tasks/deps-baseline/spec.md || echo "no row: $n"; done` (prints nothing)
+  - `grep -E '^\| actions/' tasks/deps-baseline/spec.md | grep -vcE '[0-9a-f]{40}'` (prints `0`)
+  - `grep -cE '^\|.*\| *\|' tasks/deps-baseline/spec.md` (prints `0`: no empty cell)
+  - the seven-field loop of M0-02 on `docs/adr/0013-package-manager-node-policy-and-frontend-stack.md` (prints nothing)
+- **Covers:** RA-034
+- **Resolves:** V2-30 (the baseline table submitted for approval before the first scaffold change; the approval is M0-17, the installs M0-24 and M0-36); V4-08 (the frontend package list at exact versions with licences, the Node policy and the browser floor; the scaffold is M0-36)
+- **Decisions:** D-03: default (a), Go 1.27, one Go module, npm with a lockfile, 14 npm packages, no router or state library, Biome, `gofmt` and `go vet`. `@types/node` is not one of the 14; question 8 of the sheet asks the owner.
+- **Size:** S. The letter rates the effort: no production code and no tests. Measured on `docs/deps-baseline` at `fe39620`, before its merge: 1,173 lines of Markdown (sheet 1,069, record 104), reported and not counted. No split.
+- **New dependencies:** none
+
+### M0-09 · Draft the foundation and CI area spec
+
+- **Goal:** One area spec fixes the repository layout, the Makefile, the CI jobs, the embed design, the command surface of M0 and M1, the coverage rules and the acceptance table, so the high-risk foundation tasks have a contract to be approved at gate M0-18.
+- **Risk:** routine — documentation; the high-risk work it describes waits for gate M0-18.
+- **Depends on:** M0-02, M0-03
+- **Unblocks:** M0-18
+- **Parallel:** M0-07, M0-11, M0-12, M0-13. It touches no single-writer file. ADR-0001, ADR-0012 and ADR-0025 are reserved for this task in the index from M0-02.
+- **Scope:** `tasks/foundation-ci/spec.md` in the `/qspec` shape (goal, inputs and outputs, constraints, edge cases, out of scope, acceptance criteria with verification steps). It covers M0-19, M0-35 to M0-37, M0-40, M0-41, M1-44, M1-45 and M2-65; each of those tasks later links it from its own `tasks/<task-id>/spec.md`. Its sections:
+  - Repository layout and Makefile. Every top-level directory with its purpose, including both tool locations: `tools/` for development programs such as `tools/hookrecorder`, which the coverage gate leaves out, and `internal/tools/` for in-repo checkers, which it counts. The full target list with the exact command of each and the task that adds it (plan section 5), which targets need Node, and that `build` and the Go test targets do not. Whether `make ci` runs the four check commands of `docs/adr/README.md` (default: yes, added by M0-19). What `make ci` does on a machine where Chromium cannot start: it fails and the gap goes into the task notes; no switch skips the step. The spec also says whether a target wraps the browser install, that `make typecheck` leaves `web/e2e/` out because `@types/node` is not in the dependency baseline, and whether `make ci` calls `release-check` from M2-65 on.
+  - CI jobs, one table row each, with the job name alone in the first cell, then trigger, exact commands and whether it blocks a merge: `go`, `nocgo`, `fresh-clone` (M0-19), `web`, `gen-check`, `e2e` (M0-41), `cross` and the scheduled `macos` (M2-65). Rules: `ubuntu-24.04`; `go-version: '1.27'` with `check-latest: true`, because `actions/setup-go` would take the `go 1.27.0` line of `go.mod` as that exact patch release, which lacks the fixes up to 1.27.5 (docs/advanced-usage.md of the action; Go release history); `repocheck` compares major and minor with `go.mod`, and 1.27.5 is the lowest patch for a release build; actions pinned to the SHAs in `tasks/deps-baseline/spec.md`, `permissions: contents: read`, no secrets. A person sets the six required checks at M0-43, never an agent. A workflow edit needs an explicit owner request, given at M0-18. Nothing in CI starts the `claude` CLI, uses `gh` with real credentials or touches a real settings file.
+  - Further job rules. `fresh-clone`: the hosted image carries Node, so the job sets a PATH without `node` and `npm` for its Go commands, and a step fails if `command -v` finds either; stubs that exit 1 shadow them if they sit in a system directory. The `go` job also runs `go mod verify` and `go mod tidy -diff`; the `web` job runs `npm audit --audit-level=high` and `npm audit signatures`, as the dependency sheet asks. End-to-end traces are not uploaded, because no upload action is approved. For M0-19, M0-41 and M2-65 the spec separates what a local `make ci` proves from what needs a hosted run.
+  - Embed design and static handler (finding V2-27, D-05 default). `web/embed.go` in package `web` with `//go:embed all:dist`; a tracked `web/dist/.placeholder` that the UI build cannot delete (Vite empties its output directory on build; M0-37 re-creates the file from `web/public/`); a built-in "UI not built" page that names `make web`. Handler order: `/api/` never falls through and answers JSON 404; hashed assets give the file with immutable caching or a real 404; any other GET returns `index.html` with `Cache-Control: no-cache`; dot-files are never served. Whether anything reports a missing UI is decided here (finding V2-27). Default: `signalbox version` keeps its one line, and `serve` prints "UI not built; run make web" on standard error; M0-35 builds that line through a function that M0-37 exports.
+  - Command surface: `version` and `help` as M0-01 built them; `serve` with `--port` (default 4310; 0 picks a free port and prints it), `--data-dir`, `--simulate`, `--seed` and `--dev`; `--lan` and `--bind` are rejected with a message; `repo` (M1-17) and `status` (M1-44), which take `--data-dir` and no address flag; where the format of the `status` line is fixed. What `--data-dir` means with `--simulate`. Exit codes are 0 and 1 only. The exact "listening on" line that `serve` prints is fixed here, because the e2e harness of M0-40 reads it.
+  - The one development origin that `--dev` trusts: scheme, host spelling (`localhost` or `127.0.0.1`) and port, with `strictPort` in the Vite configuration, so that Vite never moves to another port. The Vite proxy is written in the string form or with `changeOrigin: true`; it then sends the target's own Host (run on Vite 8.4.6), so `--dev` widens the Origin check only and never the Host allow-list. M0-14, M0-29, M0-35 and M0-36 copy the values from here.
+  - Coverage and the acceptance table. 80 percent of Go statements, leaving out `cmd/`, `tools/` and generated code; `internal/tools/` counts. 80 percent of web logic lines, with React component files outside the denominator (finding V4-03). How behaviour tested through the built binary is counted: `go build -cover` with `GOCOVERDIR` is the option finding V4-06 names, unverified until M0-41. The row format of `docs/acceptance.md` (criterion id, text, test name, file) that the M0-41 check parses, with a marker for a criterion that only a hosted job or a person can prove. The variable `CI`, which GitHub sets to `true` in every run (Actions variables reference), is the one switch for a test that only reports on a shared runner. The licence position: unlicensed and built from source (D-03 default).
+  - Three records, each with the seven template fields. Each is `Proposed` with gate M0-18 in its Deciders field, because it is written with an area spec (`docs/adr/README.md`); the gate branch sets the status. The files: `docs/adr/0001-single-binary-and-embed-layout.md`; `docs/adr/0012-test-architecture.md` (tiers, injected clock, fixtures, coverage gate, red and green convention, and no `testing/synctest` where a goroutine waits on a mutex, a socket, a subprocess or a file; it links `docs/testing.md` from M0-03); `docs/adr/0025-accessibility-baseline.md` (WCAG 2.2 AA; contrast 4.5:1 for text and 3:1 for non-text; no live region on cards or timers, one polite status region, one alert; a pause-live-updates control; reduced motion; `<dialog>` modals; a keyboard splitter; axe scans in M1-45 and a screen-reader checklist run at M1-47; one theme in V1, the light theme is M3-12).
+  - Branch: `docs/spec-foundation-ci`
+- **Out of scope:**
+  - Writing any workflow, Makefile target, Go file or web file: the covered tasks, after gate M0-18.
+  - The dependency rows and the commit SHAs: `tasks/deps-baseline/spec.md` (M0-08). This spec links it and repeats no version.
+  - The wire contract, store schema, security baseline and collectors specs: M0-10 to M0-15.
+  - Release packaging detail and ADR-0026: M2-65. Branch protection itself: gate M0-43.
+  - Editing `AGENTS.md`: the command-list edit is proposed in M0-41 and decided at M0-43.
+- **Tests first:** checks, since this is documentation. Run each before the spec exists and record the failure as the red run.
+  - Each CI job names its exact commands and its trigger.
+  - The spec states that a person, not an agent, sets branch protection, and that workflow edits need an explicit request.
+  - The fresh-clone-without-Node case is an acceptance criterion: on a clone with no Node and no UI build, `go build ./...`, `go vet ./...` and `go test ./...` pass with a PATH on which neither `node` nor `npm` is found, and the binary serves the "UI not built" page.
+  - Each of the three records has all template fields.
+  - Every Makefile target of plan section 5 appears with its command and its adding task, and every job of plan section 6 appears under the same name.
+  - The spec names one development origin with scheme, host and port, and the four tasks that copy it.
+  - Each acceptance criterion in the spec names a test or a command that can fail.
+- **Acceptance:**
+  - Each covered task finds its contract in a named section: M0-19 and M0-41 the job table, M0-35 the command surface, M0-37 the embed design and the handler order, M0-40 the listening line, M0-41 the coverage rules and the table format, M1-44, M1-45 and M2-65 the parts that apply to them.
+  - The spec repeats no decision that a record holds; it links ADR-0001, ADR-0012 and ADR-0025 (the rule of finding V4-11).
+  - Every statement about an external tool cites a finding id or says "unverified" with the task that settles it. Open at this point: Chromium start-up on the developer machine (M0-40), the report format of `@vitest/coverage-v8` (M0-41), the browser install on the hosted image (M0-41). No longer open: Vite 8.4.6 copies `web/public/.placeholder` into `web/dist` (run in a scratch project on 2026-12-26).
+  - The four check commands of `docs/adr/README.md` print nothing on the branch.
+  - Every relative link resolves. The standing approval is not written into the spec as an approval; the record of approval is gate M0-18.
+- **Verify:** from the repository root:
+  - `for j in go nocgo fresh-clone web gen-check e2e cross macos; do grep -qE "^\| $j \|" tasks/foundation-ci/spec.md || echo "no job row: $j"; done` (prints nothing)
+  - `grep -n 'strictPort' tasks/foundation-ci/spec.md` and `grep -n 'check-latest' tasks/foundation-ci/spec.md` (each prints at least one line)
+  - `grep -n -i 'branch protection' tasks/foundation-ci/spec.md` and `grep -n -i 'explicit' tasks/foundation-ci/spec.md` (each prints at least one line; read them)
+  - `for a in 0001-single-binary-and-embed-layout 0012-test-architecture 0025-accessibility-baseline; do for f in Date Status Deciders Context Decision Consequences Alternatives; do grep -qE "^(#+ $f\$|- $f: |\| $f \|)" docs/adr/$a.md || echo "$a: missing $f"; done; done` (prints nothing)
+  - the link loop of M0-02 with `tasks/foundation-ci/` and then `docs/adr/` as the base directory (prints nothing)
+- **Covers:** none
+- **Resolves:** V2-27 (the embed design and the handler order as a spec; the code is M0-37); V2-31 (the spec for the scaffold and CI work; the Makefile is M0-45, the workflows M0-19 and M0-41, the README M0-44); V4-06 (ADR-0012 and the coverage rules; the clock and the tiers are M0-03, the gates M0-41); V4-03 (the web test layers and how web coverage is measured; the harness is M0-40); V3-28 (the accessibility baseline as ADR-0025; the scans are M1-45, the manual checklist M1-47); V4-10 (this area spec, approved in a batch at M0-18 and covering several tasks)
+- **Decisions:** D-01: option (c), one area spec covers several tasks and is approved in a batch at M0-18; only production code counts toward 400 lines. D-03: default (a), `gofmt` and `go vet` only, Vitest in a Node environment, Playwright on Chromium, unlicensed and built from source. D-05: default (a), the embed file in `web/` with a tracked placeholder and a "UI not built" page; WCAG 2.2 AA.
+- **Size:** M. The letter rates the effort: no production code and no tests. About 550 lines of Markdown in four files (spec 400, three records about 50 each), reported and not counted. No split point.
+- **New dependencies:** none
+
+### M0-10 · Draft wire contract v1: conventions, entities and field ownership
+
+- **Goal:** `tasks/wire-contract-v1/spec.md` defines the wire conventions, every wire type field by field, and the one sender that may set each field, so the route, lifecycle and store specs (M0-11 to M0-13) and the Go types (M0-20 onward) build on one reviewed contract and not on spec section 3 as written.
+- **Risk:** routine — documentation only: no code, schema, dependency or CI file changes. The contract becomes binding at gate M0-18; the tasks that implement it wait for that gate.
+- **Depends on:** M0-02
+- **Unblocks:** M0-11, M0-12, M0-13, M0-18
+- **Parallel:** M0-45, M0-04, M0-05, M0-08. Single-writer resource: ADR numbers 0004 and 0016, reserved by M0-02. M0-11 to M0-13 add files beside this one and read it first.
+- **Scope:**
+  - `tasks/wire-contract-v1/spec.md`. It opens with scope, acceptance criteria, verification steps and the tasks the area covers (plan section 5).
+  - Conventions. Ids: a short type prefix plus a UUIDv7 made by the server. Times: RFC 3339 UTC with milliseconds on the wire, integer Unix milliseconds in storage; a `time.Time` is never handed to the database driver. Money: integer micro-USD. Tokens: four classes (input, output, cache read, cache write). Every server-to-UI field is present and nullable, never optional. Arrays are never null. Clients keep unknown enum values and ignore unknown fields. Server time is in the snapshot and the keep-alives.
+  - The three layers, each with its own tables: request types (runner-writable fields plus a client key), stored rows, and the read model the UI receives.
+  - One table per wire type: one row per field, with type, nullable, layer, a disposition of exactly `kept`, `changed` or `dropped`, and the reason. It covers the eight enums of spec section 3.1 and the ten entity types of section 3.2 (`signalbox-spec.md` lines 101 to 292; an enum lists its values the same way) and the added ones: ServerMeta, FreezeState, FleetMetrics, RepoHealth, Session, Hold, the `control` object with desired and observed state, cost provenance, audit values with source and time, the check `source` and the `unknown` check status, and the escalation reason, request, gate, deadline and resolution channel.
+  - Field-ownership table: every field, with exactly one owner (runner, collector, daemon or operator). A runner never sets control state, health state, enforcement mode, collector-derived checks or the budget cap. Spend is a cumulative counter that never decreases.
+  - A "Proposed spec amendments" list: one line per difference from spec section 3, with the finding behind it. Two records in `docs/adr/`, one page each, from `docs/adr/template.md` and `Proposed` until gate M0-18: ADR-0004 (Go types in `internal/domain` are the source of truth; TypeScript is generated in the repository; drift fails CI) and ADR-0016 (the conventions above).
+  - Branch: `docs/spec-wire-entities`
+- **Out of scope:**
+  - Routes, error codes, the stream protocol and the snapshot payload: M0-11. Identity, the lifecycle table and attention rules: M0-12. Tables and migrations: M0-13. Redaction, decoding policy and text limits: M0-14. Check mapping and metric formulas: M0-15.
+  - The resolution matrix, pins, hold precedence and deadline values: M2-01. The hook output contract: M2-39.
+  - Go types and fixtures: M0-20, M0-21, M1-01, M1-02. The TypeScript generator: M0-22. The contract freeze: M1-05.
+  - Corrections the plan review found after the draft was written, for example to the hook wait and the expiry outcomes: M0-11 makes them in `spec.md`. The class of each string field, typed or free text: M0-14.
+  - Editing `signalbox-spec.md`: the amendments are proposals the owner reads at M0-18. `docs/adr/README.md` and the template belong to M0-02 and are not edited here.
+- **Tests first:** documentation task, so these are checks. Write each as a command, see it fail on the empty file, and record the red and green runs in `tasks/M0-10/todo.md`.
+  - check: every field of every spec section 3 type appears in a table as `kept`, `changed` or `dropped`, with a reason. Section 3.2 has 108 field lines (second command under Verify).
+  - check: every field has exactly one owner in the ownership table.
+  - check: each hook-needed field listed in finding V4-07 is present: sessions, enforcement evidence, cost provenance, escalation expiry. They may stay empty until M2.
+  - check: no table uses a floating-point money field or an optional array.
+- **Acceptance:**
+  - The four checks pass and their commands are in the spec's verification section. M1-01 turns the first into its test `should_fail_when_a_spec_section_3_field_is_neither_present_nor_listed_as_dropped`, so the disposition column must be machine-readable.
+  - The amendments list has at least these: `repoId` becomes an opaque id with a display name; money becomes integer micro-USD; `activeEscalationId` becomes a list of open escalation ids; escalation status is `open`, `resolved` or `expired`, and `overridden` goes because an override is a resolution action; `taskId` is nullable, with a scope, on `TimelineEvent` and on a repo-scoped escalation; `branch`, `agent`, the heartbeat time and `isPersonalAccount` are nullable; the action scope `agent` becomes `task`, and a client sets no `actor` or `timestamp`; `ungatedBotsDetected` and `personalLoginMergesDetected` become audit values `{value, source, checkedAt, reason}` that can say unknown.
+  - Kept-but-empty fields are stated: `claimedPaths` stays and is empty in V1 (M3-02); `tokenScopeSummary` stays and is always null; the enforcement modes `webhook` and `process_signal` are reserved and rejected (M3-14).
+  - The escalation tables give the `reason` values, the `request` object (tool name, complete redacted input, cwd), the server-computed `gate` (eligible flag and blockers) and the option id a resolve request carries.
+  - One section derives kind, reason, urgency and risk by table, so that M2-07 reads its values there.
+  - Each record has the seven template fields and gives each fact with its source. Unverified items say so. One is settled: a JSON import typed as a generated type fails to compile on TypeScript 7.1.2 (run on 2026-12-26), so M0-38 loads the fixtures as text.
+  - The branch was cut from `main` before M0-02 was merged: `develop` is merged into it before the final check, and the four check commands of `docs/adr/README.md` print nothing.
+  - The diff holds no Go, TypeScript, SQL or CI file.
+- **Verify:** from the repository root:
+  - `ls tasks/wire-contract-v1/spec.md docs/adr/0004-*.md docs/adr/0016-*.md`
+  - `sed -n '140,292p' signalbox-spec.md | grep -c -E '^ +[A-Za-z]+\??:'` prints 108, the number of spec field lines to account for.
+  - `grep -c -E '\| *(kept|changed|dropped) *\|' tasks/wire-contract-v1/spec.md` prints 108 or more.
+  - `grep -n -E '\| *(number|float|double) *\|' tasks/wire-contract-v1/spec.md` prints nothing.
+  - `for r in docs/adr/0004-*.md docs/adr/0016-*.md; do for f in Date Status Deciders Context Decision Consequences Alternatives; do grep -q "$f" "$r" || echo "$r: no $f"; done; done` prints nothing.
+- **Covers:** none
+- **Resolves:** V2-01 (the entity half; routes are M0-11), V2-11 (three layers, field ownership), V2-14 (id, time, money and token formats), V2-09 (ADR-0004: generated TypeScript, not fixtures alone), V2-20 (escalation reason, request, gate, option id), V3-02 (reason field, list of open escalations, repo-scoped escalation), V3-09 (audit values that can say unknown), V4-07 (hook-needed fields in the first contract)
+- **Decisions:** D-06 (default a: one card per registered repo, worktree and branch; opaque repo id), D-09 (default a: the server sets actor and channel; ownership per sender), D-13 (default A: the client sends the reviewed SHA, so the resolve request carries it), D-15 (default a: every cost figure carries a provenance label, and `none` is a value)
+- **Size:** L. The letter rates the effort: no production code and no tests. The draft had about 2,700 lines of Markdown on 2026-12-26, before its merge (spec 2,510, two records 173), reported and not counted. No split.
+- **New dependencies:** none
+
+### M0-11 · Draft wire contract v1: routes, error codes and the stream protocol
+
+- **Goal:** `tasks/wire-contract-v1/routes.md` and `stream.md` list every v1 endpoint with its access class and error codes and fix the event stream protocol, so the security spec (M0-14), the server (M0-28, M0-30, M0-33, M1-03) and the client (M0-38) work from one table.
+- **Risk:** routine — documentation only. The contract becomes binding at gate M0-18; the public-interface tasks that implement it wait for that gate.
+- **Depends on:** M0-02, M0-10
+- **Unblocks:** M0-14, M0-18
+- **Parallel:** M0-07, M0-09, M0-12, M0-13. It adds two files to `tasks/wire-contract-v1/` and is the one writer of `spec.md` after M0-10. Single-writer resource: ADR number 0005.
+- **Scope:**
+  - `tasks/wire-contract-v1/routes.md`, route table: one row per v1 endpoint with method, path, access class (public-meta, operator, ingest or simulate-only), milestone, request type, response type, error codes and body size limit. The method is the first column, in plain text, so a line filter finds the rows. Paths use `{id}` wildcards. The rows are listed under Acceptance.
+  - `routes.md`, the single error envelope: the spec's `error` code string plus `message` and fields specific to the code, as `{"error": "<CODE>", "message": "<text>"}`. An `/api` 404 or 405 is JSON too.
+  - `routes.md`, the error code table from finding V2-06: code, one HTTP status, trigger, extra fields, and the name of the test to be written.
+  - `tasks/wire-contract-v1/stream.md`: the snapshot-first protocol; whole-entity event names; a named keep-alive event with the server time every 15 s, because `EventSource` ignores comment lines and page script never sees them; a table "stored change, entities published again", in which a task event always carries the composed card and the end of the day window publishes the metrics again; heartbeat coalescing (at most one heartbeat or spend event per task per second); a bounded buffer per client whose overflow closes the stream; the client reconnect rules.
+  - The UI state inventory, in `stream.md`: for each view (Needs You Inbox, Swarm Board, Evidence Drawer, Guardrails and Repo Economics, the header) its loading, empty, error, stale and offline states and the data each needs.
+  - Corrections to M0-10's `spec.md`, in a commit of their own: the hook repeats the same exchange until it has an answer or reaches its own deadline, so `EscalationWaitResponse.hookOutput` and the words "wait on" go; the cut of the tool input at 65,536 bytes is the one named exception to "limits reject and never truncate" (the pin covers the full input, `inputTruncated` is true, and the UI says so); `resolvable` for a hook permission is true while a waiter is attached or its grace period runs; `ExpiryOutcome` gets `answered_in_terminal`; the merge gate carries warnings for unpushed commits and uncommitted changes; an audit value may carry a reason beside a known value, because "no personal merge seen" has to name the period looked at.
+  - `docs/adr/`: ADR-0005 (snapshot-first event stream), one page from the template. It is `Proposed`, with gate M0-18 in its Deciders field; the gate branch sets the status.
+  - Branch: `docs/spec-wire-routes`
+- **Out of scope:**
+  - Field tables of the request and response types: M0-10. This task refers to them by name.
+  - The checks each access class requires, the operator session and the socket: M0-14. Resolution rules, pins and hold semantics: M2-01. The hook endpoint's answer format: M2-39.
+  - `internal/api/routes.go` and the generated `docs/api/routes.md`: M0-28 and M1-03. The broker and the stream client: M0-30, M0-38.
+  - `POST /api/v1/locks/check` (M3-02), a transcript read (M3-08) and an audit re-run (M3-09): not v1 routes.
+  - The code behind the "mark done" row: M2-71. Settings that no route changes (the operator's GitHub logins, the repository's own required checks, the stale and offline thresholds, removing a repository): list them in one note for M0-18.
+- **Tests first:** documentation task, so these are checks. Record the red and green runs in `tasks/M0-11/todo.md`.
+  - check: each of the eight spec section 4.2 endpoints (`signalbox-spec.md` lines 337 to 344) appears with its v1 shape or a stated replacement. `POST /api/v1/control/actions` is replaced by the resolve route and the two hold routes.
+  - check: every read the UI needs has a row: snapshot, tasks, one task, escalations, repos, metrics, control state, timeline, diff, meta.
+  - check: every error code has a status, a trigger and a named test to be written.
+  - check: every route has an access class and a milestone.
+- **Acceptance:**
+  - The route table has these rows, all under `/api/v1`. M0: `GET /meta` (public-meta), `GET /snapshot`, `GET /stream`. M1: `GET` on `/tasks`, `/tasks/{id}`, `/repos`, `/repos/{id}`, `/escalations`, `/tasks/{id}/timeline` (keyset paging), `/control/state`, `/tasks/{id}/diff/files`, `/tasks/{id}/diff/file` and `/metrics`; `POST /repos`; the simulate-only controls of M1-31 (advance the clock, reset to the seed, trigger one event). M2 ingest: `POST /tasks/upsert`, `POST /tasks/{id}/heartbeat`, `POST /tasks/{id}/checks`, `POST /escalations`, `GET /escalations/{id}/wait`, `GET /control/poll`, `POST /control/commands/{id}/ack`, and `POST /hooks/claude/{event}` on the local socket only. M2 operator: `POST /escalations/{id}/resolve`, `POST /tasks/{id}/merge-review`, `POST /control/holds`, `POST /control/holds/{id}/release`, `PATCH /repos/{id}/policy`, `POST /tasks/{id}/budget`, and rows for these, whose paths this task chooses: mark a task done (M2-71), the session exchange (M2-03), backup and purge (M2-62).
+  - Rules in the table: `POST /hooks/claude/{event}` says what it answers over TCP; `/tasks/{id}/diff/file` takes a required group, `committed` or `uncommitted`; before the first collection pass a diff route answers "unavailable" with a reason, not "not found"; the stream, wait and hook rows say that the default write deadline does not apply while they wait; a standing hold without a live command is acknowledged by hold id; in simulate mode `POST /repos` is refused like ingestion. A path that is `/api` or starts with `/api/` and is not in its clean form gets the JSON 404: ADR-0003 keeps the redirect of the standard router unless this file says so.
+  - The code table has the fifteen codes of V2-06: invalid JSON; validation failed, with a field list; unauthenticated; forbidden origin; not found; method not allowed; `HEAD_SHA_MISMATCH` (409, with expected, actual and a named field that says which comparison failed); escalation not open, with its resolution; merge gate blocked, with failing and missing checks; scope frozen; payload too large; unsupported media type (415); idempotency key reused; internal error; shutting down.
+  - Later tasks need more refusals: a refused Host (M0-29), HEAD cannot be read (503, M2-11), escalation not resolvable and precondition refused (409 with a reason; M2-09, M2-62), a second waiter (M2-08), wrong capability class (M2-05; its trigger does not overlap with "unauthenticated"), task for an unregistered repo (M2-06), ingestion in simulate mode (M1-31), stale control sequence (M2-15), an action the session kind cannot honour (M2-17). Each gets a row, or a note that names the existing code it uses.
+  - `stream.md` states: the first event on every connect is a full `snapshot` (server metadata with build id and server time, repos, tasks, open and recently resolved escalations, freezes, metrics); the server subscribes before it builds the snapshot; only stored, redacted rows and the cards composed from them are published; the client replaces its store on each snapshot, ignores unknown event names and fields, retries with back-off after any error including a non-200 answer, opens one stream per tab and closes it while the tab is hidden. A hidden page may refresh its counts with `GET /escalations` every 30 to 60 s; when a refresh fails, the count leaves the title.
+  - Reasons carry their source. The review verified that `EventSource` gives up after a non-200 answer and cannot send an `Authorization` header, and that browsers cap HTTP/1.1 at six connections per host. On Go 1.27.5 it reproduced: `{id}` wildcards work; the built-in 404 and 405 answers are plain text; a `GET` pattern also serves `HEAD`; `GET /` cannot be registered beside `/api/`.
+  - The state inventory also places the states the review lists under V2-01: first load, per-repo error, reconnecting, daemon unreachable, unauthorised, frozen, action pending or failed, escalation resolved elsewhere.
+  - The Vite development proxy passes the stream unbuffered: on Vite 8.4.6 each event arrived within 10 ms, and a client abort closed the upstream request (run on 2026-12-26). M0-39 repeats the check in the project.
+  - ADR-0005 has the seven fields of `docs/adr/template.md`, and the four check commands of `docs/adr/README.md` print nothing. The verification commands of `spec.md` still pass after the corrections. The diff holds no Go or TypeScript file.
+- **Verify:** from the repository root:
+  - `ls tasks/wire-contract-v1/routes.md tasks/wire-contract-v1/stream.md docs/adr/0005-*.md`
+  - `for p in meta snapshot stream tasks/upsert heartbeat checks escalations wait control/poll control/holds control/state timeline diff/files diff/file metrics repos merge-review policy budget hooks/claude; do grep -q "$p" tasks/wire-contract-v1/routes.md || echo "missing $p"; done` prints nothing.
+  - `grep -E '^\| *(GET|POST|PATCH) ' tasks/wire-contract-v1/routes.md | grep -v -c -E 'public-meta|operator|ingest|simulate-only'` prints 0, and the same filter with `grep -v -c -E 'M[0-2]'` prints 0.
+  - `grep -n 'HEAD_SHA_MISMATCH' tasks/wire-contract-v1/routes.md` shows the row with status 409.
+  - `grep -n 'hookOutput' tasks/wire-contract-v1/spec.md` prints nothing, and `grep -n 'answered_in_terminal' tasks/wire-contract-v1/spec.md` prints at least one line.
+- **Covers:** none
+- **Resolves:** V2-01 (the route half: every read and write the UI and the CLI need), V2-02 (the stream protocol), V2-06 (one envelope and a code table; the 409 rule names real routes), V2-03 (paths written as standard-library patterns; JSON 404 and 405 stated)
+- **Decisions:** D-09 (default a: every route has an access class; request checks apply from the first endpoint; the operator session arrives in M2)
+- **Size:** L. The letter rates the effort: no production code and no tests. About 700 lines of Markdown (routes and codes 400, stream and state inventory 230, record 70), with the corrections to `spec.md`; reported and not counted. No split point.
+- **New dependencies:** none
+
+### M0-12 · Draft the identity and lifecycle tables
+
+- **Goal:** `tasks/wire-contract-v1/lifecycle.md` fixes what a repository and a task card are, how a working directory resolves to a card, and which event moves a card from which stage to which, so the reducer (M1-12), the collectors (M1-17, M1-18, M1-23) and the hook endpoint (M2-45) implement one table.
+- **Risk:** routine — documentation only. The tables become binding at gate M0-18.
+- **Depends on:** M0-02, M0-10
+- **Unblocks:** M0-15, M0-18
+- **Parallel:** M0-09, M0-11, M0-13. It adds one file to `tasks/wire-contract-v1/` beside M0-10's and M0-11's. Single-writer resource: ADR numbers 0006 and 0007.
+- **Scope:**
+  - `tasks/wire-contract-v1/lifecycle.md`, repository identity: an opaque id made at registration; the key is the canonical absolute git common directory with symlinks resolved, and a duplicate is refused; a display name; the GitHub host, owner and name parsed from a configurable remote (default `origin`), or null, used only by the poller. Worktree paths are absolute and canonical; file paths are repo-relative with forward slashes.
+  - Task identity: one card per registered repo, worktree and branch. The server makes the id. Collectors create cards and sessions attach. A runner's first upsert attaches to the card that a collector made (match: repository id with worktree id or branch, else the client key; M2-01 fixes it). The branch in the key is the exact ref name, never a redacted text. A detached worktree is keyed by its path, with a null branch. A default-branch worktree gets a card only when a session runs in it. `/clear` continues the card. Events from an unregistered repo are ignored with one hint: a log warning per path that names the `signalbox repo add` command, repeated by `doctor`; V1 has no UI for it.
+  - The cwd-to-task resolver rules: run on every event; a nested directory resolves to its worktree; the session is created lazily; a session that enters another worktree attaches to that card; a subagent event with a different cwd has its own rule.
+  - The lifecycle transition table (event by stage gives stage) as one Markdown grid: rows are events, columns are the seven stages (`queued`, `working`, `needs_you`, `in_review`, `done`, `failed`, `canceled`), each cell is the next stage or `ignored`. Turn state (`none`, `running`, `idle`, `waiting_background`, the names of `spec.md`) is kept apart from stage in its own table, keyed on session and prompt id.
+  - For each event the full effect: next stage, turn state, completion time and the `stage_changed` timeline event. One ingest method, `ApplyLifecycle` (M1-48), writes them in one transaction. Collectors, runners and hooks send an event and never write a stage.
+  - The total stage-to-column mapping; retention for done and stopped cards; the attention rules (`needs_you` means at least one open escalation; an idle card shows at once and gets an awaiting-input item after about 60 s idle; that item has no channel, offers no action and has no deadline, and the table says what ends it); the overlap definition; the identity policy.
+  - `docs/adr/`: ADR-0006 (task and repository identity) and ADR-0007 (lifecycle reducer and stage semantics), one page each. Each is `Proposed`, with gate M0-18 in its Deciders field; the gate branch sets the status.
+  - Branch: `docs/spec-identity-lifecycle`
+- **Out of scope:**
+  - Field tables for cards, sessions and escalations: M0-10. Routes: M0-11.
+  - The git commands that find the common directory, the worktrees and the changed paths: M0-15. Stale and offline timing: M2-18. Hold precedence and what Kill does: M2-01.
+  - Go code: the reducer is M1-12, registration M1-17, the resolver M1-18, the ingest method M1-48, overlaps M1-21, the hook endpoint M2-45.
+  - Explicit path claims and the lock check: M3-02. `claimedPaths` stays empty in V1.
+- **Tests first:** documentation task, so these are checks. Record the red and green runs in `tasks/M0-12/todo.md`.
+  - check: the transition table has a row, and a stage or an explicit `ignored` entry, for every event by stage pair.
+  - check: every stage maps to exactly one board column.
+  - check: each identity rule has a worked example, including a detached worktree and a default-branch worktree.
+  - check: every hook event in finding V1-13 names the lifecycle event it produces, or "none".
+- **Acceptance:**
+  - Events in the grid: session start, session end, prompt submitted, turn stopped, stop failure, interrupt, pull request opened, merged and closed (from the poller only), worktree removed, operator marks done, runner-reported queued, working and failed, an accepted heartbeat, and tool activity (from PreToolUse, PostToolUse and PostToolBatch). The last two set the turn to running; the table says what ends a turn that a runner reported. Hooks report events and never set a stage.
+  - The grid encodes: `needs_you` is never a stored stage: the wire shows it while an escalation is open, and the card then returns to its stored stage; `done` is reached only by a merged pull request or by the operator; `canceled` by a pull request closed unmerged or a removed worktree; `stopped` is a control state, not a stage. A missing turn-end is tolerated: a new prompt or a session end closes the previous turn. SessionStart with source `compact` leaves the turn as it is. A session start on a queued card, a worktree and branch that come back after their card was canceled, and a branch switch inside one worktree each have a stated result.
+  - M1-12's test `should_match_documented_table_when_go_table_is_rendered` compares the Go table with this grid, so the grid is one table with a fixed column order and exact stage names.
+  - Column mapping: Queued, Working, Needs You, In Review, Done. `failed` and `canceled` sit in Done with a badge. A paused or stopped card keeps its column. The retention period for done and stopped cards is chosen here and written with its reason; the review names no value.
+  - Unmanaged worktree card: null agent, its own harness value, `advisory_only`, read-only; stage `in_review` when an open pull request exists, else `working`.
+  - Overlap: two non-terminal cards of one repo, neither in the default-branch worktree, whose changed-path sets intersect once the per-repo ignore list (default: common lockfiles, matched by file name; the list is in the collectors spec, M0-15) is removed. A changed path differs from the merge base in a commit, the index or the working tree, or is untracked. Paths are compared exactly and a rename counts under both names. An overlap warns only, once per change of the intersecting set. "Blocking impact" is the number of cards in conflict.
+  - Identity policy: a global operator setting lists the operator's GitHub logins; `githubActor` comes from the `gh` account and is null without `gh`; `isPersonalAccount` is nullable; the per-repo policy defaults to `warn` and is shown once in Guardrails.
+  - Worked examples also cover: two clones of one origin, a repo with no remote, a symlinked path, a subdirectory cwd, two sessions in one worktree, a resumed session.
+  - Each record has the seven fields of `docs/adr/template.md`, and the four check commands of `docs/adr/README.md` print nothing.
+  - The hook-event table has the thirteen events of finding V1-13 and the spec's Notification (the names are under Verify). It says that UserPromptSubmit starts a turn but does not prove that a person typed, and that a SubagentStop with an empty agent type, or with the session's own agent, creates no session. Documented: `/clear` gives the session a new id (environment variables page, CLAUDE_CODE_SESSION_ID); spike S1 confirms it. Unverified: whether the PreToolUse hooks of a parallel batch run concurrently (spike checklist M0-07, gate M0-42). The review found that Interrupt needs Claude Code 2.1.335 or later.
+- **Verify:** from the repository root:
+  - `ls tasks/wire-contract-v1/lifecycle.md docs/adr/0006-*.md docs/adr/0007-*.md`
+  - `for e in SessionStart SessionEnd UserPromptSubmit PreToolUse PermissionRequest PostToolUse PostToolUseFailure PostToolBatch Stop StopFailure Interrupt SubagentStop PreSkillShellCommand Notification; do grep -qw "$e" tasks/wire-contract-v1/lifecycle.md || echo "missing $e"; done` prints nothing.
+  - `for s in queued working needs_you in_review done failed canceled; do grep -q "$s" tasks/wire-contract-v1/lifecycle.md || echo "missing $s"; done` prints nothing.
+  - `grep -n -E '\| *\|' tasks/wire-contract-v1/lifecycle.md` prints nothing: no table cell is empty.
+- **Covers:** none
+- **Resolves:** V2-10 (task identity and the resolver), V2-13 (repo identity; unregistered repos), V3-01 (transition table, turn state apart from stage, a producer for every stage), V3-07 (overlap defined; lock and claim deferred), V3-20 (identity policy with a data source and a `warn` default)
+- **Decisions:** D-06 (default a: one card per registered repo, worktree and branch; collectors create, sessions attach; `/clear` continues the card; unregistered events ignored with one hint), D-07 (default a: `needs_you` is at least one open escalation; awaiting-input after about 60 s; done by merge or by the operator; failed and canceled in Done; overlaps warn only; identity policy `warn`)
+- **Size:** M. The letter rates the effort: no production code and no tests. About 450 lines of Markdown (the lifecycle file 310, two records 140), reported and not counted. No split point.
+- **New dependencies:** none
+
+### M0-13 · Draft the store and data-directory area spec
+
+- **Goal:** `tasks/store-schema-v1/spec.md` fixes the tables, the store API, the migration and backup policy, the data directory and the recovery plan before any schema code exists, so the store tasks share one approved design and the owner can confirm how lost data is recovered.
+- **Risk:** routine — documentation only. Schema and data-directory code is high-risk and waits for gate M0-18, where this spec is approved and its recovery plan is confirmed.
+- **Depends on:** M0-02, M0-10
+- **Unblocks:** M0-18
+- **Parallel:** M0-09, M0-11, M0-12. Single-writer resource: ADR numbers 0002, 0008 and 0009. It reads the stored-row layer of M0-10's `spec.md`.
+- **Scope:**
+  - `tasks/store-schema-v1/spec.md`, opening with scope, acceptance criteria, verification steps and the tasks it covers: M0-23 to M0-25, M0-31, M0-32, M0-35, M1-06 to M1-10, M1-48 and M2-62.
+  - The full table set with columns, keys and indexes, grouped by migration: 0001 `repos`, `tasks` (M0-31); 0002 `sessions`, `checks`, `escalations`, `timeline_events`, `audit_log` (M1-06); 0003 `holds`, `idempotency_keys`, `control_commands`, `spend_events`, `merges`, `settings`, `repo_health` (M1-07). `transcript_chunks` and inbox offsets are named as M3 additive migrations and are not created in V1.
+  - Columns: every stored field of M0-10's `spec.md` has one, and M0-31 and M1-06 test that. 0001 creates the full `repos` and `tasks` column sets, because later migrations only add tables. Also in the set: the ingest credential per task and client key; repo health for git and for GitHub apart, each with its reason; a nullable task on `merges`; the key under which a cumulative spend value may not fall, per session and not per task. The changed-path set, the counted transcript message ids, the operator's GitHub logins and the stale and offline thresholds each get a column, a settings key or the words "in memory only". `timeline_events` also has a column for the conflict set that a `lock_conflict` event recorded (M1-21 compares the next pass with it). It is stored and not on the wire, and it is the history of an event, not the computed list of the card.
+  - Store API with a mandatory repo scope: every query method takes one (`Tasks(repoID)`), and fleet reads are explicit (`AllRepos()`). Upserts use `ON CONFLICT`, never `REPLACE`, and take a patch per source: a conflict updates only the fields that source owns. Writes go only through the commit-and-publish function that M0-32 exports.
+  - The writer handle and the reader pool: one writer connection and a bounded reader pool on one file, a DSN built with `net/url`, because the path comes from a flag, the environment or HOME and one with `?` or `#` would open another file, pragmas set per connection (WAL, foreign keys, busy timeout, `recursive_triggers`, the chosen `synchronous` level), immediate write transactions, the strict pragma mode (`sqlite.StrictPragmas(true)`, a call for the whole process, before the first connection), and the start-up assertions.
+  - Migration policy: forward-only numbered SQL files embedded from `internal/store/migrations/` (a tracked README there keeps the build working before the first migration, and the runner ignores it), one transaction each, the version in `PRAGMA user_version`; a file newer than the binary is refused; a non-empty database is backed up with `VACUUM INTO` before migrating; additive changes only. Retention: timeline events 90 days, idempotency keys 24 hours, audit rows never removed automatically.
+  - The data directory (`--data-dir`, then `SIGNALBOX_HOME`, then `~/.signalbox`; directory 0700, files 0600), address resolution, and the names that later tasks take from here: the database, lock and runtime files, the members of the runtime file and the address variable. The data-loss section the repository rules require (affected records, failure detection, recovery), for the owner to confirm at M0-18. Records: ADR-0002 (SQLite driver, libc pin, minimum Go, cgo-off builds), ADR-0008 (migration policy), ADR-0009 (data directory and process model). Each is `Proposed`, with gate M0-18 in its Deciders field; the gate branch sets the status.
+  - Branch: `docs/spec-store-schema`
+- **Out of scope:**
+  - Wire field tables: M0-10. Redaction of stored text and the session secret file: M0-14.
+  - Any SQL file or Go code: M0-23 (directory, lock, runtime file), M0-24 (open the store), M0-25 (migration runner), M0-31, M1-06 and M1-07 (migrations).
+  - The measurements in ADR-0002 (binary size, start-up time): M0-26 adds them.
+  - The retention job, `signalbox backup` and `signalbox purge`: M2-62 builds them; this spec states their rules only. Crash and corruption tests: M2-63.
+  - Downloading or installing the driver: nothing is installed before gate M0-17.
+- **Tests first:** documentation task, so these are checks. Record the red and green runs in `tasks/M0-13/todo.md`.
+  - check: every table lists its repo-scope column, or says why it is global.
+  - check: the spec names what happens on each start-up failure: newer schema, loose permissions, lock held, failed `quick_check`, a file system that does not support WAL.
+  - check: the recovery section gives the exact restore steps from the pre-migration backup.
+  - check: no table stores a derived value that the read model computes (for example `conflictingTaskIds`).
+- **Acceptance:**
+  - Start-up failure table: for each of the five cases, the message, exit status 1, and that nothing is modified. Loose permissions also covers a symlinked directory and a wrong owner. A failed `quick_check` refuses to open and names the newest backup path; the daemon never moves or replaces the file itself. The spec records the choice, its reason and the alternative of finding V2-17 (move the file aside and start empty). The WAL case is found by one write to a scratch table and a `PRAGMA wal_checkpoint`; the message names the directory.
+  - Backup: `backups/<utc>-v<N>.db`, written before a non-empty database changes. The target is first created empty with `O_CREATE|O_EXCL` and mode 0600, and `VACUUM INTO` then runs on it; SQLite would create it as 0644. `quick_check` runs after migrating and at start-up.
+  - Data-loss section: the records a failed or wrong migration can damage; how the daemon detects it; restore steps a person can follow with the daemon stopped (which file is copied where, the expected `user_version` afterwards, the confirming `quick_check`); the irreversible steps (`purge --repo` except from a backup; retention deletes), with two limits of a purge: earlier backups still hold the rows, and a registered repository gets new cards at the next pass. The steps match what M0-25's test `should_restore_identical_rows_when_backup_file_is_opened` does on a disposable database. The plan is marked "not confirmed": a person confirms it at M0-18, and the standing approval does not.
+  - `audit_log`: the server sets actor, channel and time; update and delete abort by trigger; the spec says append-only is not tamper-evident. The review saw `INSERT OR REPLACE` replace an audit row while `recursive_triggers` was off, so the pragma is required and `REPLACE` is banned.
+  - Connection facts cite the review (SQLite 3.54.1): `foreign_keys` and `recursive_triggers` are per connection and off by default; `user_version` is transactional; `VACUUM INTO` writes a consistent copy. The `synchronous` choice states its cost: NORMAL can lose the last commits on power loss, FULL costs a sync per commit.
+  - Process model: `flock` on the lock file for the daemon's life; the runtime file (pid, address, start time, version) is written atomically after the listener is up and removed on clean exit; a stale runtime file is detected through the lock, not the pid; address resolution is flag, environment, runtime file, then the default `127.0.0.1:4310`; a busy port is an error, never another port; foreground only; the hook never starts the daemon; simulate mode uses `--data-dir` or a new temporary directory, ignores `SIGNALBOX_HOME`, refuses the default directory and one that already holds a database, and removes only a directory it made (M0-35). No GitHub token is stored.
+  - The driver v1.64.0 ran clean under `-race` with 20 writers and 20 readers (2026-12-26); M0-24 repeats it as a test. Unverified items say so and name the task that settles them: run-time file modes (M0-24); binary size and start-up time (M0-26); WAL on a Windows-mounted WSL2 path (platform table, M2-66).
+  - Each record has the seven fields of `docs/adr/template.md`, and the four check commands of `docs/adr/README.md` print nothing. ADR-0002 has the heading `### Result (open, M0-26)` for the measurements.
+- **Verify:** from the repository root:
+  - `ls tasks/store-schema-v1/spec.md docs/adr/0002-*.md docs/adr/0008-*.md docs/adr/0009-*.md`
+  - `for t in repos tasks sessions checks escalations timeline_events audit_log holds idempotency_keys control_commands spend_events merges settings repo_health; do grep -qw "$t" tasks/store-schema-v1/spec.md || echo "missing $t"; done` prints nothing.
+  - `for k in user_version 'VACUUM INTO' quick_check SIGNALBOX_HOME recursive_triggers 0700 0600; do grep -q "$k" tasks/store-schema-v1/spec.md || echo "missing $k"; done` prints nothing.
+  - `grep -n 'conflictingTaskIds' tasks/store-schema-v1/spec.md` shows it only in the "not stored" note.
+- **Covers:** none
+- **Resolves:** V2-12 (full table set with columns; repo scope in the API; no derived values), V2-16 (writer, reader pool, pragmas per connection), V2-17 (migration, backup, corruption and retention policy), V2-18 (server-set actor and time; append-only by trigger), V2-19 (file modes; no stored GitHub token), V2-22 (data directory, single instance, address resolution, port conflict)
+- **Decisions:** D-03 (default a: Go 1.27 and `modernc.org/sqlite` v1.64.0 with `modernc.org/libc` v1.80.1, recorded in ADR-0002), D-05 (default a: the simulator uses its own throwaway database and never the default data directory)
+- **Size:** L. The letter rates the effort: no production code and no tests. About 800 lines of Markdown (spec 600, three records 200), reported and not counted. No split point.
+- **New dependencies:** none
+
+### M0-14 · Draft the security baseline area spec
+
+- **Goal:** `tasks/security-baseline/spec.md` states what Signalbox defends against and what it never claims, the checks every request must pass, and the redaction and decoding rules, so the middleware (M0-29), the redaction package (M0-27), ingest (M0-32) and the session and socket work of M2 build on one approved floor.
+- **Risk:** routine — documentation only. Authentication, secrets-handling and redaction code is high-risk and waits for gate M0-18, where this spec is approved.
+- **Depends on:** M0-02, M0-11
+- **Unblocks:** M0-18
+- **Parallel:** M0-09, M0-12, M0-13, M0-15. Single-writer resource: ADR numbers 0010 and 0011. It reads the access classes in M0-11's `routes.md`.
+- **Scope:**
+  - `tasks/security-baseline/spec.md`, opening with scope, acceptance criteria, verification steps and the tasks it covers: M0-27 to M0-29, M0-32, M1-04, M1-09, the redaction in M1-10, M1-11, M2-03 to M2-05 and M2-07.
+  - Threat model: a cooperative agent that runs as the same user and can call the API, stop the daemon or remove the hooks. The list of claims the product never makes. The two capability classes: ingest (upsert, heartbeat, checks, open an escalation, wait and poll for its own task) and operator (control actions, policy, budget, repo edits, diff reads, the stream). The server sets actor and channel.
+  - The request floor for every route, the stream included: a Host allow-list (`127.0.0.1:<port>`, `localhost:<port>`, `[::1]:<port>`); reject any `/api` request, GET included, whose `Sec-Fetch-Site` is present and is neither `same-origin` nor `none`, or whose Origin host differs from Host; `Content-Type: application/json` on mutating routes, else 415; no CORS headers; the response headers under Acceptance. These checks run before routing, so a foreign origin is refused before a 404 is answered; the code for a refused Host is the one in `routes.md`. The development-mode exception: `--dev` trusts the one origin that `tasks/foundation-ci/spec.md` (M0-09) fixes. It widens the Origin check only, never the Host allow-list.
+  - The operator session design that M2-03 builds, and the Unix socket for hooks and the CLI that M2-04 builds.
+  - The redaction guarantee: field-aware, applied at ingest and at the audit append, one function for all sinks, an explicit pattern list. One table gives every string field of M0-10's `spec.md` its class, `typed` or `free text`. The spec decides whether diff responses, which bypass ingest, are filtered, and whether the full tool input of a pinned call or only its hash is stored. The decoding policy per sender class. Limits on agent-authored text.
+  - `docs/adr/`: ADR-0010 (network exposure, threat model and operator session) and ADR-0011 (redaction guarantee and decoding policy), one page each. Each is `Proposed`, with gate M0-18 in its Deciders field; the gate branch sets the status.
+  - Branch: `docs/spec-security-baseline`
+- **Out of scope:**
+  - The route table and error codes: M0-11. The fields themselves: M0-10.
+  - File modes of the data directory and the database: M0-13. Subprocess environment and git safety: M0-15.
+  - Go code: M0-27 (redaction), M0-29 (middleware), M1-04 (decoders), M2-03 (session), M2-04 (socket), M2-05 (capability classes).
+  - LAN mode, `--lan`, `--bind`, bearer tokens and scopes: M3-05. The tool-risk policy and protected paths: M2-01 and M2-47.
+  - The operator-facing wording of the never-claim list: M2-66.
+- **Tests first:** documentation task, so these are checks. Record the red and green runs in `tasks/M0-14/todo.md`.
+  - check: every route class in `routes.md` (public-meta, operator, ingest, simulate-only) has its required checks listed.
+  - check: each redaction pattern family has a positive and a negative example.
+  - check: every string field of the wire contract has a class.
+  - check: the never-claim list covers hook bypass, `--bare` sessions and uninstalled hooks.
+  - check: the spec states that `--lan` and `--bind` are rejected in V1.
+- **Acceptance:**
+  - The never-claim list says plainly that a local process running as the same account can bypass the gate, names managed settings as the route to a real boundary, and covers hook bypass, `--bare` sessions (the review found that `--bare` skips hooks) and uninstalled or disabled hooks. It adds: while the daemon is down, open mode enforces no freeze, pause, budget stop or Kill; an approval releases the gate and does not guarantee that the call runs; an agent of the same user can run the `signalbox` command or reach the socket itself.
+  - Runtime limits are stated: a fatal error of the Go runtime ends a process with status 2, which Claude Code reads from a hook as a block. The text cites "Limits of the exit-status rule" in `tasks/M0-01/todo.md`; M2-39, M2-40 and M2-44 decide how a stray 2 is made harmless.
+  - Response headers: `Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`. The spec says why `http.CrossOriginProtection` alone is not enough: the review found it always allows GET, HEAD and OPTIONS, requests with neither header, and an Origin host equal to Host.
+  - Development mode: the Vite server proxies to `http://127.0.0.1:4310`, and `allowedHosts: true` is never set.
+  - Operator session: `serve` prints a one-time URL; it is exchanged for an HttpOnly, SameSite=Strict cookie; only a hash is stored, in a 0600 file; from M2 it applies on every bind; simulate mode skips the credential.
+  - Socket: inside the 0700 data directory; the hook checks the socket owner; the daemon checks peer credentials where the platform offers them; no TCP fallback. The hook treats daemon text as untrusted (a length cap, control characters stripped).
+  - Ingest credential: issued on the first upsert of each pair of task and client key, whether or not the card existed, returned once, and required on a repeat with that key. The spec says what admits the first call, or names M2-01 as the place.
+  - Redaction: typed fields (ids, SHAs, enums, branch names) are validated by format and never filtered, so a secret in a branch name is outside the guarantee; free text is filtered once, and text an operator types is filtered in the service call before the write; the marker is `[REDACTED]`; the stream carries only stored rows and the cards composed from them; the guarantee is called best-effort in the spec. Pattern families: GitHub token prefixes (`ghp_`, `github_pat_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, with no fixed length); `sk-` only at a word start and followed by at least 20 token characters; AWS access key ids; `Bearer` credentials; PEM private key blocks; assignments to secret-like variable names. JSON web tokens, credentials in URLs and `Authorization: Basic` (finding V1-21) are each in the list or named as a gap with the reason. No entropy rule. Negative examples: a 40-hex SHA, a UUID, a base64 image, the word Bearer in prose, `task-17`, `risk-high`, `feature/task-123`.
+  - No token-shaped literal is written in the spec or the records. A positive example is a construction rule (prefix plus N characters), because the tests assemble such strings at run time (plan section 5).
+  - Decoding: operator requests are strict with `encoding/json/v2` (unknown and duplicate members rejected, size and content type checked); runner ingest validates known fields and tolerates and counts unknown ones; Claude Code payloads are decoded tolerantly; `http.MaxBytesReader` sets a limit per class.
+  - Agent-authored text: at most five options; hard caps that reject and never truncate; no control or direction-override characters; the number for each class, which `spec.md` proposes, is confirmed or changed here for M1-02; one link rule (`https:` only, or loopback `http:` too), written the same in `spec.md`; `prUrl` must match the registered repository.
+  - Unverified items say so and name what settles them: how `localhost` resolves against `[::1]` per platform (M2-04, M2-66); peer credentials on macOS (M2-04, M2-65); whether Claude Code reports a removed hook (spike S2, gate M0-42).
+  - Each record has the seven fields of `docs/adr/template.md`, and the four check commands of `docs/adr/README.md` print nothing.
+- **Verify:** from the repository root:
+  - `ls tasks/security-baseline/spec.md docs/adr/0010-*.md docs/adr/0011-*.md`
+  - `for c in public-meta operator ingest simulate-only; do grep -q "$c" tasks/security-baseline/spec.md || echo "missing $c"; done` prints nothing.
+  - `for f in lan bind bare; do grep -q -e "--$f" tasks/security-baseline/spec.md || echo "missing --$f"; done` prints nothing.
+  - `grep -n -E '(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,}|BEGIN [A-Z ]*PRIVATE KEY' tasks/security-baseline/spec.md docs/adr/0011-*.md` prints nothing. Extend the pattern with the AWS key id form the spec defines.
+- **Covers:** RA-013
+- **Resolves:** V1-05 (threat model, never-claim list, capability classes), V1-06 (the request floor on loopback), V1-21 (field-aware redaction, explicit families, every sink), V1-22 (the controls are specified before the first stored byte, each with a test to write), V1-23 (a socket for local clients, with no TCP fallback), V2-05 (decoding per sender class), V3-22 (limits on agent-authored escalation text), V1-20 (LAN mode is out of V1: `--lan` and `--bind` are rejected)
+- **Decisions:** D-04 (default a: LAN mode is one of the twelve items moved to M3), D-09 (default a: cooperative-agent threat model with a never-claim list; request checks from the first endpoint; operator session on every bind from M2; decoding per sender; explicit pattern list)
+- **Size:** L. The letter rates the effort: no production code and no tests. About 750 lines of Markdown (spec 610, two records 140), reported and not counted. No split point.
+- **New dependencies:** none
+
+### M0-15 · Draft the collectors area spec
+
+- **Goal:** `tasks/collectors/spec.md` fixes how the daemon runs git and `gh` without executing anything the repository names, what it reads and how often, and how check runs and metrics are derived, so the collector tasks (M1-14 to M1-26, M1-28, M1-29) follow one approved contract.
+- **Risk:** routine — documentation only. Subprocess and collector code is high-risk and waits for gate M0-18, where this spec is approved.
+- **Depends on:** M0-02, M0-05, M0-12
+- **Unblocks:** M0-18
+- **Parallel:** M0-09, M0-13, M0-14. Single-writer resource: ADR number 0014. It reads the identity rules in M0-12's `lifecycle.md` and the output formats that `internal/gitparse` (M0-05) parses.
+- **Scope:**
+  - `tasks/collectors/spec.md`, opening with scope, acceptance criteria, verification steps and the tasks it covers: M1-14 to M1-26, M1-28 and M1-29.
+  - The subprocess wrapper contract (`internal/proc`): argument arrays, an absolute tool path resolved once, a required deadline, a `WaitDelay` of about 2 s, its own process group killed on cancel, null stdin, capped output with a truncation flag, an allow-listed environment, a concurrency limit and per-repo back-off. A child starts with the default SIGPIPE action.
+  - The git execution strategy options (A: a shadow git directory per worktree; B: generated overrides; C: trust the repository; D: names-only plumbing in place), the spike that chooses between them (M1-15) and the fallback (D). For option A: where shadow directories live, who removes them, and the git variables that join the environment allow-list. The minimum git version, 2.45.0, checked once at start. The allowed git subcommands with their fixed flags and argument rules. The path policy: git runs only in worktrees the daemon enumerated for registered repos, with three named exceptions: the probe at registration (M1-17), the first worktree list (M1-18) and the installer's target lookup (M2-55).
+  - The command set, cadences and caps: what is read per worktree, how often, with which timeout and size limits.
+  - The `gh` command list with flags and environment; the rate reserve and the offline fallback.
+  - The check mapping table, the audit value semantics and the metric formulas. `docs/adr/`: ADR-0014 (git execution strategy and subprocess control), with the heading `### Result (open, M1-15)` for its result. It is `Proposed`, with gate M0-18 in its Deciders field; the gate branch sets the status.
+  - Branch: `docs/spec-collectors`
+- **Out of scope:**
+  - Identity rules and the overlap definition: M0-12. Check and audit field shapes: M0-10. The diff and metrics routes: M0-11.
+  - The merge gate evaluator and what counts as proof at approval time: M2-01 and M2-12.
+  - Go code: M1-14 (wrapper), M1-15 (spike), M1-16 (git runner), M1-18 to M1-21 (collectors), M1-22 to M1-26 (`gh`), M1-28 (diff), M1-29 (metrics). The parsers exist already (M0-05).
+  - Transcript tailing and cost estimation: M2-53, M2-54. The branch-protection and bot audit: M3-09.
+- **Tests first:** documentation task, so these are checks. Record the red and green runs in `tasks/M0-15/todo.md`.
+  - check: every git and `gh` command the plan uses appears in the allow-list with its full flag set.
+  - check: each planted-vector class from finding V3-04 is named as a spike test.
+  - check: each check-mapping row states the resulting status, and absence never maps to `pass`.
+  - check: the metric table defines each strip figure and its "unknown" case.
+- **Acceptance:**
+  - The allow-list has a row for each purpose: enumerate worktrees (`worktree list --porcelain -z`), read HEAD (also the re-read on approval, M2-11), validate and resolve refs, find the common directory, the default branch and the origin URL, read the author identity (M1-26), list changed and staged paths (`diff-files --name-only -z`, `diff-index --cached --name-only -z HEAD`; never `--name-status`, whose letters no parser reads) and untracked paths, merge base, statistics (`diff-tree -r -M --numstat -z`; without `-M` a rename counts twice), one committed file's patch (`diff-tree -r -p <merge-base> HEAD -- <path>`), a blob read. The spec says how the `FileStatus` of `spec.md` is found.
+  - Fixed flags on every git call: `--no-pager --no-optional-locks --no-lazy-fetch -c core.fsmonitor=false -c core.hooksPath=/dev/null -c safe.bareRepository=explicit`. Diffs add `--no-ext-diff --no-textconv --ignore-submodules=all`. Argument rules: `rev-parse --verify --end-of-options` for revisions, `--` before paths, `-z` output, `--literal-pathspecs`, refs checked with `check-ref-format --branch`, which must exit 0 and print exactly its input, and resolved to object ids once. Never `status`, `log`, `show` or a patch-form `diff` in place. Never fetch. The review verified these on git 2.56.1. `--no-lazy-fetch` first appears in git 2.45.0 (its release notes), and an unknown global option exits 129, so the daemon refuses every git call below that version.
+  - Parser rules: capped output is reported, because output cut between two records reads as complete; a path can appear twice in a merge conflict; an all-zero HEAD is a branch without a commit or a damaged worktree. The spec states the result for a shallow clone and for a changed submodule pointer, which `--ignore-submodules=all` hides.
+  - Command set the parsers assume: `-z` always. `diff-tree` gets two trees or `--no-commit-id`, because with one commit it prints the commit id first. `-M` where a rename should be one record: without it a rename prints two. A copy without `-C` prints one record, for the new name.
+  - Environment allow-list: `PATH`, `HOME`, a fixed locale, `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0`, `GH_PROMPT_DISABLED=1`, `GH_NO_UPDATE_NOTIFIER=1`, `GH_TELEMETRY=false`.
+  - Spike tests are named for M1-15, one per vector class: `core.fsmonitor` at local, worktree and submodule scope; a `post-index-change` hook; `diff.external`; textconv; clean and smudge filters through `.gitattributes`, `info/attributes` and `include.path`; a promisor remote with `core.sshCommand`; `log.showSignature` with `gpg.program`; and a held `index.lock`. Choice rule: the richest strategy for which no marker fires on any vector and no lock file appears. The spec states the cost of option A (more code, the tree re-read on every HEAD change, different results where behaviour lives in repo-local settings) and what option D loses (line counts and patches for uncommitted work only). ADR-0014 lists the programs a repository can configure that never run and the repository-local settings Signalbox does not see.
+  - Path policy: a worktree is addressed by id; a client `worktreePath` is a display hint; a diff is read by task id and SHA; a file path is served only if it is in that diff's own name list; reads go through `os.Root`; byte and file-count caps apply.
+  - Cadence: git every 5 s for active worktrees and every 30 to 60 s for idle ones, single flight, a per-command timeout that feeds repo health. Base ref: `refs/remotes/origin/<default>`, then `refs/heads/<default>`, else unknown with a repo health note. GitHub: one query per repo per 60 s tick, stop below a rate reserve, honour retry-after, local-only fallback when `gh` is absent, unauthenticated or failing. The values sit in one options struct that `serve` sets; no flag, variable or settings key is added. The first pass of every stored repository starts at once after a restart, and no collector starts in simulate mode. The faster tick for a live session that finding V3-08 asks for names its task or is cut.
+  - `gh` rules: `-R owner/repo` from the pinned identity on every `gh pr` call; `gh api` takes `--hostname` instead; `--flag=value` form; integer pull request numbers; read JSON fields and never exit codes; never read, pass or store a token. The probe is `gh auth status --active --no-refresh --hostname=<host> --json=hosts` (absent, unauthenticated, ready); without `--no-refresh` it can renew the user's credential. The rate is `gh api rate_limit --hostname=<host>`, field `resources.graphql`. Checks come from `gh pr list --json=...,statusCheckRollup` and the required set from the GraphQL field `isRequired(pullRequestNumber:)`; `gh pr checks` is not used, because with `--json` and no checks it prints an error and no JSON (gh 2.106.0). One capped call per tick lists recently merged pull requests, and a merge without a known worktree is recorded with no task.
+  - Check mapping: results are `pass`, `fail`, `running`, `missing`, `skipped`, `unknown`. The table has twenty input rows: six check statuses (`queued`, `in_progress`, `completed`, `waiting`, `requested`, `pending`), nine conclusions (`action_required`, `cancelled`, `failure`, `neutral`, `success`, `skipped`, `stale`, `timed_out`, `startup_failure`) and five commit statuses (`error`, `expected`, `failure`, `pending`, `success`). `cancelled` and `startup_failure` give `fail`, and `stale` gives `missing`. The `bucket` field of `gh` is never read: it shows `stale` and `startup_failure` as pending. A rule sorts checks into build, test, lint and other by name. `unknown` means could not observe; `missing` means observed absent. A synthetic required row reads `missing` when no check ran, a required check is absent or `gh` is unavailable. For the last case finding V3-15 asked for `unknown`; the spec records the choice with its reason (the M1 exit criterion asks for `missing`). A proof counts only when its commit equals the current head. Each row has a `source`: `github`, `runner` or `signalbox`.
+  - Audit values are `{value, source, checkedAt, reason}`; null never renders as safe. In V1 they stay null with source `not_checked` (M1-25).
+  - Metric table, five strip figures: merged count, median time to merge (created to merged), cost per merged task, reviewer pass rate (merge-review approvals over all merge-review resolutions), spend today against the cap (the sum of non-null repo caps). The day window is the host's local day; the metrics are published again when it ends, a daylight-saving change included. In M1, cost per merged task and pass rate are an explicit unknown with a reason (M1-29); a repo without a GitHub identity shows "not applicable", and "unknown" while `gh` is unavailable. A card has no risk level in V1: it is null and shown as "not assessed", because V1 rates risk per tool call only.
+  - Unverified items say so and name what settles them: whether a required check that never reported appears in the rollup (M1-24 records it; owner trial M1-47); what a read-only token can read for the audit (M3-09).
+  - ADR-0014 has the seven fields of `docs/adr/template.md`, and the four check commands of `docs/adr/README.md` print nothing. Its Decision names option A as conditional on M1-15 and option D as the fallback, and its result section stays open.
+- **Verify:** from the repository root:
+  - `ls tasks/collectors/spec.md docs/adr/0014-*.md`
+  - `for f in no-pager no-optional-locks no-lazy-fetch core.fsmonitor core.hooksPath safe.bareRepository no-ext-diff no-textconv end-of-options literal-pathspecs; do grep -q -e "$f" tasks/collectors/spec.md || echo "missing $f"; done` prints nothing.
+  - `for v in fsmonitor post-index-change diff.external textconv smudge include.path sshCommand showSignature index.lock; do grep -q -e "$v" tasks/collectors/spec.md || echo "missing $v"; done` prints nothing.
+  - `grep -n '2\.45\.0' tasks/collectors/spec.md docs/adr/0014-*.md` prints a line of each file, and `grep -n 'gh pr checks' tasks/collectors/spec.md` shows it only as not used.
+  - `for s in action_required cancelled failure neutral success skipped stale timed_out startup_failure queued in_progress waiting requested pending; do grep -qw "$s" tasks/collectors/spec.md || echo "missing $s"; done` prints nothing.
+- **Covers:** none
+- **Resolves:** V3-04 (strategy options, spike vectors, fallback), V3-05 (option terminators, `-z`, literal pathspecs), V3-06 (a command set for uncommitted work, renames, a missing base and detached worktrees), V3-08 (cadence, caps, rate reserve), V2-07 (path policy: a wire path never chooses where git runs), V2-24 (a wrapper contract beyond a deadline), V3-15 (the source of `required`; `missing` against `unknown`), V3-16 (repository pinned with `-R`; check source recorded), V3-18 (metric formulas and their unknown cases)
+- **Decisions:** D-08 (default A: a shadow git directory if spike M1-15 proves it; fallback D, names-only plumbing), D-14 (default a: required means GitHub-required plus the repo list; absence is `missing`; runner checks do not satisfy the gate; `running` blocks; a skipped required check is neutral), D-15 (default a: cost metrics stay unknown until M2; the breaker never acts on source `none`)
+- **Size:** M. The letter rates the effort: no production code and no tests. About 570 lines of Markdown (spec 490, record 80), reported and not counted. No split point.
+- **New dependencies:** none
+
+### M0-16 · Gate: track the agent rules and the plan in git
+
+- **Goal:** `AGENTS.md`, `CLAUDE.md`, the `.claude/` rule files and `tasks/v1-plan/` are tracked in git, unchanged, so every linked worktree holds the guard hook and the plan, and a person has seen the guard work there.
+- **Risk:** high — it puts agent policy and hook files under version control, which needs an explicit owner request. Write `tasks/M0-16/spec.md` first: the path, acceptance and verification. No area spec covers this task; its approval is the owner's request, which the standing approval of 2026-12-26 gives (plan section 1).
+- **Depends on:** none
+- **Unblocks:** M0-18
+- **Parallel:** no. Single-writer resource: `tasks/v1-plan/`, which this branch creates.
+- **Scope:**
+  - Done before this task: commit `79d014f` added the twelve rule files (`AGENTS.md`, `CLAUDE.md` and files under `.claude/`) unchanged on `chore/agent-setup`, and it is merged into `develop`. The ignore entries for `.claude/worktrees/` and `.claude/settings.local.json` came with M0-45.
+  - Who acts. An agent adds `tasks/v1-plan/` on the branch below, records the gate with the owner's words and the answer to D-02 (default: no Stop hook now), and the branch is merged into `develop`. The line is then marked `[~]`, which opens M0-18. A person runs the linked-worktree check, and the line is ticked after it.
+  - The spec file and the task notes go into an earlier commit of their own, so the tracking commit holds `tasks/v1-plan/` and nothing else.
+  - The person's check: create a linked worktree from `develop`, start a Claude Code session in it, and confirm there that the session-start hook prints and that the guard blocks a commit while `main` is checked out.
+  - Where it is recorded: `tasks/v1-plan/todo.md`, with the date and the person's words.
+  - Branch: `chore/track-agent-setup`
+- **Out of scope:**
+  - Any content change to a rule file, a hook or a skill. An edit needs its own explicit request (for `AGENTS.md`: M0-43 or M2-68).
+  - A Stop hook: the D-02 default is none now.
+  - Branch protection on `main`: M0-43. Signalbox's product hooks (`signalbox hook <event>`) are never copied into `.claude/settings.json`.
+- **Tests first:** gate, so these are checks.
+  - check: `git ls-files AGENTS.md CLAUDE.md .claude tasks/v1-plan` lists the files on `develop`.
+  - check: the staged diff of the tracking commit contains only `tasks/v1-plan/` and no change to a rule file.
+  - check: the person's worktree result is recorded in `tasks/v1-plan/todo.md` with the date.
+- **Acceptance:**
+  - The standing approval of 2026-12-26 covers the explicit request, the D-02 default (track now, no Stop hook), the local commit, and the merge commit into local `develop`. The record quotes the owner's sentence of 2026-12-26 and says that the reading is the session's.
+  - Still needs a person: the linked-worktree check (a person with a Claude Code login). It is a step a person performs, not an approval, so it stays an open Needs decision note, and the record says that the line opens M0-18. The push and the merge into `main` are not part of this gate; they wait for the owner's word at M0-18.
+  - How the block is seen. The guard reads the branch of the directory the session started in, or of the directory given with `git -C` (`CLAUDE.md`), and stops the command before it runs. While the rules are only on local `develop`, a worktree on `main` holds no guard. So the person starts the session in a worktree made from `develop` and asks for a commit with `git -C` pointed at a checkout where `main` is checked out. Expected: the message "Direct commit to protected branch (main)." and no new commit. A commit on a task branch in the worktree is still allowed.
+  - The record says that the rule files came in on `chore/agent-setup` and not on this branch.
+  - `git diff --cached --name-status` before the tracking commit shows only `A` lines under `tasks/v1-plan/`. The staged diff holds no credential. The rule files are the same as in `79d014f` (command under Verify).
+  - The record has: the date; the D-02 answer or "default accepted"; and, for the person's check, who ran it, when, the Claude Code version, and what each observation printed, including the guard's message.
+  - Until a person has run the check, the gate line stays `[~]`. Finding V4-12 rests on documentation and was not exercised in a live session: a linked worktree holds only tracked files; a worktree session reads `.claude/settings.json` from its primary working directory; the settings entry blocks every Bash call when the guard script is missing.
+  - `git worktree list` is in the record. A worktree whose branch lacks `.claude/settings.json` is named there as unguarded.
+  - Nothing is pushed and `main` is unchanged until the owner says so.
+- **Verify:** from the repository root:
+  - `git diff --stat 79d014f HEAD -- AGENTS.md CLAUDE.md .claude` prints nothing.
+  - `git diff --cached --name-status` before the tracking commit, and `git show --stat --format= HEAD` after it.
+  - `git ls-files AGENTS.md CLAUDE.md .claude tasks/v1-plan`
+  - `git check-ignore --no-index AGENTS.md CLAUDE.md .claude/settings.json tasks/v1-plan/todo.md` prints nothing.
+- **Covers:** none
+- **Resolves:** V4-12 (the rules and hooks become tracked, so a linked worktree carries the guard, and a person confirms it; branch protection is M0-43 and the release-time review is M2-68)
+- **Decisions:** D-02 (default a: track now; no Stop hook)
+- **Size:** S: production code 0 lines, tests 0 lines. The agent writes about 40 lines of Markdown, the spec file and the record; the plan files are added unchanged.
+- **New dependencies:** none
+
+### M0-17 · Gate: approve the dependency baseline
+
+- **Goal:** Every third-party module, package, browser download and GitHub Action in `tasks/deps-baseline/spec.md` is approved or struck by the owner, row by row, and the outcome is recorded, so no task adds a dependency the owner has not seen.
+- **Risk:** high — dependencies: the repository rules require explicit approval and vetting before one is added. The spec under approval is `tasks/deps-baseline/spec.md` (written by M0-08, approved here). This gate adds no code and its branch holds only the record and the status of ADR-0013, so no `tasks/M0-17/spec.md` is written; each task that adds a dependency writes its own `tasks/<task-id>/spec.md` and links the sheet.
+- **Depends on:** M0-08
+- **Unblocks:** M0-19, M0-24, M0-36, M0-40
+- **Parallel:** no. Single-writer file: `tasks/v1-plan/todo.md`, which a gate branch may edit for its record.
+- **Scope:**
+  - Who acts. The owner reads `tasks/deps-baseline/spec.md` and approves or strikes each row. An agent records the outcome. No agent approves a row, and no agent message counts as an approval.
+  - Rows to decide: the Go module `modernc.org/sqlite` with its pinned indirect modules; the npm packages; the Playwright browser download; the GitHub Actions pinned by commit SHA.
+  - The owner confirms the D-03 defaults: Go 1.27, npm with a lockfile, no router or state library, Biome, `gofmt` and `go vet` only.
+  - The owner answers the questions at the end of the sheet. One holds later work: the release-age window of 7 days (question 3), which lets M0-36 create the lockfile at or after 2026-12-31T05:16Z. Question 8 asks about `@types/node` 26.6.12, which is not in the baseline. Its default is "not added", so M0-40 does not wait for the answer. If the owner approves it, a follow-up task adds the row, the lockfile entries and `web/e2e/tsconfig.json`.
+  - A struck row sends the affected task back to planning. No agent substitutes another package.
+  - Where it is recorded: `tasks/v1-plan/todo.md`, under a heading "Gate M0-17 record", one line per row with the name, the exact version or SHA, `approved` or `struck`, the date and the owner's words.
+  - The branch also sets the Status line of ADR-0013 to `Accepted` with the date, once the record exists, in a commit of its own.
+  - The record sorts the rows into the three groups of sheet section 18 (named in plan section 4; pinned by the sheet; outside the plan's wording) and has one line for each of the eight questions: the owner's answer, or the default that applies meanwhile.
+  - Branch: `docs/gate-dependency-approval` (it holds that record and that status, and nothing else)
+- **Out of scope:**
+  - Writing the sheet: M0-08. A changed row goes back to that file on a docs branch of its own and is decided again. One correction is known and is merged that way before the record is written: the git row becomes 2.45.0 or newer (M0-15 has the reason).
+  - Installing anything. Each adding task installs its own rows after this record exists: M0-19 (two Actions), M0-24 (the driver), M0-36 (the web packages), M0-40 (Playwright), M0-41 (`@vitest/coverage-v8`, `actions/setup-node`), M1-45 (`@axe-core/playwright`).
+  - The vetting at install time (licence, exact pinned version, audit command). Each adding task still does it, whatever this gate records.
+  - Dependencies for M3 epics: decided when each epic is split.
+- **Tests first:** gate, so these are checks.
+  - check: each approved row is recorded with the date and the owner's words.
+  - check: no task with a `deps-added` entry starts before this record exists.
+- **Acceptance:**
+  - The standing approval of 2026-12-26 already covers the rows of plan section 4 at the versions written there, and the D-03 default (plan section 1). Those rows are: `modernc.org/sqlite` v1.64.0 with exactly `modernc.org/libc` v1.80.1; fourteen npm packages; the Chromium build that matches `@playwright/test` 1.66.1; `actions/checkout`, `actions/setup-go` and `actions/setup-node`. For them the record quotes the owner's sentence, names plan section 1 as the reading, and says the reading is the session's.
+  - Still needs the owner's own words: `@types/node` (question 8); a sheet row that is not in plan section 4; a version that differs from section 4; any later change to a row.
+  - Plan section 4 also names the 13 further Go modules of the driver, `ffmpeg` and GNU Make (question 6). They were added there after the standing approval was given, so that approval does not cover them: they need the owner's own words too.
+  - The record lists each question of the sheet that the owner has not answered, with the default that applies meanwhile. While one is open, the line is marked `[~]` and still opens the tasks that depend on it.
+  - Section 4 leaves three kinds of pin to the sheet: the `@vitest/coverage-v8` version (5.1.2), the commit SHA of each Action, and the indirect Go modules. The record writes them out in full and marks them "pinned after the approval was given", so the owner can object.
+  - Every row of the sheet has exactly one line in the record.
+  - The six tasks with a `deps-added` entry (M0-19, M0-24, M0-36, M0-40, M0-41, M1-45) each cite this record in their `tasks/<task-id>/todo.md` before their first install command.
+  - A struck row: the task that needs it is marked blocked in `tasks/v1-plan/todo.md` with a Needs decision note, and nothing is installed in its place.
+- **Verify:** from the repository root, after the record is written:
+  - `awk '/Gate M0-17 record/{p=1;next} /^#/{p=0} p' tasks/v1-plan/todo.md | grep -c -E 'approved|struck'` prints the number of rows in `tasks/deps-baseline/spec.md`.
+  - `git diff --stat develop...docs/gate-dependency-approval` lists only `tasks/v1-plan/todo.md` and the file of ADR-0013.
+- **Covers:** none
+- **Resolves:** V2-30 (explicit approval of the baseline before the first scaffold change), V4-08 (the npm package set is approved as a list, beside what is deliberately not adopted)
+- **Decisions:** D-03 (default a: Go 1.27, one Go module, npm with a lockfile, fourteen npm packages, no router or state library, Biome, `gofmt` and `go vet`, Vitest and Playwright)
+- **Size:** S: production code 0 lines, tests 0 lines. About 60 lines of Markdown in `tasks/v1-plan/todo.md` and one changed line in ADR-0013.
+- **New dependencies:** none
+
+### M0-18 · Gate: approve the foundation specs and the delivery process
+
+- **Goal:** The owner approves the five foundation area specs as a batch, confirms the store recovery plan, settles D-01 and D-04 to D-09 and requests the CI tasks, and the outcome is recorded, so the high-risk work of M0 and M1 starts on approved specs.
+- **Risk:** high — it approves specs for persisted schema, public interfaces, authentication, secrets handling and CI behaviour. The specs under approval are the five area `spec.md` files named in Scope. This gate adds no code and its branch holds only the record and the status of decision records, so no `tasks/M0-18/spec.md` is written.
+- **Depends on:** M0-09, M0-10, M0-11, M0-12, M0-13, M0-14, M0-15, M0-16
+- **Unblocks:** M0-19, M0-20, M0-23, M0-24, M0-27, M0-36, M1-14
+- **Parallel:** no. Single-writer file: `tasks/v1-plan/todo.md`, which a gate branch may edit for its record.
+- **Scope:**
+  - Who acts. The owner reads and approves, as one batch: `tasks/foundation-ci/spec.md`, `tasks/wire-contract-v1/` (`spec.md`, `routes.md`, `stream.md`, `lifecycle.md`), `tasks/store-schema-v1/spec.md`, `tasks/security-baseline/spec.md` and `tasks/collectors/spec.md`. An agent records the outcome and approves nothing.
+  - The owner confirms the recovery plan in the store spec: affected records, failure detection, restore steps.
+  - The owner answers, or accepts the default for, D-01 and D-04 to D-09. Under D-01 the owner states who merges into `main` and whether agents may push task branches and open pull requests without asking each time, and may restore option (a), under which test code counts toward the 400 lines.
+  - The owner explicitly requests the CI workflow tasks M0-19 and M0-41.
+  - Any answer that differs from a default is written into the affected spec before its tasks start, on a docs branch of its own, not on the gate branch.
+  - Where it is recorded: `tasks/v1-plan/todo.md`, under a heading "Gate M0-18 record", with the date and the owner's words.
+  - The branch also sets the Status line of the decision records that the five specs brought, once the record exists. A record with an open result part stays `Proposed` until the task that fills it.
+  - Branch: `docs/gate-foundation-specs` (it holds that record and those status lines, and nothing else)
+- **Out of scope:**
+  - Writing or correcting the specs: M0-09 to M0-15. The dependency sheet: gate M0-17.
+  - The control-plane, hook and installer specs and D-10 to D-16: gates M2-02 and M2-41. The release CI task M2-65 is requested at M2-02.
+  - Branch protection and required reviewers: M0-43.
+  - Editing `signalbox-spec.md` with the proposed amendments. The owner reads them here; no task applies them.
+- **Tests first:** gate, so these are checks.
+  - check: each of the five specs has a recorded approval.
+  - check: each of D-01 and D-04 to D-09 has an answer or "default accepted".
+  - check: the recovery-plan confirmation is recorded in the owner's words, or as an open Needs decision note.
+  - check: the explicit request for M0-19 and M0-41 is recorded.
+- **Acceptance:**
+  - The standing approval of 2026-12-26 already covers: approval of the five area specs, the default of D-01 and D-04 to D-09, and the explicit request for M0-19 and M0-41 (plan section 1). For each, the record quotes the owner's sentence, names plan section 1 as the reading, and says the reading is the session's. The specs did not exist when the sentence was written, so the record names the commit of each spec, and the owner can object.
+  - Not covered: pushing, opening a pull request, merging into `main`. So the D-01 line records the default with one exception: the standing permission to push task branches and open pull requests is not in force. Who merges into `main` stays open with a Needs decision note. Work stays local, and a verified branch merges into `develop`.
+  - The D-01 line states what counts toward the 400-line limit: option (c), production code only; tests, fixtures and Markdown are measured and reported. The session chose it on 2026-12-26 on measured sizes, so the record puts it before the owner as a change.
+  - Recovery plan. The repository rules ask for a human confirmation before anyone suggests a merge command, and this gate asks for it in the owner's words. The standing approval does not give it (plan section 1). Record "approved under the standing approval; confirmation in the owner's words pending", with a Needs decision note. The line is then marked `[~]`, and its record names the tasks it opens. Store tasks continue on local branches. Nobody proposes merging migration code into `main` until the owner has confirmed the plan.
+  - The gaps the spec writers raised are listed for the owner, each with the task that found it (for example: the settings that no route changes, M0-11; who shows a reload prompt when the build id changes, M0-11).
+  - Each task this gate unblocks cites the record in its `tasks/<task-id>/todo.md` before code starts.
+- **Verify:** from the repository root, after the record is written:
+  - `awk '/Gate M0-18 record/{p=1;next} /^#/{p=0} p' tasks/v1-plan/todo.md | grep -o -E 'D-[0-9]{2}' | sort -u | tr '\n' ' '` prints `D-01 D-04 D-05 D-06 D-07 D-08 D-09`.
+  - `for s in foundation-ci wire-contract-v1 store-schema-v1 security-baseline collectors M0-19 M0-41; do awk '/Gate M0-18 record/{p=1;next} /^#/{p=0} p' tasks/v1-plan/todo.md | grep -q "$s" || echo "no record for $s"; done` prints nothing.
+  - `git diff --stat develop...docs/gate-foundation-specs` lists only `tasks/v1-plan/todo.md` and files under `docs/adr/`.
+- **Covers:** none
+- **Resolves:** V4-09 (the delivery process is re-baselined: gated milestones, one concern per branch), V4-10 (area specs are approved ahead of the matching code; this gate covers five of the nine), V4-17 (the V1 cut and the defer list are confirmed through D-04)
+- **Decisions:** D-01 (default c, less the push permission: gated milestones, batch-approved area specs, the owner merges into `main`, only production code counts toward 400 lines), D-04 (default a: twelve items move to M3), D-05 (default a: tracked placeholder embed, simulator on its own database, WCAG 2.2 AA), D-06 (default a: one card per registered repo, worktree and branch), D-07 (default a: `needs_you` is an open escalation; overlaps warn only), D-08 (default A: a shadow git directory if M1-15 proves it, else names-only plumbing), D-09 (default a: cooperative-agent threat model, request checks from the first endpoint, operator session from M2)
+- **Size:** S: production code 0 lines, tests 0 lines. About 60 lines of Markdown in `tasks/v1-plan/todo.md` and the status lines of the records.
+- **New dependencies:** none
+
+### M0-19 · Add the Go CI workflows
+
+- **Goal:** A GitHub Actions workflow runs the Go checks in three jobs (`go`, `nocgo`, `fresh-clone`), `make ci` runs the same steps locally, and a repository test fails when a workflow action is unpinned, differs from the dependency sheet, lacks read-only permissions or names a secret.
+- **Risk:** high — CI behaviour, and it adds two GitHub Actions. Write `tasks/M0-19/spec.md` before the workflow; it links `tasks/foundation-ci/spec.md` (M0-09, approved at gate M0-18) and `tasks/deps-baseline/spec.md` (M0-08, approved at gate M0-17). A workflow edit needs an explicit owner request. It is given at M0-18, and the standing approval of 2026-12-26 covers it. Run an independent review before the branch is merged into `develop`.
+- **Depends on:** M0-45, M0-03, M0-17, M0-18
+- **Unblocks:** M0-41
+- **Parallel:** M0-20, M0-23, M0-27 (the contract, store and redaction lanes). Single-writer files this task changes: `Makefile` and `.github/workflows/`.
+- **Scope:**
+  - `.github/workflows/ci.yml` with three jobs on `ubuntu-24.04`. `go`: `make fmt-check`, `make vet`, `make test` (unit and integration tiers under `-race`). `nocgo`: the `CGO_ENABLED=0` build and test, as `make build` and `make test-nocgo`. `fresh-clone`: a clean checkout with no Node step and no UI build, and a PATH without `node` and `npm`, because the hosted image carries Node 22; a step fails if `command -v` finds either; then `go build ./...`, `go vet ./...` and `go test ./...`.
+  - Workflow rules: `go-version: '1.27'` with `check-latest: true`, because `actions/setup-go` takes the `go 1.27.0` line of `go.mod` as that exact patch release (docs/advanced-usage.md of the action), which lacks the fixes up to 1.27.5; `gofmt` comes from the same toolchain; a top-level `permissions: contents: read`; no secrets; every `uses:` line pinned to the 40-hex commit SHA written in the dependency sheet. The job names are exactly `go`, `nocgo` and `fresh-clone`, because M0-43 makes them required checks.
+  - `Makefile`: the target `ci` runs what the workflow runs, in the same order: `fmt-check`, `vet`, `test`, `build`, `test-nocgo`, and the four check commands of `docs/adr/README.md` if `tasks/foundation-ci/spec.md` decides so. The `go` job also runs `go mod verify` and `go mod tidy -diff`, both with `GOFLAGS=-mod=readonly`. The `fresh-clone` job has no local twin, because it needs a clean checkout.
+  - Only `fresh-clone` calls the bare `go vet` and `go test`. Every other job calls the make targets or passes `-tags=integration`, because the bare commands skip the integration tier and say nothing.
+  - `internal/tools/repocheck`, a new package that uses the standard library only: a scan of `.github/workflows/*.yml` and of the Action rows in `tasks/deps-baseline/spec.md`, with `workflows_test.go` and fixtures under `testdata/`. No YAML module is approved (plan section 4), so the scan reads lines.
+  - Branch: `ci/go-workflows`
+- **Out of scope:**
+  - The `web`, `gen-check` and `e2e` jobs, the coverage gates and `actions/setup-node`: M0-41. Cross-builds, the scheduled `macos` job and the release checks: M2-65.
+  - Branch protection and required checks on `main`: the owner's step, M0-43. No agent calls the GitHub settings API.
+  - Editing `AGENTS.md` to list the commands that now work: proposed by M0-41, decided at M0-43.
+  - Any Go lint beyond `gofmt` and `go vet` (D-03).
+- **Tests first:**
+  - unit, `internal/tools/repocheck/workflows_test.go`: `should_fail_when_a_workflow_action_is_not_pinned_to_a_40_hex_sha`. Fixtures: a tag reference, a branch reference, a short SHA.
+  - unit, same file: `should_fail_when_a_pinned_sha_differs_from_the_dependency_sheet`. Fixture: a well-formed SHA that the fixture sheet does not list for that action.
+  - unit, same file: `should_fail_when_a_workflow_omits_read_only_permissions_or_names_a_secret`. Fixtures: no `permissions` block; `contents: write`; a `secrets.` reference.
+  - unit, same file: `should_fail_when_fresh_clone_job_has_no_node_absence_check`. Fixture: a `fresh-clone` job without the step.
+  - unit, same file: `should_fail_when_workflow_go_version_differs_from_go_mod`. It compares major and minor. Fixtures: `1.26` in the workflow, and a workflow without `check-latest`.
+  - unit, same file: `should_report_no_problem_when_the_repository_workflows_are_scanned`. It runs the scan on the real workflow directory and the real sheet, and fails if it finds no `uses:` line, so it cannot pass on an empty tree.
+  - Red runs: write the scan as a stub that reports nothing, see the five fixture tests fail on their assertions, then implement. Record red and green in `tasks/M0-19/todo.md`.
+  - check: `make ci` exits 0 locally.
+  - check: the first hosted run is green, confirmed by the owner after the push is authorised.
+- **Acceptance:**
+  - `make ci` exits 0 from the repository root. It exits non-zero when a step fails: see that once with an unformatted Go file under `internal/`, then remove the file.
+  - `go test -race ./internal/tools/repocheck/` passes. SHA-shaped fixture strings are assembled in the test or are plainly fake (one repeated character).
+  - `ci.yml` grants no write permission and names no secret. The input names `go-version` and `check-latest` are checked in the `action.yml` of the setup action at the pinned SHA, and noted in `tasks/M0-19/spec.md`.
+  - Before use, each Action row is vetted against the sheet: licence, exact SHA, audit note. A row that fails vetting stops the task with a Needs decision note; no other action is substituted.
+  - On the day the workflow is written, the tag of each Action is resolved again with `git ls-remote --tags`, because the sheet records the SHAs of 2026-12-26. A tag that moved stops the task in the same way.
+  - `fresh-clone` has no Node setup step. At this point no package embeds the UI, so the job proves the Go-only path; M0-37 adds the tracked placeholder that keeps it green once the UI is embedded.
+  - The hosted Ubuntu 24.04 image has gcc 13.2, the C compiler `-race` needs, and Node 22 (image readme). Its cached Go can be older than the newest patch release; with `check-latest: true` the action takes the newest 1.27 release.
+  - The hosted run needs a push, which the standing approval does not give. Until the owner authorises it, the line is marked `[~]` once `make ci` passes locally, with a Needs decision note in the task notes. That opens M0-41; gate M0-43 waits for the hosted run. The line is ticked only after the owner confirms a green run; the date and the owner's words go in `tasks/M0-19/todo.md`.
+  - A failing step is fixed on the branch. No step is weakened, skipped or re-run until green.
+- **Verify:** from the repository root:
+  - `go test -race ./internal/tools/repocheck/`
+  - `make ci`
+  - `grep -n -E 'uses:|permissions:|runs-on:|secrets\.' .github/workflows/ci.yml` shows three `runs-on: ubuntu-24.04` lines, SHA-pinned `uses:` lines, one `permissions:` block and no `secrets.` line.
+  - `grep -n -E 'go-version|check-latest|command -v' .github/workflows/ci.yml` shows the Go version input in every job and the absence check in `fresh-clone`.
+  - The hosted run: the owner reads the result on GitHub after authorising the push.
+- **Covers:** RA-025, RB-226
+- **Resolves:** V2-29 (the `go` job tests under `-race` with cgo; the `nocgo` job builds and tests with cgo off), V2-31 (the CI workflow and the `ci` target exist; web jobs follow in M0-41), V4-02 (both configurations run on every change: race with cgo, and cgo off as shipped)
+- **Decisions:** D-01 (default c: the owner merges into `main`; pushing waits for the owner's word; only production code counts toward 400 lines), D-03 (default a: Go 1.27, `gofmt` and `go vet` only, no linter suite)
+- **Size:** M: production code about 175 lines (workflow 75, scan 90, Makefile 10), tests about 350 lines with fixtures. Split point if production code passes 400 lines: the comparison with the dependency sheet, with its parser and its test, moves to a follow-up branch.
+- **New dependencies:** GitHub Actions `actions/checkout` and `actions/setup-go`, CI tools only, each at the 40-hex commit SHA written in `tasks/deps-baseline/spec.md` and approved at gate M0-17. No Go module and no npm package.
+
+### M0-20 · Implement the wire primitives: ids, timestamps, money and token counts
+
+- **Goal:** `internal/domain` holds the primitive wire types (typed ids, `Timestamp`, `MicroUSD`, `TokenCounts`), each with one JSON form and one storage form, so that no later type, handler or table carries an id as a bare string, a time as a bound `time.Time` or money as a float.
+- **Risk:** high — public interface: these types fix how every id, time and amount looks in API responses, stream events and stored rows, and a later change is a contract change. Write `tasks/M0-20/spec.md` before code; it links `tasks/wire-contract-v1/spec.md` (approved at gate M0-18) and repeats this card's scope, acceptance and verification. Get an independent review (`/qcheck` or the `code-reviewer` subagent) before the branch is merged into `develop`.
+- **Depends on:** M0-18
+- **Unblocks:** M0-21
+- **Parallel:** M0-19, M0-23, M0-27. Single-writer resource this task changes: the `internal/domain` package (first writer; M0-21 follows on its own branch).
+- **Scope:**
+  - `internal/domain`, typed ids: one named string type per entity, each with a fixed prefix. The prefixes and the id grammar come from the conventions section of `tasks/wire-contract-v1/spec.md`; implement the entities that spec lists and invent no prefix. Each type has a constructor used only by the server, a parser, and JSON methods that validate on decode.
+  - Id generation: a generator holds a `clock.Clock` (M0-03), a source of random bytes (`crypto/rand` by default) and the marker flag of the wire spec, which puts `sim-` before the prefix of every id made in simulate mode. It writes the UUID version 7 layout into the standard `uuid.UUID` type: 48 bits of Unix milliseconds from the clock, the version and variant bits, random bits for the rest. `uuid.NewV7()` takes no clock argument (seen with `go doc uuid` on Go 1.27.5 while writing this card; not a review finding), so calling it directly cannot pass the manual-clock test below. Record the choice in the task spec. Order inside one millisecond follows the wire spec, which puts a counter behind the time.
+  - Canonical id text: the optional marker, the prefix, then the lower-case hyphenated UUID. `uuid.Parse` also accepts upper case, braces, a `urn:uuid:` prefix and the form without hyphens (same `go doc` output), so the parser compares the input with the re-formatted value and rejects every other spelling. Two different strings must never name one id.
+  - `Timestamp`: an instant with millisecond precision. JSON form: RFC 3339 in UTC with exactly three fractional digits and `Z`. Decoding accepts any RFC 3339 offset and converts to UTC; digits beyond milliseconds follow the wire spec, and are truncated if it is silent. `UnixMilli()` and `TimestampFromUnixMilli` are the only storage conversions. The type has no accessor that returns `time.Time`, so a handler or query cannot bind one by habit (finding V2-14: the driver writes a bound `time.Time` in Go's default text form).
+  - `MicroUSD`: an `int64` count of millionths of a US dollar; its JSON form is an integer number, and decoding rejects a fraction, an exponent or a quoted number. There is no constructor from `float64`. `TokenCounts`: four non-negative integer classes (input, output, cache read, cache write) under the member names the wire spec gives; decoding rejects a negative or fractional count.
+  - All encoding and decoding in the package and its tests goes through `encoding/json/v2`, a standard package from Go 1.27.
+  - Branch: `feat/wire-primitives`
+- **Out of scope:**
+  - Entity structs, `ServerMeta`, `Snapshot`, the event and error envelopes, the type registry and golden fixtures: M0-21. Remaining read-model types: M1-01. Request types and field validation: M1-02.
+  - TypeScript output for these types: M0-22.
+  - Writing these values to SQLite: M0-31, whose test `should_store_times_as_unix_milliseconds_and_money_as_micro_usd` proves the storage side.
+  - Budget threshold arithmetic on `MicroUSD`: M2-20. Ages computed from server time in the UI: M1-34. Converting a dollar figure typed by the operator: the policy form of M2-35.
+  - The seeded random source and the use of the marker by the simulator: M0-34. Which mode sets the flag: M0-35.
+- **Tests first:**
+  - unit, `internal/domain`: `should_round_trip_timestamp_as_utc_milliseconds_when_input_has_an_offset`. `"2026-12-26T10:00:00.123+02:00"` decodes and encodes as `"2026-12-26T08:00:00.123Z"`; a whole second prints `.000`.
+  - unit, `internal/domain`: `should_reject_id_when_prefix_does_not_match_its_type`. A task id given to the repo id parser and to its JSON decoder fails with an error that names the expected prefix.
+  - unit, `internal/domain`: `should_sort_ids_by_creation_time_when_generated_with_the_manual_clock`. Ids made at three advancing clock times sort as strings in creation order.
+  - unit, `internal/domain`: `should_marshal_money_as_integer_micro_usd_when_value_is_a_fractional_dollar`. 1.25 dollars is `MicroUSD(1250000)` and marshals as the number `1250000`.
+  - unit, `internal/domain`: `should_reject_negative_token_count_when_decoding`.
+  - unit, `internal/domain`: `should_reject_id_when_uuid_part_is_not_canonical`. Table: upper case, braces, `urn:uuid:` prefix, no hyphens, wrong length, empty text.
+  - unit, `internal/domain`: `should_put_sim_marker_on_every_id_when_generator_is_built_for_simulate_mode`. The parser accepts both forms, and the two ids are different values.
+  - unit, `internal/domain`: `should_reject_timestamp_when_text_is_not_rfc_3339`. Table: no offset, date only, a JSON number, an empty string.
+  - unit, `internal/domain`: `should_return_the_same_instant_when_timestamp_round_trips_through_unix_milliseconds`. Includes a value built from a `time.Time` with a monotonic reading.
+  - unit, `internal/domain`: `should_reject_money_when_json_number_has_a_fraction_or_is_quoted`.
+  - unit, `internal/domain`: `should_return_distinct_ids_when_generated_concurrently_at_one_clock_instant`. Many goroutines and one frozen manual clock, under `-race`.
+  - Red runs: write stubs that compile, see each test fail on its assertion, and record the command and the key output line in `tasks/M0-20/todo.md`.
+- **Acceptance:**
+  - `go test -race ./internal/domain/...` passes with every test above; none needs a file, a socket or a build tag.
+  - The two example values in Tests first (the timestamp pair and the number `1250000`) appear as literal expectations in the tests.
+  - A malformed id, timestamp, amount or count never decodes to a zero value: every case in the rejection tables returns an error that names the type.
+  - `go list -deps ./internal/domain` names only standard-library packages and packages of this module, and `go.mod` is unchanged.
+  - No non-test file in the package mentions a float type, and the source scan of M0-03, which bans every use of a `time` function that reads or waits on the real clock, still passes.
+  - `make test-nocgo` passes, so the package works with cgo off.
+- **Verify:** from the repository root:
+  - `go test -race ./internal/domain/...`
+  - `make test` and `make test-nocgo`
+  - `make fmt-check && make vet`
+  - `grep -rnE 'float(32|64)' internal/domain --include='*.go' --exclude='*_test.go'` (prints nothing)
+  - `git diff --stat develop...HEAD -- go.mod go.sum` (prints nothing)
+- **Covers:** RA-056, RA-080
+- **Resolves:** V2-14 (the id helper with its tests, the timestamp and money types and the four token classes; store round trips are M0-31, budget arithmetic M2-20, UI ages M1-34)
+- **Decisions:** D-03: default (a), Go 1.27, so `uuid` and `encoding/json/v2` come from the standard library and no UUID or JSON module is added.
+- **Size:** M: production code about 220 lines (ids and generator 120, timestamp 50, money and token counts 50), tests about 440 lines. No split point.
+- **New dependencies:** none
+
+### M0-21 · Implement the skeleton wire types, the error envelope and golden fixtures
+
+- **Goal:** `internal/domain` holds the wire types the M0 slice needs, a registry of every wire type and enum, and golden JSON fixtures written by a Go test, so that the generator (M0-22), the server (M0-28), the store (M0-31) and the UI tests (M0-38) all work from one checked definition of the contract.
+- **Risk:** high — public interface: these types and fixtures are the wire contract that the UI and every client are tested against. Write `tasks/M0-21/spec.md` before code; it links `tasks/wire-contract-v1/spec.md` (entity tables), `routes.md` (error code table) and `stream.md` (event envelope), all approved at gate M0-18, and repeats this card's scope, acceptance and verification. Independent review before the branch is merged into `develop`.
+- **Depends on:** M0-20
+- **Unblocks:** M0-22, M0-28, M0-30, M0-31, M1-01
+- **Parallel:** M0-23, M0-24, M0-27. Single-writer resources this task changes: `internal/domain` and the golden fixtures under `internal/domain/testdata/golden/` (M0-22 reads them; M1-01 is the next writer).
+- **Scope:**
+  - Types in `internal/domain`, with member names, JSON tags, nullability and enum values copied from the tables in `tasks/wire-contract-v1/spec.md` (the approved tables win over this card): `ServerMeta` (version, build id, mode, contract version, server time); the repo summary (opaque id and display name, D-06); the task card subset (id, repo, title, stage, nullable branch, nullable agent, nullable heartbeat time, spend); `Snapshot`; the stream event envelope from `stream.md`. `TaskStage` has the seven values of the product spec: queued, working, needs_you, in_review, done, failed, canceled.
+  - `ErrorEnvelope` (`error` and `message`, plus code-specific members as `routes.md` defines them) and one constant per row of the error code table in `routes.md`. The review's table (finding V2-06) has fifteen codes: invalid JSON, validation failed, unauthenticated, forbidden origin, not found, method not allowed, head SHA mismatch, escalation not open, merge gate blocked, scope frozen, payload too large, unsupported media type, idempotency key reused, internal error, shutting down. The product spec fixes only the string `HEAD_SHA_MISMATCH`; take every other string from `routes.md` and invent none.
+  - Rules every struct follows: ids, times and money use the M0-20 types; every field has an explicit `json` name; no omit option, so a nullable field is a pointer that marshals as `null`; a list marshals as `[]` when nil or empty (finding V2-09: `encoding/json/v2` wrote `[]` for a nil slice in the reviewer's run, the classic encoder wrote `null`).
+  - Registry: one exported function that lists every wire struct with its name and named sample values, every enum with all its values, and the M0-20 primitives with their wire kind (string or number), because their Go kind does not say how they marshal. M0-22 walks this list.
+  - Golden fixtures: one file per sample in `internal/domain/testdata/golden/`, named `<TypeName>.<sample>.json` unless ADR-0004 fixes another layout; indented, with a trailing newline. The Go test writes them, and they change only when it runs with `-update`. Samples use fixed literal ids and times. Together they show every enum value, and every nullable field once as `null` and once set.
+  - Branch: `feat/wire-skeleton-types`
+- **Out of scope:**
+  - The remaining read-model types and their fixtures: M1-01. Request types and validation: M1-02. The contract freeze and changelog rule: M1-05.
+  - One status and one envelope shape per error code, with a test per code: M1-03. This task owns the constants and the base envelope only. Writing the envelope over HTTP: M0-28.
+  - The TypeScript generator: M0-22. The TypeScript half of the fixture tests and tolerance of unknown enum values in the UI: M0-38.
+  - Tables for repos and tasks: M0-31. The broker that carries the event envelope: M0-30.
+- **Tests first:**
+  - contract, `internal/domain`: `should_match_golden_file_when_each_registered_type_is_marshalled`. One subtest per registered sample.
+  - contract, `internal/domain`: `should_decode_golden_file_back_to_an_equal_value_when_round_tripped`. Decode, encode again, compare the bytes with the file.
+  - contract, `internal/domain`: `should_emit_empty_array_not_null_when_a_list_field_is_empty`. Walks every registered struct by reflection with nil and with empty slices.
+  - contract, `internal/domain`: `should_fail_when_an_exported_wire_type_is_missing_from_the_registry`. The test parses the package source with `go/parser` and compares every exported type declaration with the registry; a type that is deliberately not on the wire sits on a short exclusion list with a reason.
+  - contract, `internal/domain`: `should_list_every_enum_value_when_registry_is_enumerated`. Every constant of an enum type in the source is in the registry, and the reverse.
+  - contract, `internal/domain`: `should_fail_when_a_nullable_field_or_enum_value_has_no_fixture_showing_it`. The exhaustiveness check that finding V2-09 asks for.
+  - contract, `internal/domain`: `should_fail_when_a_wire_field_has_no_json_name_or_uses_an_omit_option`.
+  - contract, `internal/domain`: `should_fail_and_leave_the_file_unchanged_when_output_differs_and_update_is_not_set`. Runs the comparison helper on a copy in a temporary directory.
+  - contract, `internal/domain`: `should_fail_when_a_golden_file_matches_no_registered_sample`. A stale file is an error, so a removed type leaves no orphan for M0-38.
+  - Each "should fail" check is a function that is tested with a small bad input and then run on the real package. These tests read files but need no build tag.
+- **Acceptance:**
+  - `go test -race ./internal/domain/...` passes, and running it twice leaves `git status --porcelain internal/domain/testdata` empty.
+  - `go test ./internal/domain/ -update` rewrites the fixtures; a second run with `-update` changes no byte.
+  - Changing one byte of a fixture, or adding an exported type, an enum value or a nullable field without a sample, makes the suite fail and name the file, type or field. Each is tried once and the red run is recorded in `tasks/M0-21/todo.md`.
+  - No fixture has `null` where the table says list, and no fixture lacks a member the table lists: absent members do not exist on the wire.
+  - Every member name and string in the fixtures matches the approved tables. A difference found while coding becomes a Needs decision note; it is not settled in code.
+  - The package still imports only the standard library and `internal/clock`, and `go.mod` is unchanged.
+- **Verify:** from the repository root:
+  - `go test -race ./internal/domain/...`
+  - `go test ./internal/domain/ -update`, then `git status --porcelain internal/domain/testdata` (prints nothing on a committed tree)
+  - `make test` and `make test-nocgo`
+  - `make fmt-check && make vet`
+- **Covers:** RA-056, RA-079, RA-080, RA-082, RA-083, RA-121, RB-228
+- **Resolves:** V2-09 (golden fixtures written by Go, with the exhaustiveness, round-trip and no-null-array tests; the generator and drift check are M0-22, the TypeScript half M0-38); V2-06 (the single envelope type and the code constants; writing it over HTTP is M0-28, status and shape per code M1-03)
+- **Decisions:** D-06: default (a), one card per registered repo, worktree and branch; the repo summary carries an opaque id and a display name, never a path as identity.
+- **Size:** M: production code about 210 lines (types and constants 120, registry and samples 90), tests about 420 lines. Fixture files are written by the test and are not counted. No split point.
+- **New dependencies:** none
+
+### M0-22 · Build the TypeScript type generator and the drift check
+
+- **Goal:** `web/src/types/api.ts` is generated from the Go registry by a small program kept in the repository, and `make gen-check` fails when the committed file differs from the Go source, so that the UI can never compile against types the daemon does not send.
+- **Risk:** high — public interface: the generated file is the contract the UI compiles against, and the drift check becomes a merge gate in CI (M0-41). Write `tasks/M0-22/spec.md` before code; it links `tasks/wire-contract-v1/spec.md` (approved at gate M0-18) and ADR-0004, and repeats this card's scope, acceptance and verification. Independent review before the branch is merged into `develop`.
+- **Depends on:** M0-21
+- **Unblocks:** M0-36, M0-38, M1-05
+- **Parallel:** M0-24, M0-25, M0-27. Single-writer files this task changes: `Makefile` (targets `gen` and `gen-check`) and `web/src/types/api.ts` (first version). It reads `internal/domain` and does not edit it.
+- **Scope:**
+  - `internal/tools/gents`: a standard-library Go program. A pure function turns a registry into the file's bytes; `main` only parses flags and writes. `-out <path>` writes through a temporary file and a rename. `-check <path>` generates to a temporary file, compares it byte for byte with `<path>`, prints the first differing line and exits 1 on any difference.
+  - Output rules: one exported interface per registered struct, members in Go field order under their JSON names. A string enum becomes an exported array of its values and an exported string-literal union. A pointer field becomes `T | null`. A slice becomes `T[]` and is never nullable. An id or a `Timestamp` is `string`; `MicroUSD` and each token count is `number`. No optional member (`?:`) and no `any`.
+  - Field lists: for each interface, an exported constant array of its JSON member names in the same order. Absent members do not exist on the wire, so M0-38 can require the keys of each fixture to equal this list.
+  - Determinism: types in registry order; a fixed header that says the file is generated and names `make gen`; no date and no absolute path; `\n` line endings and one trailing newline.
+  - Unsupported kinds stop generation with an error that names the type and the field: a map, an interface value, a float, `time.Time`, a channel, a function, and a struct or enum that is not registered.
+  - `Makefile`: `gen` runs the program with `-out web/src/types/api.ts`; `gen-check` runs it with `-check`. Neither needs Node. Commit the generated file; it is not counted in the task size.
+  - Branch: `feat/ts-type-generator`
+- **Out of scope:**
+  - The TypeScript half of the fixture tests and the client code that uses the types: M0-38.
+  - Compiling the file: TypeScript arrives with the web scaffold in M0-36, whose `make typecheck` compiles `api.ts` first.
+  - The `gen-check` CI job and its place in `make ci`: M0-41.
+  - Types added after the skeleton, exhaustive enum label maps and the contract freeze: M1-01, M1-02, M1-05. The route document that `make gen` writes later: M1-03.
+  - Any npm package or code-generation module, and generated run-time validators.
+- **Tests first:**
+  - contract, `internal/tools/gents`: `should_emit_union_and_value_array_when_type_is_a_string_enum`.
+  - contract, `internal/tools/gents`: `should_emit_nullable_union_when_field_is_a_pointer`.
+  - contract, `internal/tools/gents`: `should_emit_stable_output_when_run_twice_on_the_same_registry`. Two runs give identical bytes, and the output holds no date.
+  - contract, `internal/tools/gents`: `should_fail_gen_check_when_a_go_field_is_added_without_regenerating`. The check function compares bytes generated without the field against a registry that has it, returns the drift error, and the message names `make gen`.
+  - contract, `internal/tools/gents`: `should_fail_when_a_wire_type_uses_an_unsupported_kind`. Table: map, interface value, `float64`, `time.Time`, unregistered struct.
+  - contract, `internal/tools/gents`: `should_emit_non_null_array_when_field_is_a_slice`.
+  - contract, `internal/tools/gents`: `should_map_ids_and_timestamps_to_string_and_money_and_counts_to_number`.
+  - contract, `internal/tools/gents`: `should_export_field_list_with_json_names_when_type_is_a_struct`.
+  - contract, `internal/tools/gents`: `should_leave_existing_file_unchanged_when_generation_fails`. An unsupported kind with `-out` pointing at an existing file in a temporary directory: the file keeps its bytes and no temporary file remains.
+  - contract, `internal/tools/gents`: `should_report_no_drift_when_committed_file_matches_the_real_registry`. It uses the same check function as `make gen-check`, so `go test ./...` also catches drift. Every other test builds a small registry in test code.
+- **Acceptance:**
+  - `make gen` run twice leaves `git status --porcelain web/src/types/api.ts` empty.
+  - `make gen-check` exits 0 on the committed tree. After a field is added to a domain type without running `make gen`, it exits non-zero and names `make gen`. This is tried once, recorded in `tasks/M0-22/todo.md` and reverted.
+  - `grep -nE '\?:|\bany\b' web/src/types/api.ts` prints nothing, and every interface has its field list.
+  - `go list -deps ./cmd/signalbox | grep internal/tools/gents` prints nothing: the generator is not linked into the product.
+  - `make gen-check` and `go test ./...` pass on a checkout with no Node and no `web/node_modules`, and `go.mod` is unchanged.
+  - `tasks/M0-22/todo.md` reports `make gen` and `make gen-check` as new working commands for the `AGENTS.md` command list. `AGENTS.md` itself is not edited here; M0-41 drafts that edit and gate M0-43 decides it.
+  - Unverified until M0-36: that TypeScript 7.1.2 accepts the generated file. The review probed TypeScript 6.0.3 only (finding V2-09). If M0-36 finds an error, the fix is a generator change on its own branch, never a hand edit of `api.ts`.
+- **Verify:** from the repository root:
+  - `go test -race ./internal/tools/gents/...`
+  - `make gen`, then `git status --porcelain web/src/types/api.ts` (prints nothing)
+  - `make gen-check`
+  - `make test` and `make test-nocgo`
+  - `make fmt-check && make vet`
+- **Covers:** RA-081, RA-082, RB-228
+- **Resolves:** V2-09 (Go as the single source, the in-repository generator and the drift check; fixtures are M0-21, the TypeScript fixture test M0-38, exhaustive enum maps M1-05)
+- **Decisions:** D-03: default (a), no code-generation module and no npm package; the generator is standard-library Go and runs without Node.
+- **Size:** M: production code about 200 lines (generator 150, `main` and check 40, Makefile 10), tests about 400 lines. `web/src/types/api.ts` is generated and not counted. No split point.
+- **New dependencies:** none
+
+### M0-23 · Implement the data directory, the instance lock and the runtime file
+
+- **Goal:** `internal/datadir` resolves, creates and checks the data directory, holds the single-instance lock, writes the runtime file and resolves the daemon address in one shared function, so that two daemons never share one database, private files are never readable by other local users, and the CLI and the hook find a daemon on any port.
+- **Risk:** high — the directory layout and the address resolution order are a public interface, and the directory and file modes protect secrets (the database, the logs and later the session secret hash live there). Write `tasks/M0-23/spec.md` before code; it links the data directory, lock file, runtime file, address resolution and start-up failure sections of `tasks/store-schema-v1/spec.md` (approved at gate M0-18) and repeats this card's scope, acceptance and verification. Independent review before the branch is merged into `develop`.
+- **Depends on:** M0-18
+- **Unblocks:** M0-24, M0-35, M1-11, M2-04, M2-03
+- **Parallel:** M0-19, M0-20, M0-27. It touches no single-writer file. It adds no command and does not touch the `internal/cli` command table.
+- **Scope:**
+  - `internal/datadir`, `Resolve`: the directory is the flag value if given, else `SIGNALBOX_HOME`, else `.signalbox` under `os.UserHomeDir()`. `Resolve` creates nothing, so a caller that never opens the directory (simulate mode in M0-35) leaves the disk untouched.
+  - `Open`: create the directory if it is missing and set mode 0700 with an explicit chmod, so the umask cannot loosen it (finding V2-19). Refuse, with an error that names the path and the reason, when the path is a symlink, is not a directory, is not owned by the current user, or has any group or other permission bit. Never change the mode of a directory that already exists.
+  - Lock: `Open` takes an exclusive, non-blocking `flock` (`syscall.Flock`) on a lock file in the directory and holds it until `Close`. A second `Open` fails with a typed lock-held error. The lock file is created 0600 and is never deleted. Its name comes from the store spec.
+  - Runtime file: `WriteRuntime` stores pid, address, start time and version as JSON, written to a temporary file in the same directory with mode 0600 and then renamed; `RemoveRuntime` deletes it on shutdown. A file left by a crash is detected through the lock, never the pid (finding V2-22): `Open` removes any runtime file it finds once it holds the lock. File name, member names and time format come from the store spec. M0-20 is not a dependency, so this package does not import `internal/domain`; the version comes from `internal/buildinfo` and the start time from `internal/clock`.
+  - Address resolver, one function for the CLI and the hook: the flag value, else the address environment variable (name from the store spec, M0-13), else the runtime file, else `127.0.0.1:4310`. It returns the address and the source that supplied it. A missing, unreadable or malformed runtime file falls through to the default.
+  - Test guard: a helper for this and later packages sets `HOME` and `SIGNALBOX_HOME` to a path under `t.TempDir()`; while it is active, `Resolve` and `Open` fail for any path outside that root. Tests that set the umask do not run in parallel.
+  - Branch: `feat/data-directory`
+- **Out of scope:**
+  - The database file, its modes and the store handles: M0-24. Backups under the directory: M0-25. The log file: M1-11. The session secret hash file: M2-03.
+  - The Unix socket for the hook and the CLI and the client that dials it: M2-04.
+  - `serve` flags, the start-up order, the busy-port error, signals and the call sites of `WriteRuntime` and `RemoveRuntime`: M0-35. Commands that use the resolver: M1-17 and M1-44.
+  - Repairing a directory with loose permissions. The error tells the person what to change; the code changes nothing.
+- **Tests first:**
+  - integration, `internal/datadir`: `should_create_directory_with_mode_0700_when_missing`. Under umask 022 and umask 000; the lock file is 0600.
+  - integration, `internal/datadir`: `should_refuse_to_start_when_directory_is_group_or_world_accessible`. Table: 0750, 0705, 0777; the mode is unchanged afterwards.
+  - integration, `internal/datadir`: `should_refuse_when_directory_is_a_symlink_or_owned_by_another_user`. The owner check gets the current user id through a seam, so the test needs no root.
+  - integration, `internal/datadir`: `should_fail_with_lock_held_error_when_second_instance_starts`. A further `Open` succeeds after the first handle closes.
+  - integration, `internal/datadir`: `should_remove_runtime_file_when_shutdown_completes`.
+  - integration, `internal/datadir`: `should_write_runtime_file_with_mode_0600_when_umask_is_permissive`. No temporary file remains.
+  - integration, `internal/datadir`: `should_replace_stale_runtime_file_when_lock_is_free_after_a_crash`. The stale file names a live pid, which proves the pid is not consulted.
+  - integration, `internal/datadir`: `should_resolve_address_from_runtime_file_when_no_flag_or_env_is_set`. The file holds a non-default port.
+  - unit, `internal/datadir`: `should_prefer_flag_then_environment_then_runtime_file_then_default_when_address_is_resolved`.
+  - unit, `internal/datadir`: `should_prefer_flag_then_environment_then_home_when_directory_is_resolved`. It also asserts that resolving creates no file or directory.
+  - integration, `internal/datadir`: `should_fall_back_to_default_address_when_runtime_file_is_malformed`. Table: empty file, half a JSON object, an address without a port.
+  - integration, `internal/datadir`: `should_fail_test_run_when_resolved_directory_is_outside_the_temp_root`.
+  - The lock test opens the directory twice in one process. That two opens in one process conflict under `flock` is an assumption no finding covers: the red run (no lock yet) and the green run prove it on Linux, the scheduled macOS job of M2-65 proves it on macOS.
+- **Acceptance:**
+  - Every test above passes under `go test -race -tags=integration ./internal/datadir/...`.
+  - A directory with any group or other bit, a symlink and a foreign owner are each refused with an error that names the path and the reason, and nothing on disk has changed afterwards.
+  - While one handle holds the lock, a second `Open` returns the lock-held error. After a crash (the lock is released without `Close` and the runtime file is left behind) the next `Open` succeeds and the stale file is gone. That is the whole recovery path of this task: it stores no user data.
+  - The resolver returns the runtime file's address for a non-default port and `127.0.0.1:4310` when nothing is set. No test listens on or dials port 4310.
+  - No test touches the real home directory: all of them run under the guard, and the guard test shows that a path outside the temporary root fails.
+  - The package builds with cgo off for linux and darwin (finding V2-22: `syscall.Flock` resolves on both).
+- **Verify:** from the repository root:
+  - `go test -race ./internal/datadir/...`
+  - `go test -race -tags=integration ./internal/datadir/...`
+  - `GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build ./internal/datadir/...`
+  - `make test` and `make test-nocgo`
+  - `make fmt-check && make vet`
+- **Covers:** RB-153
+- **Resolves:** V2-22 (data directory, lock, runtime file and the one shared address resolver; the busy-port error, signals and exit codes are M0-35); V2-19 (directory mode by explicit chmod and the refusal of loose permissions or a foreign owner; database file modes are M0-24, the session secret M2-03); V1-23 (the 0600 runtime file and the fixed loopback default; failing on a busy port is M0-35, the socket M2-04)
+- **Decisions:** D-05: default (a), the simulator runs on its own throwaway database and never touches the default data directory, which is why resolving creates nothing and every test runs under a temporary home.
+- **Size:** M: production code about 260 lines (directory and lock 130, runtime file 70, resolver 60), tests about 520 lines. Split point if production code passes 400 lines: the address resolver and its tests move to a follow-up branch that merges before M0-35.
+- **New dependencies:** none
+
+### M0-24 · Open the SQLite store with writer and reader handles
+
+- **Goal:** `internal/store.Open` returns one single-connection writer and a bounded reader pool over a WAL database, with the same pragmas on every connection, start-up checks and private file modes, so that later store code cannot meet a connection without foreign keys, a busy error between writers, or a database other local users can read.
+- **Risk:** high — dependencies and persisted data: this task adds the first third-party Go module and creates the database file that will hold user data. Write `tasks/M0-24/spec.md` before code; it links `tasks/store-schema-v1/spec.md` (approved at gate M0-18 with its recovery plan) and the driver row of `tasks/deps-baseline/spec.md` (approved at gate M0-17), and repeats this card's scope, acceptance and verification. Vet the module first (licence, exact version, the audit command of that row) and record the result in `tasks/M0-24/todo.md`. Independent review before the branch is merged into `develop`.
+- **Depends on:** M0-17, M0-18, M0-23
+- **Unblocks:** M0-25, M0-26
+- **Parallel:** M0-21, M0-22, M0-27. Single-writer files this task changes: `go.mod` and `go.sum` (no other open branch may touch them).
+- **Scope:**
+  - `go.mod`, `go.sum`: add `modernc.org/sqlite` v1.64.0. `modernc.org/libc` must be exactly v1.80.1, the version in the driver's own `go.mod`; newer libc releases exist and must not be taken (findings V2-16, V4-02). Keep the line `go 1.27.0` and add no `toolchain` line. List every new indirect module with its version in the task notes.
+  - Install order: `go get modernc.org/sqlite@v1.64.0` first, and `go mod tidy` only once `internal/store` imports the driver. Without the import, tidy removes all ten requirements again.
+  - `internal/store`, `Open`: it takes the database path inside the directory that M0-23 opened (file name from the store spec) and creates the file with mode 0600 before the driver opens it (finding V2-19). The DSN is a `file:` URI, because with a plain file name the driver ignores URI parameters (finding V2-16). It is built with `net/url` (`url.URL` with scheme `file`, the absolute path and the raw query), never by joining strings: only the parameters are constants, and a joined path with `?` or `#` opened a database at another place without an error (run on v1.64.0). It sets on every connection: WAL journal mode, foreign keys on, a busy timeout, `recursive_triggers` on and the `synchronous` level. The busy timeout, the `synchronous` level and the reader pool size are the values recorded in `tasks/store-schema-v1/spec.md`.
+  - Handles: a writer `*sql.DB` limited to one open connection, with immediate transaction locking (`_txlock`), and a reader pool with a fixed upper bound; `database/sql` opens connections without limit unless told otherwise (finding V2-16). `Open` calls `sqlite.StrictPragmas(true)` before the first connection, so a pragma value with a second statement is refused (finding V2-19). It holds for the whole process and is not a DSN parameter; an invented parameter is ignored without an error.
+  - Start-up checks, each with its own typed error that names the path: journal mode is `wal` and foreign keys are on for both handles; the database, `-wal` and `-shm` files are 0600; `PRAGMA quick_check` reports no problem; and last, the self-check of the store spec: one write to a scratch table and a `PRAGMA wal_checkpoint`, whose failure names the directory as one whose file system does not support WAL (finding V2-16). On a failed check `Open` closes everything and leaves the file as it found it: no repair and no move-aside. The refusal of a failed `quick_check` also names the newest file in `backups/`, if there is one (M0-25 writes them).
+  - `WriteTx`, the immediate-transaction helper: it runs a function inside one writer transaction, commits on success, and rolls back on an error or a panic. Its doc comment states the rule from finding V2-16: no subprocess and no network call inside a transaction. `Close` closes the readers, then the writer.
+  - The libc pin test: it reads this repository's `go.mod` with plain string handling (no `golang.org/x/mod`, which is not approved) and compares it with a constant pair in the test: driver v1.64.0 needs libc v1.80.1. A driver upgrade must change both constants after reading the new driver `go.mod`.
+  - Branch: `feat/store-open`
+- **Out of scope:**
+  - The migration runner, `user_version` and backups: M0-25. The first tables and the repo-scoped store API: M0-31.
+  - Wiring the store into `serve`: M0-35. Nothing reachable from `cmd/signalbox` imports `internal/store` in this task; M0-26 measures what linking it costs.
+  - Retention, `signalbox backup` and purge: M2-62. Restart, crash and corruption tests on the real schema: M2-63.
+  - Any ORM, query builder or second driver.
+- **Tests first:**
+  - integration, `internal/store`: `should_report_wal_and_foreign_keys_on_when_store_opens`.
+  - integration, `internal/store`: `should_create_database_files_with_mode_0600_when_umask_is_permissive`. Umask 022 and one write, so the `-wal` and `-shm` files exist; then stat all three. This settles what the review left unverified: the mode the Go driver gives new files.
+  - integration, `internal/store`: `should_serialise_writers_when_two_goroutines_write_under_race_detector`. Many goroutines call `WriteTx` while others read; every write commits, the row count matches and no busy error reaches a caller.
+  - integration, `internal/store`: `should_let_reader_see_committed_row_when_writer_is_idle`.
+  - integration, `internal/store`: `should_refuse_to_open_when_quick_check_fails_on_a_corrupted_file`. The test damages a table page of a populated copy with Go file calls; a second case damages the header. Both are refused with a typed error, and the file bytes are unchanged afterwards. With two files in `backups/` the error names the newer one; with none it names none.
+  - integration, `internal/store`: `should_refuse_with_directory_named_when_write_and_checkpoint_check_fails`. The check is called through a seam, so the test can make it fail.
+  - integration, `internal/store`: `should_open_the_intended_file_when_data_directory_path_has_a_question_mark_hash_or_percent`. The intended path exists with mode 0600, and no other file appears under the temporary root.
+  - integration, `internal/store`: `should_refuse_connection_when_a_pragma_value_holds_two_statements`. After `Open`, a DSN with a second harmless statement fails with `sqlite.ErrMultiStatementPragma`.
+  - unit, `internal/store`: `should_fail_when_libc_version_differs_from_the_driver_requirement`. The comparison runs on the real `go.mod` and on an altered copy held in memory.
+  - integration, `internal/store`: `should_enforce_foreign_keys_and_recursive_triggers_on_every_pooled_connection`. It holds every reader connection open at once and reads both pragmas on each; an insert that breaks a foreign key fails on the writer.
+  - integration, `internal/store`: `should_roll_back_and_free_the_writer_when_transaction_function_fails_or_panics`. The next `WriteTx` succeeds and the failed rows are absent.
+  - integration, `internal/store`: `should_keep_committed_rows_when_store_is_closed_and_reopened`.
+  - unit, `internal/store`: `should_put_every_required_pragma_in_the_dsn_when_writer_and_reader_dsns_are_built`.
+  - Tests create their own small tables through `WriteTx`. They use files under `t.TempDir()`, never `:memory:` (finding V2-16: every `:memory:` database is distinct from every other).
+- **Acceptance:**
+  - `go list -m modernc.org/sqlite modernc.org/libc` prints v1.64.0 and v1.80.1, `go mod verify` passes, and `grep -nE '^(go|toolchain) ' go.mod` prints only `go 1.27.0`.
+  - The requirements in `go.mod` equal the block in section 6.1 of `tasks/deps-baseline/spec.md`, and `go mod tidy -diff` prints nothing.
+  - The store tests pass under `-race` and again with `CGO_ENABLED=0`. The driver ran clean under the race detector with 20 writers and 20 readers (v1.64.0, 2026-12-26), which finding V4-02 had left open; the tests here keep that true. If a failure comes from inside the driver, stop and record a Needs decision note with the output. Do not skip, weaken or re-run the test until it passes.
+  - After `Open` and one write under umask 022, the three database files are 0600. If the driver creates `-wal` or `-shm` with a looser mode, tighten them in `Open`, keep the start-up check, and record the observed modes in the task notes.
+  - Every connection of both handles reports WAL, foreign keys on and `recursive_triggers` on.
+  - A damaged file is refused and is byte-identical afterwards. This task has no schema and so nothing to restore; the restore steps are in the store spec and are exercised in M0-25 and M2-63.
+  - `CGO_ENABLED=0 go build ./...` passes, and `go list -deps ./cmd/signalbox | grep modernc` prints nothing.
+- **Verify:** from the repository root:
+  - `go mod verify` and `go list -m modernc.org/sqlite modernc.org/libc`
+  - `go test -race -tags=integration ./internal/store/...`
+  - `CGO_ENABLED=0 go test -tags=integration ./internal/store/...`
+  - `make test` and `make test-nocgo`
+  - `make build && make fmt-check && make vet`
+  - the audit command written in the driver row of `tasks/deps-baseline/spec.md`
+- **Covers:** RA-024, RA-060, RA-068, RA-132, RA-133, RB-168
+- **Resolves:** V2-16 (writer and reader handles, pragmas on every connection, start-up assertions, tests on temporary files); V2-19 (database and side-file modes, the DSN built with `net/url`, multi-statement pragma values rejected; directory modes are M0-23); V4-02 (the driver proven under `-race` with concurrent readers and writers, and the libc pin test; the CI jobs are M0-19)
+- **Decisions:** D-03: default (a), `modernc.org/sqlite` is the one Go module, on Go 1.27, with cgo off in the product build.
+- **Size:** M: production code about 245 lines (open, DSN and checks 200, transaction helper 45), tests about 490 lines. `go.sum` is not counted. Split point if production code passes 400 lines: the `quick_check` refusal and its corruption test move to a follow-up branch that merges before M0-25.
+- **New dependencies:** `modernc.org/sqlite` v1.64.0. Indirect: `modernc.org/libc` v1.80.1 exactly, and the other modules the driver's `go.mod` requires, at the versions it names (plan section 4). Approved at gate M0-17.
+
+### M0-25 · Implement the migration runner with backup and version refusal
+
+- **Goal:** `internal/store` applies numbered, embedded, forward-only migrations, writes a backup before it changes a database that holds data, and refuses a database newer than the binary, so that an upgrade can never half-apply a schema change or lose user data without a copy to restore from.
+- **Risk:** high — persisted schema and data loss: the runner rewrites the person's database on every upgrade. Write `tasks/M0-25/spec.md` before code; it links the migration policy, the start-up failure list and the recovery section of `tasks/store-schema-v1/spec.md` (approved at gate M0-18, where a person confirms the recovery plan). It names the affected records, how a failure is detected and the restore steps, and repeats this card's scope, acceptance and verification. Independent review before the branch is merged into `develop`.
+- **Depends on:** M0-24
+- **Unblocks:** M0-31
+- **Parallel:** M0-22, M0-27, M0-28. Single-writer resource: the migration numbers in `internal/store/migrations/`. This task creates the directory and takes no number; 0001 belongs to M0-31.
+- **Scope:**
+  - `internal/store`, the runner: `Migrate` takes the writer handle from M0-24 and an `fs.FS`. It reads files named `NNNN_<name>.sql` (four digits, as in `0001_init.sql` of M0-31). Numbers start at 0001 and are contiguous; a gap, a duplicate or any other `.sql` name fails before anything is applied.
+  - Version: `PRAGMA user_version` is the number of the last applied migration. Each pending file runs in one transaction on the writer connection, and the version is set inside the same transaction, so a failing statement rolls back both (finding V2-17 verified that a rolled-back `user_version` change is reverted).
+  - Backup: before the first pending migration on a database that holds data, run `VACUUM INTO` to `backups/<utc>-v<N>.db` inside the data directory, where `<N>` is the version before migrating and `<utc>` comes from `internal/clock`. A WAL database is three files, so copying the `.db` file alone is not a backup (finding V2-17). Create `backups/` 0700. Create the target empty with `O_CREATE|O_EXCL` and mode 0600, then run `VACUUM INTO ?` on it, with no chmod afterwards: SQLite would create the file as 0644, and it accepts an empty file as the target. `O_EXCL` also refuses an existing backup. Remove the target if the copy fails. M2-62 reuses this code for a path the operator chooses. If the backup fails, no migration runs. An empty database (version 0 and no tables) gets no backup.
+  - Refusal and check: a database whose version is above the highest embedded number is refused with a typed error that names both versions, and nothing is written. After the last migration, run `quick_check`; a failure returns an error that names the backup path and leaves the database for a person to restore.
+  - Embedding: production migrations are embedded from `internal/store/migrations/`. An embed pattern that matches no file fails the build (finding V2-27 saw this for another directory), and the first real migration is M0-31. So embed the directory itself and track a `README.md` there that states the naming and additive-only rules; the runner ignores files that do not end in `.sql`.
+  - Tests pass their own migrations through `fstest.MapFS` or a temporary directory. SQL files and SQL text in tests are written with the file tools, never a shell heredoc. A failing test migration uses a harmless error (a misspelt keyword or a missing table), not a destructive statement: the guard hook refused a command that carried such text (finding V2-17).
+  - Branch: `feat/migration-runner`
+- **Out of scope:**
+  - Migration `0001_init.sql` and the repo and task store: M0-31. Migrations 0002 and 0003: M1-06 and M1-07.
+  - Calling `Migrate` at start-up and turning its errors into exit code 1: M0-35.
+  - Retention of backup files, `signalbox backup` and purge: M2-62. Upgrades from each earlier schema version and the damaged-database message: M2-63.
+  - Down migrations and automatic restore: the policy is forward-only, and a person restores from the backup.
+  - Table rebuilds and any change that removes data: additive changes only, until a spec with a recovery plan is approved (finding V2-17). Removing a table is a protected operation.
+- **Tests first:**
+  - integration, `internal/store`: `should_apply_pending_migrations_in_order_when_database_is_empty`. Three test migrations; the version ends at 3 and no backup is written.
+  - integration, `internal/store`: `should_write_backup_before_migrating_when_database_has_rows`. The backup has mode 0600 under umask 022 and holds the rows as they were before the migration.
+  - integration, `internal/store`: `should_create_backup_target_with_mode_0600_before_the_copy_starts`. A seam looks at the file between its creation and the copy.
+  - integration, `internal/store`: `should_remove_the_backup_target_when_the_copy_fails`.
+  - integration, `internal/store`: `should_refuse_to_open_when_database_version_is_newer_than_binary`. The refusal comes from `Migrate`, which start-up calls right after `Open` (M0-35); the file is byte-identical afterwards.
+  - integration, `internal/store`: `should_leave_version_unchanged_when_a_migration_statement_fails`. The second statement of a two-statement file fails: the first statement's effect is gone, earlier migrations of the same run stay applied, and the error names the file.
+  - integration, `internal/store`: `should_restore_identical_rows_when_backup_file_is_opened`. It follows the restore steps of the store spec on a disposable copy and compares every row.
+  - unit, `internal/store`: `should_fail_when_migration_numbers_have_a_gap_or_duplicate`. Also a malformed name and a first number above 0001; nothing is applied.
+  - integration, `internal/store`: `should_change_nothing_when_no_migration_is_pending`. Second run: same version and no new backup.
+  - integration, `internal/store`: `should_not_migrate_when_backup_cannot_be_written`. The `backups` path is a regular file; the version is unchanged.
+  - integration, `internal/store`: `should_keep_the_existing_backup_when_a_backup_name_is_already_taken`. Same clock instant and version on a retry.
+  - integration, `internal/store`: `should_name_the_backup_path_when_quick_check_fails_after_migrating`. The check is called through a seam, so the test can make it fail.
+  - integration, `internal/store`: `should_write_backup_when_data_directory_path_contains_a_quote_and_a_space`. The driver v1.64.0 accepts the target path as a bound parameter, also with a quote and a space (run on 2026-12-26).
+- **Acceptance:**
+  - Every test above passes under `-race` and again with `CGO_ENABLED=0`.
+  - Fresh database: all migrations apply in order and `user_version` equals the highest number. Database with data: exactly one new file `backups/<utc>-v<N>.db` with mode 0600 exists before the first migration statement runs.
+  - A failed statement leaves the schema and the version as they were before that file. A newer database and an unwritable backup directory leave the database untouched.
+  - Recovery: the backup opens as an ordinary database with identical rows, and the restore steps of the store spec were run once by hand on a disposable copy, with the commands and the result recorded in `tasks/M0-25/todo.md`. Until that record exists the task stays pending.
+  - `make build` passes with the embed directive in place, on a tree that holds no numbered migration yet.
+  - No migration or test contains a statement that removes a table or rows, and no guard hook was bypassed.
+- **Verify:** from the repository root:
+  - `go test -race -tags=integration ./internal/store/...`
+  - `CGO_ENABLED=0 go test -tags=integration ./internal/store/...`
+  - `make test` and `make test-nocgo`
+  - `make build && make fmt-check && make vet`
+- **Covers:** RA-003, RA-060, RB-168
+- **Resolves:** V2-17 (the forward-only runner, `user_version`, refusal of a newer file, the `VACUUM INTO` backup before migrating and its restore test; retention and purge are M2-62, upgrades from each earlier version M2-63)
+- **Decisions:** D-05: default (a), a simulate run migrates a fresh throwaway database from version 0, so the empty-database path writes no backup and the runner touches only the directory it is given.
+- **Size:** M: production code about 245 lines (runner 160, backup 85), tests about 490 lines. Split point if production code passes 400 lines: the post-migration `quick_check` and its test move to a follow-up branch that merges before M0-31.
+- **New dependencies:** none
+
+### M0-26 · Measure the binary with the driver linked
+
+- **Goal:** A results file and ADR-0002 record what linking the SQLite driver costs in binary size, build time, race-test time and process start-up, and state whether `signalbox hook` can share a binary with the store within its budget, so that M2-44 starts from a measured answer and not from the spec's untested "about 5 ms".
+- **Risk:** routine — measurement only; it changes a decision record and a results file and no product code. The throwaway import used for the measurement is never committed.
+- **Depends on:** M0-24
+- **Unblocks:** M0-35, M2-39
+- **Parallel:** M0-25, M0-28. It touches no single-writer file; ADR-0002 exists since M0-13 and only this task edits it now.
+- **Scope:**
+  - Question: with `modernc.org/sqlite` linked, does the binary still start fast enough for the hook budget of D-10 (p95 of 30 ms after a tool call, 50 ms before an ungated one, 20 ms with the daemon down), and what does the driver add to size and build time? Go initialises every package linked into a binary before `main`, whatever the subcommand (findings V1-19, V2-21), so `signalbox hook` pays the driver's start-up cost as soon as any command links the store.
+  - Smallest experiment: build `./cmd/signalbox` twice with cgo off and the flags of `make build`, into a scratch directory outside the work tree. Variant "plain" is the tree as it stands; nothing in the command path imports the store until M0-35, which waits for this task. Variant "store" adds one untracked file to `internal/cli` that blank-imports `internal/store`; delete it after the builds. Measure both in one session, while no other build or test runs on the machine.
+  - Five measurements, each recorded with its exact command, for both variants where it applies:
+    - Binary size in bytes.
+    - Cold build time with an empty build cache. Use a throwaway `GOCACHE` directory and never clear the shared cache that other worktrees use.
+    - Warm build time: the same command again after removing the output file.
+    - Wall time of the store tests under `-race`, with and without `GORACE=atexit_sleep_ms=0` (the review saw the race runtime sleep 1.0 s at exit per test binary).
+    - Start-up to first output: `signalbox version` run at least 300 times per variant, with p50 and p95 beside `/bin/true` timed by the same loop, plus one run with `GODEBUG=inittrace=1` whose per-package lines are summed and whose five largest entries are named. For comparison, the review measured 1.56 ms median and 2.00 ms p95 for a hook-like binary without the driver, against 0.60 ms for `/bin/true` (finding V2-21).
+  - Outcome 1, within budget: the store variant's p95 start-up, minus the `/bin/true` figure, is at most 10 ms. D-10 gives end-to-end figures and no start-up share; 10 ms is this card's working assumption (half of the 20 ms daemon-down figure) and not part of D-10, and the record says so beside the result. The figures are an input of the hook spec (M2-39) and are read at gate M2-41. Later tasks do not change: M2-44 keeps its import test as a guard and M2-61 measures the real hook.
+  - Outcome 2, over budget because of the driver (the plain variant passes and the store variant does not): the record names the remedy M2-44 must apply. The plan words it as "the hook path links no store code, checked by an import test". By the rule above, that test lowers start-up only if the hook is built as its own `main` package. So the record must say which of the review's two options is meant (finding V2-21): a second small hook binary, which changes M2-44, the hook command that M2-55 generates and the builds of M2-65; or accepting the cost. Write it as a Needs decision note for gate M2-41.
+  - Outcome 3, over budget without the driver: the plain variant already misses the threshold. The driver is not the cause. Record the largest `inittrace` entries and raise the D-10 budget at gate M2-41; no task changes before that.
+  - ADR-0002: fill the part under `### Result (open, M0-26)`, take `(open, M0-26)` out of the heading, date the entry, and set the Status line as `docs/adr/README.md` says.
+  - Branch: `docs/binary-measurements`
+- **Out of scope:**
+  - Any change to product code, `go.mod` or the Makefile. If a measurement seems to need one, stop and record a Needs decision note.
+  - The hook itself and its import test: M2-44. The latency benchmark on the built hook with a fixture repository and a running daemon: M2-61.
+  - The four cross-builds and the static-link check: M2-65.
+  - The cost of the embedded UI: the UI is embedded from M0-37, and M2-61 measures the complete binary.
+- **Tests first:** checks, because this spike adds no behaviour:
+  - Check: `docs/measurements/m0-binary.md` has a number for each of the five measurements, each with the command that produced it.
+  - Check: ADR-0002 states the outcome (1, 2 or 3), the threshold used and, for outcome 2, the remedy.
+  - Check: the build measurements ran from a clean build cache at least once, and the record shows the `GOCACHE` path used.
+  - Check: every start-up figure comes from at least 300 runs and stands beside the `/bin/true` figure from the same loop.
+  - Check: the record names the machine (CPU model, operating system, Go version), the commit measured and the date.
+  - Check: `git status --porcelain` before the commit lists only the two documents and the task notes; the blank-import file is gone.
+- **Acceptance:**
+  - A person who pastes the commands from the results file gets figures of the same order.
+  - ADR-0002 has a dated measurements entry that links the results file and states exactly one of the three outcomes. Its heading no longer says "open", and the four check commands of `docs/adr/README.md` print nothing.
+  - For outcome 2 or 3, `tasks/M0-26/todo.md` holds a Needs decision note with the figures, addressed to gate M2-41.
+  - `git diff --stat develop...HEAD` lists only `docs/measurements/m0-binary.md`, the ADR-0002 file under `docs/adr/` and `tasks/M0-26/`.
+  - `make test` still passes, which shows that nothing from the experiment was left behind.
+- **Verify:** from the repository root on Linux, with `S` set to a new scratch directory outside the work tree:
+  - `time env GOCACHE="$S/cache" CGO_ENABLED=0 go build -o "$S/plain" ./cmd/signalbox` with the `-ldflags` that `make build` uses (cold); `rm "$S/plain"` and the same command again (warm)
+  - the same two builds with the blank-import file present, writing `"$S/store"` with a second empty cache directory
+  - `wc -c "$S/plain" "$S/store"`
+  - `time go test -race -tags=integration ./internal/store/...`, then again with `GORACE=atexit_sleep_ms=0`
+  - `for i in $(seq 300); do s=$(date +%s%N); "$S/store" version >/dev/null; echo $(( $(date +%s%N) - s )); done | sort -n` (p50 is line 150 and p95 line 285; repeat for `"$S/plain"` and `/bin/true`)
+  - `GODEBUG=inittrace=1 "$S/store" version 2>"$S/inittrace.txt" >/dev/null`
+  - `git status --porcelain` and `make test`
+- **Covers:** RA-041
+- **Resolves:** V2-29 (the time-boxed measurement of binary size, start-up, build times and a store test under `-race`; the four cross-builds are M2-65); V1-19 (package initialisation measured first on the built binary; the end-to-end budget test is M2-61); V2-21 (the driver's start-up cost measured with `inittrace` and a few hundred runs, and the choice recorded if it is expensive)
+- **Decisions:** D-03: default (a), Go 1.27 with `modernc.org/sqlite` as the driver being measured. D-10: default (a), a thin hook with p95 budgets of 30 ms and 50 ms, and 20 ms when the daemon is down.
+- **Size:** S. The letter rates the effort: no production code and no tests. About 100 lines of Markdown (the results file 80, the ADR-0002 entry 20), reported and not counted. No split point.
+- **New dependencies:** none
+
+### M0-27 · Implement the redaction package with its corpus
+
+- **Goal:** `internal/redact` gives every sink one `Redactor` with an explicit, tested pattern list and a JSON walker that keeps structure, so that secrets in agent-supplied text are replaced before anything is stored, streamed or logged, while SHAs, ids and ordinary words pass through unchanged.
+- **Risk:** high — secrets handling: a missed pattern stores a credential, and a pattern that is too broad silently rewrites a SHA or an id that the merge gate later compares (finding V1-21). Write `tasks/M0-27/spec.md` before code; it links the redaction guarantee and the pattern table of `tasks/security-baseline/spec.md` (approved at gate M0-18) and repeats this card's scope, acceptance and verification. Independent review before the branch is merged into `develop`.
+- **Depends on:** M0-18
+- **Unblocks:** M0-32, M1-10, M1-11
+- **Parallel:** M0-19, M0-20, M0-23. It touches no single-writer file.
+- **Scope:**
+  - `internal/redact`: a `Redactor` built once from the pattern list, standard library only, safe for use from many goroutines. `String` returns the redacted text and a report. Input that is not valid UTF-8 is repaired first, so the output is always valid UTF-8.
+  - `JSON`: a field-aware walker over one JSON document. It redacts string values only; member names, numbers, booleans, `null`, member order and nesting are kept, and number literals are copied as written. String escapes are decoded before matching, so a key block written with `\n` escapes is still found (finding V1-21). The caller passes the member names that are typed fields (SHAs, ids, enums, timestamps, paths) and are left alone; this package knows no entity. A malformed document returns an error and no output.
+  - Token patterns, each anchored at a word start, with a minimum length and no fixed length: the GitHub prefix families `ghp_`, `github_pat_`, `gho_`, `ghu_`, `ghs_` and `ghr_` (a longer `ghs_` format is rolling out); `sk-` keys, only when a long run of token characters follows (the review's example is at least 20), so `task-17`, `risk-high` and `feature/task-123` stay untouched; AWS access key ids that start with `AKIA`; `Bearer` followed by a credential, not the word in prose. The binding character classes and lengths are in the pattern table of the security spec.
+  - Block and assignment patterns: a PEM private key block from its `BEGIN` line to its `END` line, across lines, and to the end of the text when the `END` line is missing; an assignment to a secret-like variable name, where only the value is replaced and the name is kept. The name list comes from the security spec. There is no entropy rule (D-09).
+  - Output: every match becomes the literal `[REDACTED]`. The report counts matches by pattern kind. A second pass over redacted output changes nothing and counts nothing.
+  - Corpus: a table in the package tests with at least one positive and one negative case for every pattern kind, mirroring the examples in the security spec. Every token-shaped value is assembled at run time from short parts, so no secret-like literal is committed. The fuzz target takes the surrounding text and an index into the corpus, never the secret itself, so a saved failing input holds no token either.
+  - Branch: `feat/redaction`
+- **Out of scope:**
+  - Calling the redactor at the ingest boundary, and the regression test that a 40-character head SHA is stored unchanged: M0-32. Redaction in the audit store's `Append`: M1-10. Redacted logging: M1-11.
+  - Classifying each domain field as typed or free text: the security spec (M0-14) holds the table, and M0-32 and M1-09 apply it.
+  - JSON web tokens, credentials inside URLs and `Authorization: Basic`: finding V1-21 names them as gaps, and the security spec (M0-14) decides on each. Build a family only if the approved pattern table has it.
+  - Chunked or streamed input and an overlap window across chunk boundaries: V1 redacts whole strings; transcript capture is M3-08.
+- **Tests first:**
+  - unit, `internal/redact`: `should_redact_each_pattern_family_when_secret_appears_inside_a_json_string`. One subtest per positive case of the corpus.
+  - unit, `internal/redact`: `should_keep_json_structure_and_keys_when_values_are_redacted`. Member names, order, numbers (one above 2^53), booleans, `null` and the listed typed members are byte-identical.
+  - unit, `internal/redact`: `should_not_redact_when_text_only_resembles_a_prefix`. Negatives: a 40-hex SHA, a UUID, a prefixed id, `task-17`, `risk-high`, `disk-usage`, `feature/task-123`, the word Bearer in prose, a base64 image, the marker itself.
+  - unit, `internal/redact`: `should_be_idempotent_when_applied_twice`. Same text, and the second report is empty.
+  - unit, `internal/redact`, fuzz target `FuzzRedact` (Go requires the `Fuzz` prefix): `should_never_emit_a_corpus_secret_when_fuzzed_with_surrounding_text`. The secret sits between fuzzed text and a separator that is not a token character, because a prefix glued to a word is not a token under the anchoring rule. It asserts that the secret is absent, the output is valid UTF-8 and a second pass changes nothing.
+  - unit, `internal/redact`: `should_redact_multi_line_private_key_block_when_embedded_in_tool_output`.
+  - unit, `internal/redact`: `should_redact_key_block_when_a_json_string_carries_it_with_escaped_newlines`.
+  - unit, `internal/redact`: `should_redact_to_end_of_text_when_private_key_block_has_no_end_line`.
+  - unit, `internal/redact`: `should_replace_value_and_keep_name_when_a_secret_like_variable_is_assigned`. Forms: `NAME=value`, a quoted value, `export`, `name: value`.
+  - unit, `internal/redact`: `should_report_counts_by_kind_when_several_secrets_are_redacted`. Clean text reports zero.
+  - unit, `internal/redact`: `should_return_error_and_no_output_when_json_is_malformed`.
+  - unit, `internal/redact`: `should_give_identical_results_when_one_redactor_is_used_from_many_goroutines`. Under `-race`.
+- **Acceptance:**
+  - `go test -race ./internal/redact/...` passes; it runs the fuzz target on its seed inputs.
+  - `go test -fuzz=FuzzRedact -fuzztime=60s ./internal/redact/` finds no failure; the run and its duration are recorded in `tasks/M0-27/todo.md`.
+  - The corpus test fails when a pattern kind has no positive or no negative case (tried once by removing a case).
+  - The scan in Verify prints nothing: no token-shaped literal is committed in code, tests or saved fuzz inputs.
+  - Every negative in the list above comes back byte-identical with a zero count.
+  - The package doc comment states the limit in plain words: an explicit pattern list, no entropy detection, and member names are not redacted.
+  - `go list -deps ./internal/redact` names only standard-library packages and this package.
+- **Verify:** from the repository root:
+  - `go test -race ./internal/redact/...`
+  - `go test -fuzz=FuzzRedact -fuzztime=60s ./internal/redact/`
+  - `grep -rnE '(gh[pousr]_|github_pat_|sk-)[A-Za-z0-9_]{20,}|AKIA[A-Z0-9]{12,}' internal/redact` (prints nothing)
+  - `make test` and `make test-nocgo`
+  - `make fmt-check && make vet`
+- **Covers:** RA-058, RA-069, RA-144, RA-145, RA-147, RA-148, RA-149, RB-161, RB-162, RB-231
+- **Resolves:** V1-21 (the explicit anchored pattern list, the field-aware JSON walker, one function for every sink, and the corpus with its negatives and fuzz target; field classification and the SHA regression are M0-32, audit text M1-10, logs M1-11); V1-22 (the redactor exists before the first persisted byte, and its token-shaped test values are assembled at run time)
+- **Decisions:** D-09: default (a), an explicit, tested pattern list with its limit documented; no entropy heuristic.
+- **Size:** M: production code about 245 lines (patterns and `String` 145, JSON walker 100), tests and corpus about 490 lines. Split point if production code passes 400 lines: the JSON walker with its tests and the fuzz test move to a follow-up branch that merges before M0-32.
+- **New dependencies:** none
+
+### M0-28 · Build the HTTP server skeleton with JSON errors and ordered shutdown
+
+- **Goal:** `internal/api` provides the server every endpoint will sit on: one route table, JSON errors for every `/api` failure, panic recovery, request ids, body limits, safe timeouts and an ordered shutdown, so that later handlers add a table row and inherit the same behaviour under failure.
+- **Risk:** high — public interface: statuses, the error shape, limits and shutdown behaviour are what the UI, the CLI and the hook rely on. Write `tasks/M0-28/spec.md` before code; it links `tasks/wire-contract-v1/spec.md` and its `routes.md` (error code table and body limits) and `tasks/security-baseline/spec.md` (loopback-only listener), all approved at gate M0-18, and repeats this card's scope, acceptance and verification. Independent review before the branch is merged into `develop`.
+- **Depends on:** M0-21
+- **Unblocks:** M0-29, M1-11, M2-04
+- **Parallel:** M0-24, M0-25, M0-27. Single-writer file this task creates: `internal/api/routes.go` (M0-33 is the next writer).
+- **Scope:**
+  - `internal/api`, the server: an `http.Server` with a header-read timeout of about 5 s, an idle timeout and a header size limit, and no server-wide write timeout: a 1 s one cut a 1.5 s response in the review's run and would end every stream and long poll (finding V2-23). Each request gets a default write deadline through `http.ResponseController`, which the stream and wait handlers later clear (M0-33, M2-09). `Listen` accepts only a literal loopback IP address with a port (port 0 is allowed), returns the error of a busy port as it is, never picks another port, and reports the bound address.
+  - `internal/api/routes.go`: the row type (method, pattern with `{id}` wildcards, handler, body limit) and the one function that registers every row on a standard `http.ServeMux` with method patterns. Real rows arrive with M0-33; tests pass their own. Conflicting patterns panic at registration, so one test builds the mux (finding V2-03).
+  - JSON 404 and 405: a catch-all for `/api/` answers 405 with an `Allow` header when the path matches a row under another method (a `GET` row also serves `HEAD`), otherwise 404. Nothing is registered outside `/api/`: the static handler is M0-37, and `GET /` cannot be registered beside `/api/` (finding V2-03). The mux itself answers a path that is not clean with a 307 and an HTML body before any handler runs (run on Go 1.27.5). So the middleware outside the mux answers the JSON 404 when the path is `/api`, or starts with `/api/` and differs from its cleaned form.
+  - Envelope writer: one function writes the M0-21 `ErrorEnvelope` as `application/json` with the status of its code. This task emits not found, method not allowed, payload too large, internal error and shutting down; their statuses come from the code table in `routes.md`. The package never calls `http.Error`.
+  - Middleware, outermost first: request id (made by the server, kept in the request context and returned in a response header whose name `routes.md` gives; if it gives none, use `X-Request-Id` and record that), recovery, shutting-down check, body limit. Recovery answers with the internal-error envelope and a fixed message; the panic value and stack go only to an injected reporter, which M1-11 makes a redacting logger. Every wrapper of the response writer has `Unwrap`, and `http.TimeoutHandler` is not used (finding V2-03). A declared length above the row's limit is refused before the handler runs; any other body is wrapped in `http.MaxBytesReader`.
+  - Shutdown runs in this order, and a test records it: (1) stop accepting: mark the server as shutting down and close the listener; (2) close streams: call the registered stream closers and cancel a separate long-lived context, which only stream and wait handlers select on beside their own request context (M0-33, M2-09); (3) drain in-flight requests until the caller's deadline, and cancel the base context of all requests only when that deadline passes; (4) call the registered final closers, which M0-35 uses for the store. The closers are injected, because this package imports neither `internal/store` nor `internal/stream`. A request that reaches the chain after step 1 gets the shutting-down envelope. Cancelling the base context before the drain would end an ordinary write in flight: a handler that honoured its context answered 500 in a trial of that order (Go 1.27.5).
+  - Branch: `feat/http-skeleton`
+- **Out of scope:**
+  - Host, fetch-metadata, Origin and content-type checks and the security response headers: M0-29.
+  - The meta, snapshot and stream endpoints and the stream's write deadline per event: M0-33. The broker: M0-30.
+  - The static handler and the embedded UI: M0-37. The Unix socket listener: M2-04.
+  - `serve`, signals, the second-signal exit, the busy-port message and exit code, and the runtime file: M0-35.
+  - The full route table, the status and shape catalogue per error code and the route document: M1-03. Decoders per sender class: M1-04. Redacted logging: M1-11.
+- **Tests first:**
+  - unit, `internal/api` with `httptest`: `should_return_json_404_when_api_path_is_unknown`.
+  - unit, `internal/api`: `should_return_json_404_when_api_path_is_not_clean`. Table: `/api`, `/api/v1//meta`, `/api/./x`, `/api/v1/../v1/meta`, each for GET and POST.
+  - unit, `internal/api`: `should_return_json_405_with_allow_header_when_method_is_wrong`. `Allow` lists the row's methods, with `HEAD` beside `GET`; a `HEAD` request on a `GET` row succeeds.
+  - unit, `internal/api`: `should_return_internal_error_envelope_when_handler_panics`. The body holds no panic text, the reporter received the value, and the response has a request id.
+  - unit, `internal/api`: `should_reject_body_with_payload_too_large_when_over_route_limit`. Once with a declared length and once with a chunked body.
+  - unit, `internal/api`: `should_fail_when_a_registered_pattern_is_missing_from_the_route_table`. A source scan fails when any file in `internal/api` other than `routes.go` registers a pattern on a mux; the test proves the scan on a planted file in a temporary directory. The catch-all, and later the UI patterns of M0-37, are exempt by name.
+  - integration, `internal/api`, real listener on `127.0.0.1:0`: `should_finish_in_flight_request_and_refuse_new_ones_when_shutdown_starts`. The handler does work that stops when `r.Context()` is cancelled; its response arrives complete, a request that reaches the chain after shutdown began gets the shutting-down envelope, and a new connection fails.
+  - integration, `internal/api`: `should_run_shutdown_steps_in_order_when_a_long_request_is_open`. A handler that waits on the long-lived context ends at step 2, and `Shutdown` returns before its deadline in the order listener, streams, drain, final closers.
+  - integration, `internal/api`: `should_cancel_base_context_when_drain_deadline_passes`. A handler that waits only on its request context ends then, and `Shutdown` returns the deadline error.
+  - integration, `internal/api`: `should_allow_flush_and_write_deadline_through_middleware_when_handler_uses_response_controller`.
+  - unit, `internal/api`: `should_set_header_and_idle_timeouts_and_no_write_timeout_when_server_is_built`. It also asserts that the header size limit is set. Expected but unverified: `net/http` answers an oversized header itself, before any handler and not as JSON; check it once by hand and note the status in the task spec.
+  - unit, `internal/api`: `should_refuse_to_listen_when_address_is_not_loopback`. Table: `0.0.0.0:0`, `:0`, a documentation-range address, a host name. The refusal comes before any listen call, so the test opens no socket.
+  - unit, `internal/api`: `should_return_a_request_id_when_any_response_is_written`. Covers 200, 404 and the panic answer; an id sent by the client is not echoed.
+- **Acceptance:**
+  - Every answer this package writes under `/api/` with a status of 400 or above is `application/json` and decodes as `ErrorEnvelope` with the code and status that `routes.md` gives (one table test over 404, a path that is not clean, 405, panic, payload too large and shutting down).
+  - With one long request open, `Shutdown` returns within its deadline and the recorded order matches the four steps; an ordinary in-flight request still completes.
+  - The server listens only where it is told and only on loopback. No test uses port 4310: `grep -rn '4310' internal/api` prints nothing.
+  - `go list -deps ./internal/api | grep -E 'internal/(store|stream)'` prints nothing.
+  - `grep -rn 'http\.Error(' internal/api` prints nothing.
+  - The task spec lists the chosen header-read timeout, idle timeout, header size limit and default write deadline, each traced to `routes.md` or marked as this task's choice.
+- **Verify:** from the repository root:
+  - `go test -race ./internal/api/...`
+  - `go test -race -tags=integration ./internal/api/...`
+  - `grep -rn 'http\.Error(' internal/api` (prints nothing)
+  - `make test` and `make test-nocgo`
+  - `make fmt-check && make vet`
+- **Covers:** RA-019, RA-023, RA-052, RA-066, RB-153
+- **Resolves:** V2-23 (server timeouts with no global write timeout, body limits, `Unwrap` and the shutdown order; signals are M0-35 and stream deadlines M0-33); V2-03 (method patterns with `{id}`, JSON 404 and 405, one table function with its test; the full table is M1-03); V2-06 (the one envelope writer for the codes this task emits; the constants are M0-21, the catalogue M1-03); V1-23 (loopback-only listening with no fallback port; the busy-port exit is M0-35, the socket M2-04)
+- **Decisions:** none
+- **Size:** L: production code about 370 lines (server, listener and shutdown 160, table and catch-all 90, envelope writer and middleware 120), tests about 700 lines. Split point if production code passes 400 lines: the request id and the body limit, with their tests, move to a follow-up branch that merges before M0-29.
+- **New dependencies:** none
+
+### M0-29 · Add the request security middleware
+
+- **Goal:** Every route, the stream included, sits behind one middleware that checks Host, fetch metadata, Origin and content type and sets the security response headers, so that a web page, a DNS-rebinding attack or a forwarded port cannot read or change anything through the loopback API.
+- **Risk:** high — authentication and permissions: until the operator session of M2-03, these checks are the only boundary in front of every endpoint. Write `tasks/M0-29/spec.md` before code; it links the request floor and the development-mode exception of `tasks/security-baseline/spec.md` (approved at gate M0-18) and repeats this card's scope, acceptance and verification. Independent review before the branch is merged into `develop`.
+- **Depends on:** M0-28
+- **Unblocks:** M0-33, M2-03
+- **Parallel:** M0-25, M0-30, M0-31. It changes `internal/api` but not the single-writer file `internal/api/routes.go`: mutating routes are recognised by method.
+- **Scope:**
+  - `internal/api`: one middleware that the M0-28 server constructor installs around the whole mux, outside the route table, so it also covers the JSON 404 and 405 answers, the stream of M0-33 and the static handler of M0-37. It sits inside the request id and recovery middleware of M0-28 and outside the shutting-down check and the body limit, so a refusal carries a request id and costs no body read. Its own order: response headers first, then Host, then fetch metadata and Origin, then content type. A refused request never reaches a handler, and the checks run before routing, so a foreign origin is refused before a 404 is answered.
+  - Host allow-list: the `Host` header must equal `127.0.0.1:<port>`, `localhost:<port>` or `[::1]:<port>` with the port the listener bound (finding V1-06). Every other value is refused on every method and path: another port (for example an SSH forward to a different local port), a missing port, another name (DNS rebinding), an empty header.
+  - Fetch metadata and Origin, on every `/api` request whatever the method: refuse when `Sec-Fetch-Site` is present and is neither `same-origin` nor `none`, or when `Origin` is present and its host and port differ from `Host` (`Origin: null` counts as different). A request with neither header passes this check: it is a non-browser client such as the CLI or the hook. `http.CrossOriginProtection` is not enough alone, because it always allows GET, HEAD and OPTIONS and allows an `Origin` whose host equals `Host` (finding V1-06); keep the explicit rules.
+  - Content type and CORS: a request with a mutating method (POST, PUT, PATCH, DELETE) must carry the media type `application/json` (parameters allowed), else 415 with the unsupported-media-type envelope. The package sets no `Access-Control-*` header and gives `OPTIONS` no special answer.
+  - Response headers on every response, errors included: `Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'none'`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
+  - Development option: a configuration field, set later by `serve --dev` (M0-35), that names exactly one Vite origin. When it is set, that origin passes the Origin check; when it is unset, the origin is refused like any other. The value comes from `tasks/foundation-ci/spec.md` (M0-09) through that flag; this task hard-codes no port and accepts no wildcard. The option never widens the Host allow-list. Refusals use the M0-28 envelope writer: the refused-Host code of `routes.md` for Host, the forbidden-origin code for fetch metadata and Origin, each with its status from there and a fixed message that does not repeat the header value.
+  - Branch: `feat/request-security`
+- **Out of scope:**
+  - The operator session, its cookie and the 401 answer: M2-03. Capability classes and server-derived actors: M2-05.
+  - The `--dev` flag itself and the rejection of `--lan` and `--bind`: M0-35. The Vite proxy configuration: M0-36.
+  - The browser check that the page loads with no content-security-policy violation: M0-40.
+  - Validation of agent-authored text and links: M2-07 on ingest. Link schemes in the UI: M1-38.
+  - Extra host names for LAN mode: M3-05. Requests over the Unix socket: M2-04 decides which of these checks apply there.
+- **Tests first:**
+  - unit, `internal/api` with `httptest` (security suite): `should_refuse_post_when_sec_fetch_site_is_cross_site`. The handler is not called.
+  - unit, `internal/api`: `should_refuse_get_and_stream_when_host_header_is_not_allowed`. Table: another name, an empty header, a missing port. A test row with a streaming handler stands in for the stream until M0-33.
+  - unit, `internal/api`: `should_return_415_when_mutating_request_is_text_plain`. Also a missing header and a form media type, for each mutating method.
+  - unit, `internal/api`: `should_send_csp_nosniff_and_referrer_headers_when_any_route_responds`. Table: 200, JSON 404, JSON 405, a refusal, a panic answer.
+  - unit, `internal/api`: `should_never_send_cors_headers_when_origin_is_present`. Includes an `OPTIONS` preflight.
+  - unit, `internal/api`: `should_trust_vite_origin_only_when_dev_flag_is_set`. Option off: refused. Option on: accepted, while a second origin is still refused.
+  - unit, `internal/api`: `should_refuse_when_host_names_a_loopback_address_on_a_port_other_than_the_bound_one`. All three loopback spellings.
+  - unit, `internal/api`: `should_refuse_get_when_sec_fetch_site_is_cross_site_or_same_site`. Other loopback ports are same-site, so `same-site` is refused too (finding V1-06).
+  - unit, `internal/api`: `should_pass_when_request_has_neither_sec_fetch_site_nor_origin`. A plain client with an allowed Host reaches the handler.
+  - unit, `internal/api`: `should_refuse_when_origin_differs_from_host_or_is_null`. No `Sec-Fetch-Site` header; the Origin names another host, another port, or is `null`.
+  - unit, `internal/api`: `should_refuse_foreign_origin_when_api_path_is_unknown`. The answer is the refusal and not the 404.
+  - unit, `internal/api`: `should_accept_json_media_type_with_a_charset_parameter_when_request_is_mutating`.
+- **Acceptance:**
+  - `go test -race ./internal/api/...` passes with every test above; together they are the first part of the API security suite.
+  - A table test sends one request per row of the route table plus the catch-all and finds the three headers and no `Access-Control-Allow-Origin` on each answer. The table has no real row until M0-33; the test then covers each new row without being edited, so a row added later cannot skip the middleware. Each request has a context of its own that the test cancels as soon as the response headers are written, and the test reads headers only; the test row with a streaming handler proves that the stream of M0-33 cannot block it.
+  - Every refusal is a JSON envelope with the refused-Host, forbidden-origin or unsupported-media-type code, carries the three headers, and leaves the handler call count at zero.
+  - A request whose Host names another port on the same loopback address is refused. The traceability note for RA-017 cites this test: an SSH forward must use the daemon's own port.
+  - The scan in Verify prints nothing: no production file names a CORS header.
+  - The Vite development proxy sends the target's own Host when `changeOrigin` is true, which its string form sets; the backend then saw its own host and port with the Origin of the Vite server (run on Vite 8.4.6). So the Origin exception is enough. M0-36 writes the proxy that way and checks it.
+- **Verify:** from the repository root:
+  - `go test -race ./internal/api/...`
+  - `go test -race -tags=integration ./internal/api/...`
+  - `grep -rn 'Access-Control' internal/api --include='*.go' --exclude='*_test.go'` (prints nothing)
+  - `make test` and `make test-nocgo`
+  - `make fmt-check && make vet`
+- **Covers:** RA-017, RA-031, RA-052
+- **Resolves:** V1-06 (the request floor on every route: Host allow-list, fetch metadata and Origin on all methods, JSON content type, no CORS, the CSP with `frame-ancestors`, and the development exception; the operator session is M2-03, the Vite proxy M0-36, link schemes M1-38); V1-22 (the request checks exist before the first endpoint of M0-33 and start the API security suite; body limits and the loopback listener are M0-28); V3-22 (the three response headers and their test; text validation is M2-07, link rendering M1-38)
+- **Decisions:** D-09: default (a), cooperative-agent threat model, request checks on every route from the first endpoint, operator session from M2.
+- **Size:** M: production code about 200 lines, tests about 400 lines. No split point.
+- **New dependencies:** none
+
+### M0-30 · Implement the stream broker
+
+- **Goal:** An in-process broker fans stored events out to stream subscribers without ever blocking a publisher, and lets a new subscriber take a snapshot without missing an event, so that M0-32 can publish and M0-33 can stream.
+- **Risk:** routine — in-process fan-out in a new package, with no I/O, wire format, schema or dependency. The stream encoding is M0-33.
+- **Depends on:** M0-21, M0-03
+- **Unblocks:** M0-32, M0-33
+- **Parallel:** M0-25, M0-28, M0-29. All code is new, in `internal/stream`. It touches no single-writer file.
+- **Scope:**
+  - `internal/stream`: a `Broker` built from a `clock.Clock` and a buffer size, with `Subscribe`, `Publish` and `Close`. From this module it imports only `internal/domain` and `internal/clock`.
+  - `Subscribe` returns a subscription: a receive-only channel with a fixed buffer, the sequence position it joined at, a cancel function that is safe to call twice, and the reason it ended (cancelled, overflow, broker closed). The default buffer size comes from `tasks/wire-contract-v1/stream.md`.
+  - `Publish` takes one whole-entity event: the stream event envelope of `internal/domain` (M0-21), the key of the entity it carries (type and id), and a heartbeat flag. It never blocks. It numbers an event when it fans it out, so a subscriber sees consecutive numbers after its position. The counter is per process and is not stored.
+  - Overflow: a subscriber whose buffer is full is removed and its channel is closed, so the client reconnects and takes a new snapshot. Other subscribers are not affected. A subscriber that stays open misses no event.
+  - Heartbeat coalescing on the injected clock: at most one heartbeat event per task per second. The first goes out at once. Later ones inside the window replace a held one, and the newest is delivered when the window ends. Any other event that carries the same task row goes out at once and drops the held heartbeat, so an older row never follows a newer one. An event for a different entity never drops it.
+  - `SubscribeThenSnapshot` (working name): it subscribes first, then calls the caller's snapshot function, and returns both. An event published while the snapshot is built arrives after it. A duplicate of what the snapshot already holds is allowed, because events are whole entities; a loss is not. `Close` ends every subscription and stops the timers; afterwards `Publish` does nothing and `Subscribe` returns an ended subscription.
+  - `clock.Timer` has no `Reset`. If the broker is the first caller that needs it, add it to both clocks and to the shared tests of M0-03. The clock scan does not see context deadlines: if the broker uses one, decide in the task notes whether it needs a clock-aware helper.
+  - Branch: `feat/stream-broker`
+- **Out of scope:**
+  - Server-sent event encoding, event names on the wire, the keep-alive event and write deadlines: M0-33.
+  - Publishing after a store commit, and deciding which events are heartbeats: M0-32. In the product only the commit-and-publish function of M0-32 calls `Publish`, and a test there enforces it.
+  - A replay buffer, `Last-Event-ID` resume and a `reset` event: not built. ADR-0005 (M0-11) chose a snapshot on every connect, so the resume and reset tests that finding V3-29 lists do not apply.
+  - The browser side: M0-38 and M1-35. The escalation waiter registry is a separate mechanism: M2-08 and M2-09.
+- **Tests first:** all unit tier, in `internal/stream/broker_test.go`, under `-race`, inside `testing/synctest` with the manual clock of M0-03. Once a test has started a goroutine, it calls `synctest.Wait()` before `Advance`: until that goroutine has run, its timer does not exist (`docs/testing.md`).
+  - `should_deliver_events_in_publish_order_when_one_subscriber_listens`. Sequence numbers are consecutive from the join position.
+  - `should_close_slow_subscriber_when_its_buffer_overflows`. The reason reads overflow.
+  - `should_keep_delivering_to_other_subscribers_when_one_overflows`. `Publish` returns although one subscriber never reads.
+  - `should_coalesce_heartbeats_when_several_arrive_for_one_task_within_a_second`. Heartbeats for two different tasks do not coalesce with each other.
+  - `should_deliver_the_newest_heartbeat_when_the_coalescing_window_ends`.
+  - `should_send_state_change_at_once_and_drop_the_held_heartbeat_for_that_task`.
+  - `should_not_lose_an_event_when_it_is_published_between_subscribe_and_snapshot`.
+  - `should_reach_the_same_state_when_a_late_subscriber_replays_snapshot_and_events`. An early and a late subscriber end with equal entity maps.
+  - `should_end_all_subscriptions_when_broker_closes`. A later `Publish` neither blocks nor panics, and a second `Close` is harmless.
+  - `should_leave_no_goroutine_or_registry_entry_when_a_subscription_is_cancelled`.
+- **Acceptance:**
+  - `go test -race ./internal/stream/...` passes with the ten tests above. Each was first seen failing on its assertion; the red and green runs are in `tasks/M0-30/todo.md`.
+  - `Publish` returns when a subscriber never reads and when the broker is closed (the overflow and close tests).
+  - A held heartbeat is either delivered at the end of its window or replaced by a newer row for the same task (the three coalescing tests).
+  - `grep -rnE --exclude='*_test.go' 'time\.(Now|Sleep|After|NewTimer|NewTicker)\(' internal/stream` prints nothing: all time in the broker comes from `internal/clock`.
+  - `go list -f '{{join .Imports "\n"}}' ./internal/stream` lists no package of this module other than `internal/domain` and `internal/clock`.
+- **Verify:** from the repository root:
+  - `go test -race -count=1 ./internal/stream/...`
+  - `make test-unit`
+  - `make fmt-check && make vet`
+  - `make ci`
+- **Covers:** RA-029, RA-052, RA-070, RA-076, RB-174
+- **Resolves:** V2-02 (the broker part: subscribe before the snapshot, a bounded buffer closed on overflow, heartbeat coalescing, publishers that never block, and the broker tests it lists; the wire protocol is M0-11 and M0-33, the client rules M0-38 and M1-35); V3-29 (the server-side tests: a slow consumer dropped without blocking others, state changes sent at once, a cancelled subscription that frees its goroutine; resume and reset are not built)
+- **Decisions:** none
+- **Size:** M (production code about 200 lines, tests about 400 lines). Split point: the broker with overflow and the snapshot helper first, heartbeat coalescing second.
+- **New dependencies:** none
+
+### M0-31 · Add migration 0001 and the repo and task store
+
+- **Goal:** The first real migration creates `repos` and `tasks`, and a store API with a mandatory repo scope reads and writes them, so that ingest (M0-32) has a durable place to write and no query can return another repository's rows by accident.
+- **Risk:** high — persisted schema. Migration 0001 fixes table and column names that every later migration builds on, and a merged migration file is never edited. Write `tasks/M0-31/spec.md` before code. It links `tasks/store-schema-v1/spec.md` (M0-13), which is approved at gate M0-18. A person confirms the recovery plan of that spec; until then the confirmation is an open Needs decision note.
+- **Depends on:** M0-25, M0-21
+- **Unblocks:** M0-32, M1-06
+- **Parallel:** M0-29, M0-30. Single-writer resource: migration number 0001 in `internal/store/migrations/`. The next free number is then 0002.
+- **Scope:**
+  - `internal/store/migrations/0001_init.sql`, written with the file tools: tables `repos` and `tasks` with every column, key and index that `tasks/store-schema-v1/spec.md` lists for these two tables. That list holds every stored field of a repo and a task in `tasks/wire-contract-v1/spec.md`, among them the health flags and the changed-outside-gate flag that later tasks fill. M1-06 and M1-07 add tables only, so nothing may be left for a later change to these two.
+  - Column rules: `tasks` has a foreign key to `repos`. Times are integer Unix milliseconds. Money is integer micro-USD. A `source` column holds one of git, hook, api or simulator. `repos.id` is the opaque prefixed id (D-06), never an `org/repo` string.
+  - Read API in `internal/store` with a mandatory scope: `Tasks(repoID)` reads one repo, and `AllRepos()` is the only fleet-wide entry and is named at every call site. No task query exists without one of the two. An empty repo id is refused.
+  - Write API for M0-32: upsert a repo, upsert a task, and record a heartbeat (heartbeat time and cumulative spend only). Each works inside the immediate transaction (M0-24) that its caller opened, and returns the stored row. A task upsert takes a patch: an insert writes every column, and a conflict updates only the columns the patch names, so that M0-32 can keep the fields of another source. Upserts are `ON CONFLICT` updates and never `REPLACE`, which deletes the conflicting row and inserts a new one (finding V2-18 quotes the SQLite rule).
+  - The write API sits in its own importable package under `internal/store` (working name `internal/store/storewrite`; the layout in the store spec wins), because an import test of M0-32 lets only the commit-and-publish function use it.
+  - Rows use the `internal/domain` value types (typed ids, `Timestamp`, `MicroUSD`). The conversion to integers happens only inside the store.
+  - Branch: `feat/store-repos-tasks`
+- **Out of scope:**
+  - Tables for sessions, checks, escalations, timeline and the audit log: M1-06. Holds, idempotency keys, commands, spend events, merges, settings and repo health: M1-07.
+  - Other scoped queries and the card read model: M1-08. Retention, the backup command and purge: M2-62.
+  - Validation, redaction and publishing: M0-32. The store accepts what ingest gives it and enforces only keys and constraints.
+  - The migration runner, its backup and its version refusal: M0-25, already merged. This task adds no runner code.
+- **Tests first:** integration tier (`integration` build tag), in `internal/store`, each on a new temporary database file opened with `Open`; never `:memory:`. The last test is unit tier.
+  - `should_create_repos_and_tasks_tables_when_migration_0001_runs`. `PRAGMA user_version` reads 1 and `quick_check` passes.
+  - `should_have_a_column_for_every_stored_contract_field_when_migration_0001_has_run`. The test holds the column lists of the store spec and compares them with the two tables.
+  - `should_return_only_the_scoped_repo_tasks_when_two_repos_have_tasks`. The same test refuses an empty repo id.
+  - `should_return_tasks_of_every_repo_when_read_through_all_repos`.
+  - `should_reject_task_when_its_repo_does_not_exist`. The error is the store's typed error, not a raw driver error.
+  - `should_keep_created_time_when_task_is_upserted_twice`. The changed fields and the updated time move; the id and the created time do not.
+  - `should_change_only_the_columns_of_the_patch_when_a_task_is_upserted_again`.
+  - `should_store_times_as_unix_milliseconds_and_money_as_micro_usd`. Read the raw columns with SQL and compare integers.
+  - `should_change_only_heartbeat_time_and_spend_when_a_heartbeat_is_recorded`.
+  - `should_report_not_found_when_heartbeat_names_an_unknown_task`.
+  - `should_return_stored_repos_and_tasks_when_database_is_reopened`. Close and open again: no migration runs and the rows are equal.
+  - unit: `should_find_no_replace_statement_when_store_sql_is_scanned`. It scans the `.sql` files and the non-test `.go` files under `internal/store`.
+- **Acceptance:**
+  - All twelve tests pass under `-race`, and `make test-nocgo` passes.
+  - On a new database the runner applies 0001 once. A second start applies nothing and returns the same rows.
+  - A task for an unknown repo and a heartbeat for an unknown task both fail with a typed error and leave no row.
+  - No scoped read returns a row of another repo (the two-repo test).
+  - Every stored field of a repo and a task has its column, and a repeated task upsert leaves the columns that its patch does not name as they were.
+  - Data-loss statement, also in `tasks/M0-31/spec.md`: 0001 only creates two tables and their indexes, so no existing record is changed or removed, and there is no irreversible step. A failure inside the migration rolls back and leaves `user_version` at 0 (runner rule, tested in M0-25 with test-only migrations). After merge the file is frozen: a mistake is fixed by a new numbered migration, and the runner writes its `VACUUM INTO` backup before it changes a database that holds rows. Recovery steps are those of the store spec. A person confirms them at M0-18; until then the work goes on locally and no merge into `main` is suggested.
+  - `tasks/M0-31/todo.md` names 0002 as the next free migration number, for the orchestrating session to write into `tasks/v1-plan/todo.md`.
+- **Verify:** from the repository root:
+  - `go test -race -tags=integration -count=1 ./internal/store/...`
+  - `make test`
+  - `make test-nocgo`
+  - `make ci`
+- **Covers:** RA-014, RA-015, RA-060, RA-134, RA-135, RB-168
+- **Resolves:** V2-12 (the part built here: `repos` and `tasks` with their columns, the repo id foreign key, the mandatory repo scope with a separately named fleet read, and the cross-repo leak test; the other tables are M1-06 and M1-07)
+- **Decisions:** D-06: default (a) — a repository is its canonical git common directory with an opaque id, and a task card is one registered repo, worktree and branch. The key columns of both tables follow from this; the store spec names them.
+- **Size:** M (production code about 220 lines with the SQL, tests about 440 lines). Split point: the migration with the read API first, the write API second.
+- **New dependencies:** none
+
+### M0-32 · Add the ingest service with redaction at the boundary
+
+- **Goal:** One service is the only way to write repos, tasks and heartbeats. It validates, redacts, stores in one transaction and then publishes the stored row, so that neither the database nor the stream can carry unredacted or unsaved data. Its commit-and-publish function is the one write path for every later writer.
+- **Risk:** high — secrets handling (this is the redaction boundary) and the single write path for persisted data. Write `tasks/M0-32/spec.md` before code. It links `tasks/security-baseline/spec.md` (M0-14) and `tasks/store-schema-v1/spec.md` (M0-13), both approved at gate M0-18.
+- **Depends on:** M0-27, M0-30, M0-31
+- **Unblocks:** M0-33, M0-34, M1-09
+- **Parallel:** M0-29, M0-36. Single-writer resource: the public methods of `internal/ingest`. This task defines the first three and the commit-and-publish function; plan section 8 lists the later writers.
+- **Scope:**
+  - `internal/ingest`: a `Service` with `UpsertRepo`, `UpsertTask` and `Heartbeat`. It is built from the store, the broker (M0-30), the `Redactor` (M0-27), a `clock.Clock` and an id source. It declares the small store interface it needs, so unit tests can pass a fake that fails.
+  - Each call runs in this order: validate (required fields, known enum values, the repo exists for a task, the task exists for a heartbeat); redact every free-text field; write inside one immediate transaction and read the stored row back in it; commit; publish that row on the broker as a whole-entity event. A failed validation or write publishes nothing and returns a typed error.
+  - Redaction is field-aware. The table in `tasks/security-baseline/spec.md` (M0-14) says for each string field whether it is typed or free text; this task follows it and keeps no list of its own. Free text (for example the repo name, the task title and agent labels) passes through the one redactor once. Typed fields (ids, enum values, times, money) never do, so a redacted row still points at the right repo and task. The branch is typed: it is checked as a ref name and never filtered, because it is part of the card's key (D-06).
+  - `UpsertTask` finds an existing card by its key (repo, worktree and branch) and takes a patch type per source. An insert sets the defaults. A conflict updates only the fields that the source owns in the ownership table of `tasks/wire-contract-v1/spec.md`. The simulator stands in for the agent side and for the collectors, so its patch has the fields of both.
+  - Server-set values. The time comes from the injected clock. The source (git, hook, api or simulator) is a typed value fixed when a caller's handle is created, never a field of the payload; a time or source inside a payload is overwritten. New ids come from the id source: the `internal/domain` generator (M0-20) by default, and a seeded one that M0-34 supplies in simulate mode. A caller never chooses the id of a new entity.
+  - Order: the package exports one commit-and-publish function (working name `Commit`). It owns the ordering mutex, opens the transaction, hands the caller's function a write handle, commits, and then publishes the events that function returned. One mutex spans the transaction and the publish, so events reach the broker in commit order, whoever writes. The three methods use it. `Publish` never blocks, so the mutex is held briefly. `Heartbeat` events carry the heartbeat flag for coalescing.
+  - Import rule: that function is the only way to write to the store or to call the broker. Later writers use the write handle, so they neither import the store's write package (M0-31) nor call `Publish` (M0-30). Two tests parse every non-test Go file in the module with `go/parser` (no subprocess): one reads the import lists, the other looks for a `Publish` call in files that import `internal/stream`. Planted fixture trees prove that both can fail.
+  - Branch: `feat/ingest-service`
+- **Out of scope:**
+  - Methods for sessions, checks, escalations, timeline, merges and repo health: M1-09. Methods per group of task facts and the lifecycle call: M1-48. The composed card on the stream: M1-49; until then a task event carries the stored row. The HTTP ingest routes and the full validation of agent-authored cards (length limits, decoding policy per sender): M2-06 and M2-07.
+  - Callers: the simulator is M0-34, and the collectors call ingest from M1-18.
+  - Stage rules. In M0 an insert stores the stage that the simulator's patch gives. The lifecycle reducer is M1-12, and from M1-48 on a stage changes only through `ApplyLifecycle`.
+  - Audit rows. The audit store redacts them in `Append` and writes them inside the commit-and-publish function (M1-10). Log redaction is M1-11.
+  - The later writers that use the commit-and-publish function: M1-10, M1-17, M1-26, M2-08, M2-10, M2-14, M2-18, M2-21 and M2-62.
+- **Tests first:** unit tier in `internal/ingest` (fake store, real broker, manual clock) unless marked. Integration tests use a real temporary database (`integration` build tag). Secret-shaped inputs are assembled at run time.
+  - integration: `should_persist_redacted_text_when_task_title_contains_a_secret`. The stored title holds `[REDACTED]`. The test also scans the database and `-wal` files for the raw value and finds none; a control string proves the scan can find stored text.
+  - integration: `should_publish_the_stored_row_when_ingest_succeeds`. The event equals the row read back from the store, so it carries the marker and never the raw value.
+  - `should_publish_nothing_when_the_store_write_fails`.
+  - `should_reject_task_when_repo_is_unknown`.
+  - `should_reject_heartbeat_when_task_is_unknown`.
+  - `should_stamp_server_time_and_source_when_caller_supplies_its_own`.
+  - `should_keep_ids_and_typed_fields_unchanged_when_text_is_redacted`.
+  - `should_keep_branch_unchanged_when_its_name_resembles_a_token`. A second upsert of the same worktree and branch returns the same task id.
+  - integration: `should_update_only_the_fields_the_source_owns_when_a_task_is_upserted_again`. A git patch after a hook patch keeps the title and the agent label that the hook set, and a hook patch changes no field that git owns.
+  - `should_publish_in_commit_order_when_two_upserts_for_one_task_race`. An ordinary `-race` test that joins its goroutines. It does not use `testing/synctest`, which hangs when a goroutine waits on a mutex (`docs/testing.md`).
+  - `should_mark_heartbeat_events_as_coalescible_when_heartbeat_is_ingested`.
+  - `should_fail_when_another_package_imports_the_store_write_api`. It runs once on the fixture tree, where it must report the planted import, and once on the module, where it must report none.
+  - `should_fail_when_another_package_publishes_to_the_broker_directly`. The same two runs, with a planted `Publish` call.
+- **Acceptance:**
+  - All thirteen tests pass under `-race` in both tiers.
+  - With a token-shaped value in a task title, the stored row and the published event hold `[REDACTED]`, and no database file holds the raw value.
+  - A branch whose name looks like a token is stored and published unchanged. A repeated upsert from one source leaves the fields of the other sources as they were.
+  - After a failed validation or a failed write there is no event on the broker and no partial row.
+  - The import test and the publish test fail on their fixtures and pass on the module. `grep -rnE --exclude='*_test.go' 'time\.(Now|Sleep)\(' internal/ingest` prints nothing.
+  - Data-loss statement, also in `tasks/M0-32/spec.md`: redaction is one-way by design. The original text is stored nowhere, so a wrong pattern is fixed in the corpus of M0-27 and rows already stored stay redacted. An upsert replaces only the fields that its source owns, by design. In M0 the only caller is the simulator on a throwaway database (M0-34, M0-35), so no user record is at risk yet.
+- **Verify:** from the repository root:
+  - `go test -race -count=1 ./internal/ingest/...`
+  - `go test -race -tags=integration -count=1 ./internal/ingest/... ./internal/store/...`
+  - `make test`
+  - `make ci`
+- **Covers:** RA-066, RA-075, RA-076, RA-144, RA-145, RB-161, RB-162, RB-231
+- **Resolves:** V1-22 (redaction runs before the first stored byte and the first published event; the request middleware is M0-29 and the corpus M0-27); V2-02 (only rows that were redacted and stored are published); V2-18 (the server sets time and source and ignores a caller's values; the actor, the audit triggers and the audit rows are M1-06 and M1-10)
+- **Decisions:** D-09: default (a) — cooperative-agent threat model with an explicit redaction pattern list and no entropy rule. The guarantee this task tests is that the listed patterns never reach the store or the stream, not that no secret can pass.
+- **Size:** M (production code about 260 lines, tests about 520 lines). Split point: the service with its commit-and-publish function first, the import test and the publish test second.
+- **New dependencies:** none
+
+### M0-33 · Serve the meta, snapshot and stream endpoints
+
+- **Goal:** The daemon answers `GET /api/v1/meta`, `GET /api/v1/snapshot` and `GET /api/v1/stream`, so that a client gets the full current state on every connect, then live whole-entity events, and can read the version, mode and server time.
+- **Risk:** high — public interface: three routes and the stream protocol that the UI, the CLI and later clients build on. Write `tasks/M0-33/spec.md` before code. It links `tasks/wire-contract-v1/spec.md` with `routes.md` and `stream.md` (M0-10, M0-11), approved at gate M0-18.
+- **Depends on:** M0-29, M0-30, M0-32
+- **Unblocks:** M0-35, M0-37, M1-03, M1-49
+- **Parallel:** M0-34, M0-36. Single-writer file: `internal/api/routes.go` (earlier writer M0-28, next writer M0-37, which depends on this task).
+- **Scope:**
+  - `internal/api/routes.go`: three rows with method, path, access class, body limit and response type, as `routes.md` gives them. Expected classes: meta is public-meta; snapshot and stream are operator class. Classes are enforced from M2-03 and M2-05; until then the request checks of M0-29 are the only gate. The stream row is exempt from the server write timeout that ordinary routes get.
+  - `GET /api/v1/meta`: `domain.ServerMeta` with version (`internal/buildinfo.Version`), build id, mode, contract version and server time from the injected clock. It reads no store. Mode and build id are constructor values that `serve` passes in (M0-35).
+  - Build id: a new `buildinfo.BuildID()` returns the main module version the Go toolchain writes into the binary from the VCS tag or commit (the release note quoted in finding V2-22), and `dev` when it is absent. Tests inject a fixed value.
+  - `GET /api/v1/snapshot`: `domain.Snapshot` with the server meta, every repo and every task, read through the store's `AllRepos()` scope in one read transaction. Arrays are never `null`.
+  - `GET /api/v1/stream`: `text/event-stream`. Subscribe first through the M0-30 helper, build the snapshot with the same builder, send it as the first event (`snapshot`, with build id and server time), then one event per broker event with the names in `stream.md`, each flushed. A task event carries the stored row until M1-49 replaces it with the composed card. If the snapshot cannot be built, answer with the error envelope and open no stream.
+  - Liveness and endings: the named keep-alive event of `stream.md` with the server time, every 15 s on the injected clock, whether or not events flow (page script never sees a comment line, and M1-34 needs the time); a new write deadline before every write through `http.NewResponseController` (the recovery middleware of M0-28 keeps `Unwrap`). The handler returns and cancels its subscription when the broker ends it (overflow or shutdown), when M0-28 cancels its long-lived stream context at shutdown, when the request context ends, or when a write fails. It selects on both contexts, because shutdown does not cancel the context of a request.
+  - Branch: `feat/meta-snapshot-stream`
+- **Out of scope:**
+  - The other read endpoints: M1-27. The composed card and the snapshot and stream entries for checks, escalations, timeline and repo health: M1-49. The metrics event: M1-29. The full route table and the error catalogue: M1-03. The final contract version: M1-05; until then meta reports the draft value the wire spec names.
+  - The operator session and capability classes: M2-03 and M2-05. The Unix socket listener: M2-04. Simulate-only routes: M1-31.
+  - `Last-Event-ID` resume and a replay buffer: not built (ADR-0005). A reconnect gets a full snapshot.
+  - The browser side: M0-38, then M1-34 (server time from the keep-alive event) and M1-35 (the request to reload after a new build id).
+  - The command that starts the server: M0-35.
+- **Tests first:** unit tier in `internal/api` (handler driven directly, fake snapshot source, real broker, manual clock); integration tier on an in-process server on port 0 with a temporary database and the real ingest service.
+  - unit: `should_send_full_snapshot_as_first_event_when_stream_opens`. Also when the request carries `Last-Event-ID`.
+  - integration: `should_send_task_event_after_snapshot_when_a_task_changes`. The change goes through `ingest.UpsertTask`.
+  - unit: `should_send_keep_alive_event_with_server_time_when_15_seconds_pass`. Manual clock; no real wait. The event has the name that `stream.md` fixes.
+  - unit: `should_end_stream_when_client_buffer_overflows`. A second client that keeps reading is not disturbed.
+  - unit: `should_unsubscribe_when_client_disconnects_or_a_write_fails`. No goroutine and no broker entry remain.
+  - integration: `should_return_the_same_entities_from_snapshot_endpoint_and_first_stream_event`. It includes an empty store, where `repos` and `tasks` encode as `[]`.
+  - unit: `should_report_simulate_mode_and_build_id_when_meta_is_read`.
+  - unit: `should_answer_error_envelope_and_open_no_stream_when_snapshot_cannot_be_built`.
+  - integration: `should_end_open_streams_and_return_when_server_shuts_down`. `Shutdown` returns inside its bound with one stream open. The stream ends on the stream context, not on its request context.
+  - integration: `should_refuse_stream_and_snapshot_when_host_is_wrong_or_request_is_cross_site`. The checks of M0-29 cover the new routes.
+- **Acceptance:**
+  - All ten tests pass under `-race` in both tiers. The route-table test of M0-28 and the response-header test of M0-29 pass with the three new rows and are not edited.
+  - The first event of every connection is a full snapshot whose entities equal `GET /api/v1/snapshot` at that moment.
+  - A stream carries one keep-alive event per 15 s of clock time, also when no event flows. A stalled client ends only its own stream.
+  - Every answer on the three routes carries the response headers of M0-29, and every error uses the envelope `{"error": "<CODE>", "message": "<text>"}`.
+  - Shutdown with open streams finishes inside the server's bound. Finding V2-02 measured a timeout when a stream was left open.
+  - The meta and snapshot answers decode into the `internal/domain` types and have the shape of the golden fixtures of M0-21.
+- **Verify:** from the repository root:
+  - `go test -race -count=1 ./internal/api/...`
+  - `go test -race -tags=integration -count=1 ./internal/api/...`
+  - `make test`
+  - `make ci`
+- **Covers:** RA-023, RA-029, RA-076, RA-204, RB-174
+- **Resolves:** V2-01 (the first read API: meta and snapshot; the other reads are M1-27 to M1-29 and the full route table M1-03); V2-02 (the server side of the stream: a snapshot first on every connect, whole-entity events, a keep-alive every 15 s, a slow client closed, the same payload on `GET /api/v1/snapshot`, streams ended on shutdown); V2-22 (the meta endpoint with version, build id and mode, which later clients use to detect a version mismatch)
+- **Decisions:** none
+- **Size:** M (production code about 210 lines, tests about 420 lines). Split point: the meta and snapshot endpoints first, the stream second.
+- **New dependencies:** none
+
+### M0-34 · Build the simulator core on the ingest service
+
+- **Goal:** A seeded, clock-driven generator creates 3 repos and at least 8 tasks and keeps them alive with heartbeats and spend through the real ingest service, so that the skeleton shows the same data on every run and tests can assert on it.
+- **Risk:** routine — simulator internals in a new package, with no new interface, schema or dependency. It writes only through `internal/ingest`, into the database its caller opened; M0-35 gives it a throwaway one.
+- **Depends on:** M0-32
+- **Unblocks:** M0-35, M1-30
+- **Parallel:** M0-33, M0-36. Single-writer resource: ADR number 0015, reserved by M0-02. The index row exists already and is not edited.
+- **Scope:**
+  - `internal/simulator`: `New` takes a seed (fixed default), a base time, a `clock.Clock` and a narrow interface with the three ingest methods, so unit tests pass a recorder. It imports no store package, calls no `time.Now`, and owns one seeded random generator; it never uses a package-level random source.
+  - Start-up set: 3 repos with fixed names, and at least 8 tasks spread over at least three stages, all sent through `UpsertRepo` and `UpsertTask` with the `simulator` source. No task starts in `needs_you`: that stage is derived from open escalations (plan section 3), and escalations arrive with M1-30.
+  - Ids are deterministic and carry the `sim` marker in the form that the id grammar of `tasks/wire-contract-v1/spec.md` fixes. The package exports an id source: the generator of M0-20 with the marker on, the injected clock, and a random source seeded from the simulator's seed. M0-35 hands it to ingest in simulate mode (M0-32). The same seed and the same clock readings give the same ids. ADR-0015 records the seed and its default.
+  - Run loop: `Run(ctx)` ticks on the injected clock. Each tick sends `Heartbeat` for the active tasks with a cumulative spend in micro-USD that never falls. Queued and finished tasks do not tick. The loop recovers a panic and returns it as an error; an ingest error stops the loop and is returned. It only generates and reads no operator action.
+  - Clock modes: in tests the manual clock starts at the base time. Under `serve --simulate` in M0 the clock is the system clock and the base time is its reading at start; M0-40 relies on real time.
+  - `docs/adr/0015-simulator-contract.md` (ADR-0015, template from M0-02): seed default and what it fixes, base time, clock modes, id marker, own throwaway database, no real ingestion in simulate mode, never an `allow` to a real hook, generation only until M2-22. Each rule that a later task enforces names that task (M0-35, M1-31, M2-22).
+  - Branch: `feat/simulator-core`
+- **Out of scope:**
+  - The full scenario set (8 to 12 agents, violations, the overlap conflict, escalations, checks, merges) and the fake git and GitHub providers: M1-30.
+  - Clock, reset and trigger routes, and the refusal of real ingestion in simulate mode: M1-31. Reacting to approve, reject, pause and kill: M2-22.
+  - The `--simulate` and `--seed` flags and the choice of database: M0-35.
+  - Token counts per class: M1-30.
+- **Tests first:** unit tier in `internal/simulator` against a recording fake of the ingest interface, with the manual clock inside `testing/synctest`; one integration test with the real ingest service and a temporary database.
+  - unit: `should_emit_identical_event_sequence_when_seed_and_base_time_repeat`. Two runs with the same seed, base time and clock steps give equal call logs, ids included.
+  - unit: `should_emit_a_different_sequence_when_the_seed_differs`.
+  - unit: `should_create_three_repos_and_at_least_eight_tasks_when_started`. At least three stages are present and none is `needs_you`.
+  - unit: `should_advance_heartbeats_and_spend_when_the_clock_advances`.
+  - unit: `should_never_decrease_spend_when_many_ticks_pass`.
+  - unit: `should_stop_ticking_and_leave_no_goroutine_when_context_is_cancelled`.
+  - unit: `should_stop_and_return_the_error_when_ingest_rejects_a_call`.
+  - integration: `should_mark_every_entity_with_simulator_source_and_sim_id`. Every stored repo and task row has the `simulator` source and an id with the marker.
+  - unit: `should_fail_when_simulator_imports_the_store_package_directly`. It reuses the import scan of M0-32, with a planted fixture.
+- **Acceptance:**
+  - All nine tests pass under `-race` in both tiers, and none waits on the real clock.
+  - The same seed, base time and steps give identical call logs. A different seed gives different logs.
+  - `go list -f '{{join .Imports "\n"}}' ./internal/simulator` lists no path under `internal/store`.
+  - `grep -rnE --exclude='*_test.go' 'time\.(Now|Sleep)\(' internal/simulator` prints nothing.
+  - `docs/adr/0015-simulator-contract.md` has every template field filled. Its Status and Deciders lines follow the rules in `docs/adr/README.md`, on the answer to D-05 at gate M0-18. `docs/adr/README.md` is unchanged.
+- **Verify:** from the repository root:
+  - `go test -race -count=1 ./internal/simulator/...`
+  - `go test -race -tags=integration -count=1 ./internal/simulator/...`
+  - `go list -f '{{join .Imports "\n"}}' ./internal/simulator`
+  - `make test`
+  - `make ci`
+- **Covers:** RA-038, RA-059, RA-064, RA-249, RA-250, RA-251, RA-252, RA-253, RB-166, RB-171
+- **Resolves:** V3-21 (the generator part: a seed with a fixed default, a fixed base time, the injected clock, deterministic ids with a `sim` marker, in-process through the real ingest service, and the decision record; database and port isolation are M0-35, the test routes and the refusal of real ingestion M1-31, the Playwright rules M0-40)
+- **Decisions:** D-05: default (a) — the simulator runs in-process on its own throwaway database and never touches the default data directory or real ingestion. ADR-0015 records it, and this task writes only through ingest.
+- **Size:** M (production code about 200 lines, tests about 400 lines; ADR-0015 is prose and is not counted). Split point: the start-up set with its seeded ids first, the run loop second.
+- **New dependencies:** none
+
+### M0-35 · Wire `signalbox serve` with flags, lock and simulate isolation
+
+- **Goal:** `signalbox serve` starts the whole daemon in the foreground in a fixed order and stops it cleanly, and `--simulate` runs it on a throwaway database without touching the user's data directory, so that one command starts the walking skeleton.
+- **Risk:** high — public interface (flags, the "listening on" line and exit codes) and persisted data (it opens, locks and migrates the user's database, and must never do so in simulate mode). Write `tasks/M0-35/spec.md` before code. It links `tasks/foundation-ci/spec.md` (M0-09: command surface, flags, exit codes) and `tasks/store-schema-v1/spec.md` (M0-13: data directory, lock, runtime file, recovery plan), both approved at gate M0-18. A person confirms the recovery plan; until then the confirmation is an open Needs decision note.
+- **Depends on:** M0-23, M0-26, M0-33, M0-34
+- **Unblocks:** M0-39, M1-11, M1-20, M1-31, M2-03
+- **Parallel:** M0-36, M0-38. Single-writer resource: the command table in `internal/cli` (earlier writer M0-01, next M1-17).
+- **Scope:**
+  - `internal/cli`: add the `serve` row to the command table (M0-01) and `serve.go` with its flag set: `--port` (default 4310; 0 picks a free port), `--data-dir`, `--simulate`, `--seed` and `--dev`. `--dev` turns on the M0-29 exception for the one Vite origin that `tasks/foundation-ci/spec.md` fixes (scheme, host spelling and port), and nothing else. `--lan` and `--bind` are defined only to be refused: exit 1 with a message that they are not in V1.
+  - Exit codes stay 0 and 1. An unknown flag, a bad port, a stray argument and `--seed` without `--simulate` are usage errors with exit 1; nothing exits 2.
+  - Start-up in one in-process function that tests can call with a context, options and output writers. It lives in `internal/cli` unless `tasks/foundation-ci/spec.md` names a separate assembly package. Order: data directory (`internal/datadir`), instance lock, store and migrations, services (broker, ingest, simulator when asked, API server with mode and build id), listener on `127.0.0.1`, runtime file. A failure at any step undoes the earlier steps in reverse order and exits 1. This is the first command that links the store, so M0-26 measures the binary without it before this task.
+  - Listener: when it is up, print one "listening on" line with the full `http://127.0.0.1:<port>` address on standard output; with `--port 0` this is how the chosen port is printed. M0-40 parses the line, and its exact text is fixed in the foundation spec. Other messages go to standard error. A busy port is an error: exit 1 with a message that names the port, never pick another port, release the lock and leave no runtime file.
+  - Simulate mode: a throwaway database in a temporary directory. That directory is `--data-dir` when given, otherwise a new one from `os.MkdirTemp`. `SIGNALBOX_HOME` and `~/.signalbox` are never used, opened or created. Ingest gets the simulator's seeded id source, the start-up set is ingested before the listener opens, and `--seed` defaults to the value in ADR-0015. A `--data-dir` that resolves to the default directory or already holds a database is refused with exit 1 and nothing is deleted; only a directory the command made itself is removed on clean shutdown.
+  - Foreground and signals: SIGINT or SIGTERM stops the simulator loop, runs the ordered shutdown of M0-28 (stop accepting, end the streams, let ordinary requests finish, close the store), removes the runtime file, releases the lock and exits 0. A second signal during shutdown exits 1 at once. Every goroutine started here recovers a panic and turns it into exit 1; the `recover` in `cli.Run` covers only the calling goroutine (note from M0-01).
+  - Missing UI: when no `index.html` is embedded, `serve` prints "UI not built; run make web" on standard error. That is the default in the foundation spec (M0-09); if the spec decides against it, ADR-0001 says so and nothing is printed. `serve` learns it from a function that M0-37 exports. M0-35 and M0-37 run in parallel, so the one that merges second adds the call and its test.
+  - Branch: `feat/serve-command`
+- **Out of scope:**
+  - `--lan`, `--bind` and any non-loopback listener: M3-05. The remote access documentation: M2-66.
+  - The Unix socket for the CLI and the hook: M2-04. `repo add`: M1-17. `status`: M1-44.
+  - A background or service mode: V1 runs in the foreground (finding V2-22).
+  - Structured, redacted logs and the log file: M1-11.
+  - Refusing real ingestion in simulate mode: M1-31. No ingest route or hook endpoint exists in M0, so nothing can reach a simulator yet.
+  - Restart, crash and corruption tests: M2-63. Here a store that refuses to open ends in exit 1 with the store's message and an untouched database.
+  - Editing `AGENTS.md`: needs an explicit request. Record the commands that worked in `tasks/M0-35/todo.md`; M0-41 drafts the edit.
+- **Tests first:** unit tier in `internal/cli`; integration tier (`integration` build tag) in process, beside the start-up function, and on the built binary, beside `TestBinary` in `cmd/signalbox/`, which M0-03 puts behind the same tag. Every test uses port 0 or a port it holds itself, a temporary data directory and a temporary `HOME`. Exit codes are asserted as numbers.
+  - unit: `should_exit_1_with_message_when_lan_or_bind_flag_is_given`. Repeated on the built binary.
+  - unit: `should_exit_1_and_never_2_when_flags_are_unknown_or_malformed`. Table: unknown flag, non-numeric port, port out of range, stray argument, `--seed` without `--simulate`.
+  - unit: `should_trust_exactly_the_fixed_vite_origin_when_dev_flag_is_set`. The server configuration gets the origin of the foundation spec; without the flag it gets none.
+  - unit: `should_say_that_the_ui_is_not_built_when_index_is_absent`. Written in M0-35 or M0-37, whichever merges second, unless the foundation spec decides against the line.
+  - integration, binary: `should_print_chosen_port_when_port_zero_is_given`. `GET /api/v1/meta` answers at the printed address.
+  - integration: `should_fail_with_address_in_use_when_port_is_busy`. The message names the port; afterwards the lock is free and no runtime file exists.
+  - integration: `should_exit_1_with_lock_held_message_when_a_second_instance_starts`. Same data directory, different port.
+  - integration, binary: `should_not_create_default_data_directory_when_simulate_runs`. With `SIGNALBOX_HOME` set to a second temporary path, neither it nor `<HOME>/.signalbox` exists afterwards.
+  - integration: `should_leave_existing_database_untouched_when_simulate_runs`. A database under the default path stays byte-identical; a `--data-dir` that holds a database is refused with exit 1.
+  - integration: `should_report_simulate_mode_in_meta_when_started_with_simulate`. Without the flag, meta reports the normal mode.
+  - integration, binary: `should_remove_runtime_file_and_exit_zero_when_sigterm_arrives`. Before the signal the runtime file holds pid, address, start time and version with mode 0600.
+  - integration: `should_exit_1_at_once_when_a_second_signal_arrives_during_shutdown`. In process, with a blocking shutdown step injected.
+- **Acceptance:**
+  - All tests above pass under `-race`, and `make test-nocgo` passes. `tasks/M0-35/todo.md` says what the foundation spec decided on the missing-UI line and which task builds it.
+  - On the built binary: exit 0 after SIGTERM or Ctrl-C, exit 1 for every failure above, never 2.
+  - `./signalbox serve --simulate --port 0` prints exactly one "listening on" line on standard output, and `GET /api/v1/meta` at that address reports simulate mode.
+  - With `--dev` the server trusts one more origin, the one in the foundation spec, and no other. The Host allow-list does not change.
+  - Simulate mode leaves `HOME` as it found it: no `.signalbox` is created, and an existing one is byte-identical.
+  - Normal mode: the data directory is 0700 and its files 0600 (M0-23, M0-24), and the runtime file exists only while the listener is up.
+  - Data-loss statement, also in `tasks/M0-35/spec.md`: the record at risk is the user's database, which normal mode opens and migrates. Detection: the start-up assertions, `quick_check` and the version refusal of M0-24 and M0-25; each ends in exit 1 with the database untouched. Recovery: the runner's `VACUUM INTO` backup under `backups/`, restored by the steps of the store spec's recovery plan, which a person confirms at M0-18; until then no merge into `main` is suggested. The only removal this command performs is of a temporary directory it created itself.
+- **Verify:** from the repository root. Manual runs use `--simulate`, or `--data-dir "$(mktemp -d)" --port 0`; never start plain `serve` on the default directory during development.
+  - `go test -race -count=1 ./internal/cli/...`
+  - `go test -race -tags=integration -count=1 ./internal/cli/... ./cmd/signalbox/...`
+  - `make build`, then `./signalbox serve --simulate --port 0`; in a second terminal `curl -s http://127.0.0.1:<printed port>/api/v1/meta`; stop with Ctrl-C and run `echo $?` (expect 0)
+  - `./signalbox serve --lan; echo $?` (expect 1)
+  - `make test && make test-nocgo`
+  - `make ci`
+- **Covers:** RA-002, RA-016, RA-019, RA-035, RA-036, RA-037, RA-038, RA-051, RA-249, RB-153, RB-171, RB-179
+- **Resolves:** V2-22 (start-up order, one instance through the lock, a busy-port exit that names the port, a foreground run with signal handling and a forced exit on the second signal, exit codes 0 and 1; the line on a missing UI; logging is M1-11 and the socket M2-04); V2-17 (simulator data isolation: a separate throwaway database, and a test that an existing database is untouched); V3-21 (port 0 with a "listening on" line, the mode reported by meta, simulate mode never on the real database); V1-20 (`--lan` and `--bind` are refused in V1 with a clear message)
+- **Decisions:** D-04: default (a) — LAN access is among the items deferred to M3, so `--lan` and `--bind` are refused. D-05: default (a) — the simulator runs in-process on its own throwaway database and never touches the default data directory.
+- **Size:** L (production code about 310 lines, tests about 600 lines). Split point: first the start-up function with its in-process tests (start-up order, busy port, lock, simulate isolation); then the `serve` row, flags, signals and the built-binary tests, under a new id.
+- **New dependencies:** none
+
+### M0-36 · Scaffold the web workspace by hand
+
+- **Goal:** `web/` holds a hand-written React, Vite, TypeScript, Tailwind, Vitest and Biome workspace with exact approved versions and a committed lockfile, so that every later web task has working build, lint, type-check and test commands.
+- **Risk:** high — dependencies: it adds the eleven approved npm packages and their transitive tree, and it changes the `Makefile`. Write `tasks/M0-36/spec.md` before installing anything. It links `tasks/deps-baseline/spec.md` (M0-08, approved at gate M0-17) and `tasks/foundation-ci/spec.md` (M0-09, approved at gate M0-18). Vet each package against its row in the dependency sheet (version, licence, install and audit command) before the install.
+- **Depends on:** M0-17, M0-18, M0-22
+- **Unblocks:** M0-37, M0-38
+- **Parallel:** M0-32, M0-33, M0-34. Single-writer files: `web/package.json`, `web/package-lock.json`, `Makefile`.
+- **Scope:**
+  - `web/package.json`, written by hand with no remote scaffolder: private, exact versions with no range, `react` and `react-dom` as runtime dependencies and the other nine as development dependencies, `engines.node` of `^22.12.0 || ^24.0.0 || >=26.0.0`, and scripts `dev`, `build`, `typecheck` (`tsc --noEmit`), `lint` (Biome) and `test` (Vitest, one run).
+  - `web/.npmrc` with the settings the dependency sheet lists, among them `ignore-scripts=true` and `min-release-age=7`. Create `web/package-lock.json` with scripts disabled, commit it, and use `npm ci --ignore-scripts` from then on. The eleven packages install and run with scripts disabled, and `npm audit signatures` passes (run in a scratch directory on 2026-12-26); the checks below confirm it.
+  - Release age: the youngest pin, `vite` 8.4.6, is seven days old at 2026-12-31T05:16Z. Do not create the lockfile before that, unless the owner answered question 3 of the dependency sheet otherwise at gate M0-17. An install that runs for more than two minutes under `min-release-age` means that a pin is too young: stop, and keep the setting. If the Go lane is finished before that time, the choice is the owner's: wait, a 3-day window, or naming the young packages in the exclude list.
+  - npm version: only npm 11.10.0 or newer creates or changes the lockfile, because older ones do not know `min-release-age` (sheet section 11). The sheet was checked with 11.21.3 and the registry's latest is 12.2.3. Record `npm --version`, and say in the task notes which npm lines may change the lockfile.
+  - No `web/.gitignore`. The one a Vite scaffold ships lists `dist` and would hide `web/dist/.placeholder` (M0-37). The root `.gitignore` covers the workspace.
+  - `web/vite.config.ts`: the React and Tailwind plugins, output in `web/dist`, and the development host and port that `tasks/foundation-ci/spec.md` fixes, with `strictPort`, so that Vite never moves to another port. `serve --dev` (M0-35) trusts that one origin. The proxy from `/api` to `http://127.0.0.1:4310` is written in the string form or with `changeOrigin: true`: the daemon then sees its own address in `Host` (run on Vite 8.4.6), so the Host allow-list of M0-29 is never widened. For Vitest: the environment `node`, and `test.include` set to `src/**/*.test.ts`, because Vitest would otherwise collect the Playwright files of M0-40. The file uses no Node API.
+  - `web/tsconfig.json`: strict, no emit, `skipLibCheck: true`, covering `src/` and the configuration file. Without `skipLibCheck` the declaration files of Vite and Rolldown ask for Node types (run on TypeScript 7.1.2).
+  - `web/src/index.css` with `@import "tailwindcss"` and a `@custom-variant` override, so the dark theme follows a class and not the OS setting (finding V4-08). `web/biome.json` with Tailwind directive parsing on and the generated `src/types/api.ts` left alone. `web/index.html` with no inline script or style and nothing from another origin. `web/src/main.tsx`: a placeholder that mounts one React root. `web/src/smoke.test.ts`: one test that imports a value array from the generated types, so `make web-test` runs something.
+  - `Makefile`: targets `web`, `lint`, `typecheck` and `web-test`. `web` is the Vite build; finding V2-27 recommends that it installs from the lockfile first, and the target list in `tasks/foundation-ci/spec.md` decides.
+  - Vetting record in `tasks/M0-36/todo.md`: licences of the direct packages, the audit output, the lockfile package count, and the result of the scripts-disabled install. If a file under `web/src/` or `web/vite.config.ts` itself needs `@types/node`, if a package outside the approved rows is needed, or if TypeScript 7.1.2 proves incompatible with a listed package, stop and write a Needs decision note. Do not add or swap a package.
+  - Branch: `build/web-scaffold`
+- **Out of scope:**
+  - Playwright and its browser: M0-40. The coverage provider: M0-41. `@axe-core/playwright`: M1-45. A router, a state library, a component library, jsdom and ESLint are not approved (plan section 4). Nor is `@types/node`: question 8 of the dependency sheet asks the owner, with the default "not added".
+  - The CI `web` job and the audit step in CI: M0-41. This task runs the audit locally and records it.
+  - `web/embed.go`, the tracked placeholder in `web/dist` and the static handler: M0-37. The store and the stream client: M0-38. The first real page: M0-39. Design tokens: M1-32.
+  - Editing `AGENTS.md` with the new commands: needs an explicit request. M0-41 drafts that edit.
+- **Tests first:** this is a chore; it has checks, not behaviour tests. Record each result in `tasks/M0-36/todo.md`.
+  - check: from `web/`, `npm ci --ignore-scripts` succeeds from the committed lockfile and leaves `git status --porcelain` empty.
+  - check: `make typecheck`, `make lint`, `make web-test` and `make web` exit 0.
+  - check: `npm audit --omit=dev` reports no high or critical advisory. It leaves out development packages, so `npm audit --audit-level=high` and `npm audit signatures` must pass as well.
+  - check: every package in `web/package.json` is an approved row with the approved exact version, with no `^`, `~` or tag.
+  - check: `go build ./...` and `go vet ./...` still pass with `web/node_modules` present, and `go list ./...` prints no path under `web/node_modules` (note from M0-01).
+  - check: `make fmt-check` and `make gen-check` still pass. Biome must not reformat the generated `web/src/types/api.ts`.
+  - check: `npm run dev` serves the placeholder page on the fixed port, and refuses to start when that port is taken. Stop it afterwards.
+  - check: a `curl` POST to `/api` through the development port reaches a stub server on `127.0.0.1:4310`, and the stub sees `Host: 127.0.0.1:4310`. Check first that nothing else listens there. The stream through the proxy is checked in M0-39.
+  - check: the built `web/dist/index.html` references no other origin.
+- **Acceptance:**
+  - All nine checks pass and their output is in the task notes.
+  - `web/package.json` holds exactly the eleven packages listed under New dependencies, at those versions.
+  - `web/package-lock.json` is committed, and `npm ci --ignore-scripts` does not change it.
+  - `make web-test` collects only files under `web/src/`.
+  - After `make web && make web-test`, `git status --porcelain` is empty: `web/node_modules` and `web/dist` are ignored by the rules of M0-45.
+  - Neither `web/` nor `web/dist` holds a `go.mod`. Finding V2-27: it would make `web/dist` impossible to embed.
+  - Recovery: the change is new files plus Makefile targets. Reverting the commit removes it, and `web/node_modules` is a disposable cache.
+- **Verify:**
+  - from `web/`: `npm ci --ignore-scripts`
+  - from `web/`: `npm audit --omit=dev && npm audit --audit-level=high && npm audit signatures`
+  - from the repository root: `make typecheck && make lint && make web-test && make web`
+  - from the repository root: `go build ./... && go vet ./... && go list ./...`
+  - from the repository root: `make fmt-check && make gen-check`
+  - from the repository root: `make ci`, then `git status --porcelain`
+- **Covers:** RA-031, RA-032, RA-034, RA-061, RB-167, RB-170, RB-226
+- **Resolves:** V4-08 (the scaffold part: a hand-written workspace, exact versions, a lockfile, the `engines.node` range, an install with scripts disabled, Tailwind through its Vite plugin with the dark variant override, Biome with Tailwind parsing, `tsc --noEmit` as its own check; the approval itself is M0-08 and M0-17); V2-30 (the npm rules applied: a committed lockfile, scripts disabled, exact direct versions, no asset from a CDN, the audit run and recorded; the CI audit is M0-41)
+- **Decisions:** D-03: default (a) — npm with a lockfile, the approved package set, no router or state library, Biome, and Vitest in a Node environment. Eleven of the fourteen npm packages land here. The others come with M0-40, M0-41 and M1-45.
+- **Size:** M (production code about 170 lines: configuration files, placeholder page and Makefile targets; tests about 10 lines). `web/package-lock.json` is generated and is not counted. No split point: the manifest, the lockfile and the configuration only work together.
+- **New dependencies:** `react` 19.3.1 and `react-dom` 19.3.1 (runtime, bundled into the binary); `vite` 8.4.6, `@vitejs/plugin-react` 6.4.0, `tailwindcss` 4.3.5, `@tailwindcss/vite` 4.3.5, `typescript` 7.1.2, `@types/react` 19.3.4, `@types/react-dom` 19.3.0, `vitest` 5.1.2 and `@biomejs/biome` 2.6.12 (development). All are rows of plan section 4, approved at gate M0-17.
+
+### M0-37 · Embed the UI and add the static file handler
+
+- **Goal:** The binary embeds `web/dist` and serves the UI from it, a fresh clone still compiles and tests with no Node, and UI paths, asset paths and `/api/` paths each get the right answer and cache header.
+- **Risk:** high — public interface (the HTTP behaviour of every path outside `/api/`) and the build shape of the single binary: a wrong embed breaks `go build`, `go vet` and `go test` on a fresh clone. Write `tasks/M0-37/spec.md` before code. It links `tasks/foundation-ci/spec.md` (M0-09: embed design and static handler order, with ADR-0001), approved at gate M0-18.
+- **Depends on:** M0-36, M0-33
+- **Unblocks:** M0-39
+- **Parallel:** M0-35, M0-38. Single-writer file: `internal/api/routes.go` (earlier writers M0-28 and M0-33, next writer M1-03).
+- **Scope:**
+  - `web/embed.go`, package `web`: `//go:embed all:dist` and a function that returns the `dist` tree as an `fs.FS`. The `all:` prefix is required so that the dot-named placeholder and any chunk whose name starts with `_` or `.` are embedded (finding V2-27).
+  - `web/dist/.placeholder`, tracked; the ignore rule of M0-45 keeps exactly this file. A copy in `web/public/` lets the UI build re-create it after it empties `dist`, so a fresh clone compiles and a UI build leaves git clean. Vite 8.4.6 copies `web/public/.placeholder` into `web/dist` (run on 2026-12-26); the `git status` check below confirms it. Add no `web/.gitignore` that lists `dist`: it would hide the placeholder.
+  - `make fmt-check` covers the Go files directly in `web/`. Go code in a directory below `web/` would need an entry in `GOFMT_PATHS` of the `Makefile`.
+  - Static handler in `internal/api`, taking an `fs.FS` so tests pass `testing/fstest.MapFS`. Rules in order: `/api/` never falls through, and an unknown API path keeps the JSON 404 of M0-28, which also answers `/api` itself and every unclean path under it; a path with a segment that starts with a dot is 404; `/assets/` returns the file with an immutable, long-lived `Cache-Control` (the foundation spec fixes the value), or a real 404; any other GET or HEAD returns `index.html` with `Cache-Control: no-cache`; other methods get 405. Nothing else in `dist` is served.
+  - "UI not built" page: when the file system holds no `index.html`, every UI path returns a page built into the Go code that names `make web`. It is plain HTML with no inline script or style, so it passes the `default-src 'self'` policy of M0-29.
+  - Registration in `internal/api/routes.go`: one catch-all pattern without a method, so it cannot conflict with the method patterns under `/api/`. The route table hands it the embedded file system from package `web`, so `serve` (M0-35) needs no change for it.
+  - Package `web` also exports a function that reports whether `index.html` is embedded. `serve` uses it to print "UI not built; run make web" on standard error, the default in the foundation spec (M0-09). M0-35 and M0-37 run in parallel, so the one that merges second adds the call and its test.
+  - Asset answers carry the content type for their extension, because M0-29 sends `X-Content-Type-Options: nosniff`.
+  - Branch: `feat/embed-ui`
+- **Out of scope:**
+  - The page itself: M0-39. Browser proof that the binary serves the built UI and its assets: M0-40.
+  - A release check that fails when `index.html` is not embedded: M2-65. The `fresh-clone` CI job exists since M0-19; this task must keep it green.
+  - Making `make build` depend on `make web`: not in this task. The `e2e` target of M0-40 runs both.
+  - The request to reload when the build id changes (finding V2-27): M1-35.
+  - Compression and `ETag` handling: not planned.
+- **Tests first:** unit tier, in `internal/api` with `testing/fstest.MapFS` and in package `web`. Requests go through the full mux with the middleware of M0-29.
+  - `should_serve_ui_not_built_page_when_dist_holds_only_the_placeholder`. The body names `make web`.
+  - `should_serve_index_with_no_cache_when_path_is_a_client_route`. Table: `/`, `/board`, `/tasks/abc`.
+  - `should_return_404_when_asset_is_missing_and_immutable_cache_header_when_it_exists`. A missing asset never falls back to `index.html`.
+  - `should_return_json_404_when_unknown_api_path_is_requested`. Table: an unknown path, `/api`, `/api/v1//meta`. The body is the error envelope, not HTML.
+  - `should_refuse_dot_file_when_requested`. Table: `/.placeholder`, `/assets/.hidden`.
+  - `should_not_serve_outside_dist_when_path_has_dot_dot_segments`. Plain and percent-encoded.
+  - `should_return_405_when_method_is_not_get_or_head_on_a_ui_path`.
+  - `should_send_security_headers_and_content_type_when_index_or_asset_is_served`. One `.js` and one `.css` asset.
+  - package `web`: `should_find_the_placeholder_in_the_embedded_file_system`.
+  - package `web`: `should_report_that_the_ui_is_missing_when_index_is_absent`. Against a file system with and without `index.html`.
+  - check: `git status --porcelain` is empty after `make web`, and `web/dist/.placeholder` still exists.
+  - check: with only the placeholder in `web/dist`, `go build ./...`, `go vet ./...` and `go test ./...` pass.
+- **Acceptance:**
+  - All ten tests pass under `-race`, and both checks pass.
+  - Fresh-clone condition: with no UI build and no Node, the three Go commands pass and the handler serves the "UI not built" page.
+  - After `make web`: git is clean, the placeholder is still there, and `go build ./...` passes with the real UI embedded.
+  - No request path returns a file outside `dist` or a dot-file. No path under `/api/` ever returns HTML, unclean paths included.
+  - Every static answer carries the response headers of M0-29.
+  - Recovery: no stored data is touched. A bad embed shows as a failed `go build` and is fixed by reverting the commit.
+- **Verify:** from the repository root:
+  - `go test -race -count=1 ./internal/api/... ./web/...`
+  - in a checkout where `web/dist` holds only the placeholder: `go build ./... && go vet ./... && go test ./...`
+  - `make web && git status --porcelain && go build ./...`
+  - `make test && make test-nocgo`
+  - `make ci`
+- **Covers:** RA-002, RA-016, RA-030, RA-036, RA-061, RB-169, RB-179
+- **Resolves:** V2-27 (the embed directive in `web/` with `all:dist`, the tracked placeholder that survives a UI build, the "UI not built" page, and the handler order with cache headers and no dot-files; the fresh-clone CI job is M0-19, the browser asset check M0-40, the reload request M1-35 and the release check M2-65; the line that `serve` prints on a missing UI is shared with M0-35)
+- **Decisions:** D-05: default (a) — an embed file in `web/` with a tracked placeholder and a built-in "UI not built" page; no build tag.
+- **Size:** M (production code about 180 lines, tests about 360 lines). Split point: the embed file with the placeholder and the "UI not built" page first, the asset and cache rules second.
+- **New dependencies:** none
+
+### M0-38 · Write the client store and the stream client
+
+- **Goal:** The browser keeps one normalised copy of the server's state, fed by one stream per tab that recovers from any error, and the TypeScript half of the contract test proves that the generated types match every Go fixture.
+- **Risk:** routine — UI logic in new files under `web/src/`, with no change to a server interface, a schema or a dependency.
+- **Depends on:** M0-36, M0-22
+- **Unblocks:** M0-39, M1-01, M1-34
+- **Parallel:** M0-35, M0-37. Single-writer files: none. `web/package.json` and `web/src/types/api.ts` are not changed.
+- **Scope:**
+  - `web/src/store/`: a hand-written store. State is normalised: repos and tasks in maps keyed by id, plus the server meta of the last snapshot. `applySnapshot` replaces everything; `applyEvent` replaces one entity. An entity that did not change keeps its object identity. Subscribers are notified once per animation frame; the frame scheduler is injected. `useStore(selector)` is a thin hook over `useSyncExternalStore`, used by M0-39 and proven in the browser by M0-40.
+  - `web/src/api/stream.ts`: one `EventSource` per tab on `/api/v1/stream`. The constructor, the timers and the visibility source are injected. It applies `snapshot`, then each entity event named in `stream.md`. It ignores unknown event names. The keep-alive event changes nothing in the store here; M1-34 reads its server time. "Ignores unknown enum values" means it does not reject them: an entity with an unknown enum value or an unknown field is stored as received (M1-34 routes it to a fallback row). Data that is not valid JSON drops that event and keeps the stream.
+  - Reconnect: on any `error` it closes the `EventSource` and creates a new one after a capped exponential back-off, which resets when a `snapshot` arrives. It does not rely on the browser's own retry, because `EventSource` gives up for good after a non-200 answer (finding V2-02). Every new connection starts with a snapshot, which replaces the store.
+  - Visibility: it closes the stream when the tab becomes hidden, cancels a pending retry, and opens one new stream when the tab is visible again. It never holds two streams.
+  - Contract test, TypeScript half, in `web/src/types/fixtures.test.ts`: every file in `internal/domain/testdata/golden/` is checked against the generated types and the exported field lists. The fixtures are loaded as raw text; the test checks keys against the field lists and enum values against the exported value arrays at run time. Typed JSON imports are not used: they fail under TypeScript 7.1.2 with "Type 'string' is not assignable" (run on 2026-12-26).
+  - Fixture loading uses `import.meta.glob` with `?raw`, no Node file API and no `@types/node`. In Vitest 5.1.2 it reads files outside `web/` with no extra setting (run on 2026-12-26), so `web/vite.config.ts` is not changed. Do not copy fixtures.
+  - Branch: `feat/web-store-stream`
+- **Out of scope:**
+  - Selectors by column and repo, the server-time clock and formatters: M1-34. The connection state machine, the offline banner and the seven-page test: M1-35. Entities beyond repo and task: after the freeze (M1-05), in M1-34.
+  - The request client with idempotency keys: M2-26. The meta request for the badge and all components: M0-39.
+  - The Go side of the fixtures and the generator: M0-21 and M0-22. Never edit `web/src/types/api.ts` by hand.
+  - `Last-Event-ID` handling: none (ADR-0005). The request to reload after a build id change (finding V2-27): M1-35. Counts in the title of a hidden tab, where no stream runs: M2-34.
+- **Tests first:** web unit tier (Vitest, Node environment) with fakes for `EventSource`, timers, frames and visibility. The fixture test is contract tier.
+  - unit, `web/src/store/store.test.ts`: `should_replace_all_entities_when_snapshot_arrives`. An entity that the new snapshot lacks is gone.
+  - unit, store: `should_update_one_task_when_task_event_arrives`. Applying the same event twice changes nothing more.
+  - unit, store: `should_keep_other_entities_identical_when_one_task_changes`.
+  - unit, store: `should_notify_subscribers_once_when_several_events_arrive_in_one_frame`.
+  - unit, `web/src/api/stream.test.ts`: `should_ignore_event_when_its_name_is_unknown`.
+  - unit, stream: `should_keep_task_when_its_stage_value_or_a_field_is_unknown`.
+  - unit, stream: `should_drop_event_and_keep_stream_when_data_is_not_valid_json`.
+  - unit, stream: `should_recreate_stream_with_backoff_when_connection_fails_with_non_200`. The delays grow to the cap and reset after a snapshot, and the new snapshot replaces the store.
+  - unit, stream: `should_close_stream_when_tab_becomes_hidden`. It reopens once when visible, and a retry that was pending does not open a second stream.
+  - contract, `web/src/types/fixtures.test.ts`: `should_accept_every_golden_fixture_when_checked_against_generated_types`. Every fixture maps to an interface and every interface has a fixture; one mutated fixture proves the check can fail.
+- **Acceptance:**
+  - `make web-test`, `make typecheck`, `make lint` and `make web` exit 0, and `make gen-check` reports no drift.
+  - The fixture test reads every file in the golden directory. It fails for a fixture with a missing or extra field, or with an enum value outside the generated array. The stream client, by contrast, tolerates both at run time.
+  - The fixture test loads its files as raw text. No file under `web/src/` imports a fixture as a typed module.
+  - No test uses a real timer, a real network connection or a DOM.
+  - `git diff --stat` against the base shows no change to `web/package.json` or `web/package-lock.json`.
+- **Verify:** from the repository root:
+  - `make web-test`
+  - `make typecheck && make lint`
+  - `make gen-check`
+  - `make web`
+  - `make ci`
+- **Covers:** RA-033, RA-082, RB-174, RB-228
+- **Resolves:** V2-02 (the client rules: one stream per tab, a snapshot that replaces the store on every connect, unknown event names ignored, its own retry with back-off after a non-200 answer, closed while hidden; the seven-page test is M1-35); V3-29 (a normalised store keyed by id on `useSyncExternalStore`, one commit per animation frame, unchanged entities keep their identity, store tests with a fake `EventSource`; selectors and the corrected clock are M1-34); V2-09 (the TypeScript half of the fixture test against the generated types and field lists, and tolerance of unknown enum values and fields at run time; the generator and its drift check are M0-22)
+- **Decisions:** D-03: default (a) — no state library, so the store is hand-written; Vitest runs in a Node environment with no jsdom, so the tests use fakes; TypeScript 7.1.2, under which fixtures are loaded as raw text.
+- **Size:** M (production code about 210 lines, tests about 420 lines). Split point: the store with its hook and the fixture test first, the stream client second.
+- **New dependencies:** none
+
+### M0-39 · Render the first board view from the stream
+
+- **Goal:** The page served by the binary shows live task cards grouped by stage, with a ticking heartbeat age, spend and a simulator badge, which closes the walking skeleton from simulator to browser.
+- **Risk:** routine — one UI component and pure functions under `web/src/`, with no interface, schema or dependency.
+- **Depends on:** M0-35, M0-37, M0-38
+- **Unblocks:** M0-40, M1-33
+- **Parallel:** no. It touches no single-writer file.
+- **Scope:**
+  - `web/src/main.tsx` and `web/src/App.tsx`: replace the placeholder with one page. Start the stream client once at the root, read repos and tasks from the store (M0-38), and list task cards grouped by stage. A card shows title, repo name, heartbeat age and spend.
+  - `web/src/board/group.ts`: a pure function that groups tasks by stage in the order of the generated stage value array. A stage value the client does not know goes to a last "other" group and is never dropped.
+  - `web/src/board/format.ts`: pure functions. Heartbeat age is server time minus heartbeat time; `null` gives "unknown" and a heartbeat ahead of server time gives zero. Spend turns micro-USD into a dollar string.
+  - One shared one-second clock for the page: one interval, not one per card. Server time is the snapshot's server time plus the local time elapsed since it arrived, so a wrong browser clock does not distort ages. M1-34 replaces it with the corrected shared clock.
+  - Simulator badge: request `GET /api/v1/meta` once at start and show the badge when it reports simulate mode. A failed request shows no badge and does not break the page.
+  - Text safety and test hooks: agent-supplied text (title, repo name) is rendered as React text nodes only, with no `dangerouslySetInnerHTML`. Styling uses Tailwind classes. The card, its age text and the badge carry `data-testid` attributes that M0-40 selects.
+  - Branch: `feat/web-first-board`
+- **Out of scope:**
+  - The designed board, columns and cards, the drawer, filters and routes: M1-32 to M1-43. The router and header shell: M1-33.
+  - Selectors, the corrected server clock and `Intl` formatters: M1-34. Connection states and the offline banner: M1-35.
+  - Stale and offline colouring of the age: with the designed card, M1-36. Actions of any kind: M2.
+  - Automated browser proof: M0-40. Accessibility scans: M1-45.
+- **Tests first:** web unit tier (Vitest, Node environment) for the pure functions; the page itself is checked by hand here and by Playwright in M0-40.
+  - unit, `web/src/board/group.test.ts`: `should_group_cards_by_stage_when_snapshot_has_mixed_stages`. Groups follow the generated stage order.
+  - unit, group: `should_put_card_in_a_fallback_group_when_its_stage_is_unknown`.
+  - unit, `web/src/board/format.test.ts`: `should_format_heartbeat_age_from_server_time_when_the_clock_ticks`. The time is an argument; the test needs no timer.
+  - unit, format: `should_show_unknown_age_when_heartbeat_time_is_null`.
+  - unit, format: `should_show_zero_age_when_heartbeat_time_is_after_server_time`.
+  - unit, format: `should_format_spend_as_dollars_when_given_micro_usd`. Zero, a fraction of a cent and a large value.
+  - check, by the person or agent running the task: `make web && make build && ./signalbox serve --simulate --port 0` shows cards in a browser at the printed address. Without `make web`, `make build` embeds only the placeholder (M0-45, M0-37).
+  - check, recorded in the notes: with `./signalbox serve --simulate --dev` on port 4310 and `npm run dev` in `web/`, cards appear at the Vite address and events arrive one at a time, not in batches. Vite 8.4.6 passed a test stream on event by event, each within 10 ms (run on 2026-12-26); this check confirms it with the daemon. Check first that nothing else listens on 4310.
+- **Acceptance:**
+  - `make web-test`, `make typecheck`, `make lint` and `make web` exit 0.
+  - At the printed address the page lists at least 8 cards under stage headings, each with title, repo name, age and spend. One age changes within a few seconds without a reload, and the simulator badge shows.
+  - An agent with no browser records that gap and checks instead that `curl -s <address>/` returns the built `index.html` and not the "UI not built" page, and that `curl -s <address>/api/v1/snapshot` lists at least 8 tasks. M0-40 then carries the visual proof.
+  - `grep -rnE 'dangerouslySetInnerHTML|innerHTML' web/src` prints nothing.
+  - The browser console shows no content-security-policy violation during the manual check.
+  - The result of the Vite proxy check is in `tasks/M0-39/todo.md`, whatever it is.
+- **Verify:** from the repository root, unless a line says otherwise:
+  - `make web-test && make typecheck && make lint`
+  - `make web && make build`, then `./signalbox serve --simulate --port 0`; open the printed address; stop with Ctrl-C
+  - `grep -rnE 'dangerouslySetInnerHTML|innerHTML' web/src`
+  - `./signalbox serve --simulate --dev` and, from `web/`, `npm run dev`
+  - `make ci`
+- **Covers:** RA-071, RB-030
+- **Resolves:** none
+- **Decisions:** none
+- **Size:** S (production code about 100 lines, tests about 120 lines, because only the pure functions have tests). No split point.
+- **New dependencies:** none
+
+### M0-40 · Add the Playwright harness and the skeleton smoke test
+
+- **Goal:** A Playwright suite starts the built single binary in simulate mode and proves the M0 slice in a real browser (embedded UI served, live cards, no content-security-policy violation), on a harness that later browser tests reuse and that cannot reach a real daemon or the default data directory.
+- **Risk:** high — dependencies: it adds one approved development package, `@playwright/test`, which needs its matching Chromium build (a browser download on a machine that lacks it). Write `tasks/M0-40/spec.md` before code; it links `tasks/foundation-ci/spec.md` (approved at gate M0-18) and the row of the package in `tasks/deps-baseline/spec.md` (approved at gate M0-17). Check the row (exact version, licence, install and audit commands) before installing.
+- **Depends on:** M0-17, M0-39
+- **Unblocks:** M0-41, M1-31, M1-33, M1-35, M2-03, M2-25
+- **Parallel:** no. Single-writer files this task changes: `web/package.json`, `web/package-lock.json`, `Makefile`, `.gitignore`.
+- **Scope:**
+  - `web/package.json`, `web/package-lock.json`: add `@playwright/test` at exactly 1.66.1 as a development dependency, and an `e2e` script. Install with scripts disabled and commit the lockfile.
+  - Type check: all of `web/e2e/` stays out of `make typecheck`. Its setup files use Node APIs, TypeScript 7.1.2 fails on `node:child_process` and `process` without `@types/node` (run on 2026-12-26), and that package is not in the baseline. Biome still checks the directory. Declare no substitute types. Record the gap in the task notes: a type error there shows only when the suite runs. If the owner approves question 8 of the dependency sheet, a follow-up task adds the package, its lockfile entries and `web/e2e/tsconfig.json`.
+  - `web/e2e/playwright.config.ts`: one project, Chromium only. No `webServer` entry and no reuse of a running server. The report and result directories are set explicitly to `web/playwright-report/` and `web/test-results/`.
+  - `web/e2e/global-setup.ts` with `web/e2e/support/server.ts`: start the built binary as `signalbox serve --simulate --port 0 --data-dir <temporary directory>`, with `HOME` for that process set to a second temporary directory and `SIGNALBOX_HOME` unset. Read the address line that `serve` prints on standard output within a bounded wait; take its format from the M0-35 test `should_print_chosen_port_when_port_zero_is_given` and do not guess it. Confirm that `GET /api/v1/meta` reports simulate mode, then make that address the base address of the tests. `web/e2e/global-teardown.ts` sends SIGTERM, expects exit 0 and removes both directories.
+  - `web/e2e/smoke.spec.ts`: the smoke tests under Tests first. Together they prove that the single binary serves the embedded UI, cards appear, a heartbeat age changes without a reload, the page reports no content-security-policy violation or console error, a page from another origin cannot post to the API, and a missing asset is a real 404.
+  - `Makefile`: target `e2e` runs `make web`, `make build`, then the `e2e` script, and hands it the absolute path of `./signalbox` in one environment variable that the setup requires. The target `typecheck` does not change. `.gitignore`: the two Playwright output directories.
+  - `docs/testing.md`: its table says that `make e2e` does not exist yet. Update that row.
+  - Chromium on the developer machine: install it with the command in the dependency sheet, run the suite once and record the result in `tasks/M0-40/todo.md`. If Chromium cannot start, record the exact error, install no system package, and add no switch that skips the step. The e2e step of `make ci` then stays an open gap in each task's notes until the hosted job of M0-41 has run.
+  - Branch: `test/e2e-skeleton`
+- **Out of scope:**
+  - The `e2e` CI job, the e2e step in `make ci`, and coverage: M0-41.
+  - Accessibility scans and `@axe-core/playwright`: M1-45. Board, drawer and Milestone 1 acceptance browser tests: M1-46. Triage, drift, stop and resume flows: M2-36, M2-37.
+  - Simulator clock and scenario controls: M1-31. This suite runs on real time with bounded waits.
+  - Firefox and WebKit: not installed, not run.
+  - Any package other than `@playwright/test`, `@types/node` included.
+  - UI changes in `web/src/`. If the heartbeat age has no stable selector, add one `data-testid` and say so in the notes.
+- **Tests first:**
+  - e2e, `web/e2e/smoke.spec.ts`: `should_show_live_cards_when_binary_runs_in_simulate_mode`. At least 8 cards with a title and a repo name (the M0-34 floor) and the simulator badge, never the "UI not built" page. Every request the page makes goes to the binary's own address and none fails.
+  - e2e, `web/e2e/smoke.spec.ts`: `should_change_heartbeat_age_without_reload_when_time_passes`. One card's age text changes within a bounded wait (a retrying assertion, no fixed sleep), and a marker set on the page after load is still there.
+  - e2e, `web/e2e/smoke.spec.ts`: `should_report_no_csp_violation_when_page_loads`. The document response carries the `Content-Security-Policy` header from M0-29. After the cards render there are no violation events, console errors or uncaught page errors.
+  - e2e, `web/e2e/smoke.spec.ts`: `should_record_a_violation_when_an_inline_script_is_injected`. It proves the violation collector can fail, so the test above is not vacuous. Which injection the policy catches is unverified; the red run of this test settles it.
+  - e2e, `web/e2e/smoke.spec.ts`: `should_refuse_post_when_page_is_served_from_a_second_origin`. A throwaway local server on another port serves a page that posts to an unknown path under `/api` of the binary, as a request the browser sends without a preflight. The status is the one `routes.md` gives for a foreign origin, not the 404, so the refusal comes before routing. The test reads the status from the browser's network events; the page itself cannot read the answer. M2 adds real POST routes.
+  - e2e, `web/e2e/smoke.spec.ts`: `should_return_404_when_asset_is_missing_in_the_built_binary`. A missing file under `/assets/` is a 404 and not the page; a deep link such as `/board` returns the page.
+  - e2e, `web/e2e/global-teardown.ts`: `should_leave_default_data_directory_untouched_when_e2e_suite_finishes`. After the binary exits, `<temporary HOME>/.signalbox` does not exist. The check carries this name in its failure message, so the acceptance table of M0-41 can find it. A failure must make `make e2e` exit non-zero; see that once with a planted directory.
+  - e2e, `web/e2e/harness.spec.ts`: `should_abort_the_run_when_meta_does_not_report_simulate_mode`.
+  - e2e, `web/e2e/harness.spec.ts`: `should_fail_setup_with_the_binary_output_when_no_address_line_arrives`. A fake binary exits or stays silent; the wait is bounded and no process is left behind.
+  - e2e, `web/e2e/harness.spec.ts`: `should_stop_the_binary_with_exit_zero_when_the_run_ends`.
+  - check: `make typecheck` reads no file under `web/e2e/`: it still passes while a type error is planted there. The result goes into the task notes with the gap.
+  - Red runs: the harness tests against a stub helper; the smoke tests against a binary built from the placeholder `web/dist`, where they must fail on their assertions and not on a launch error.
+- **Acceptance:**
+  - `make e2e` exits 0 where Chromium starts, and exits non-zero when any test above fails.
+  - The base address comes only from the process the setup started. No test uses port 4310, `~/.signalbox` or a server that was already running.
+  - After `make e2e`, `git status --porcelain` lists no report, result or build file, and no `signalbox` process started by the run is alive.
+  - `make web-test` collects nothing under `web/e2e/` (the include pattern of M0-36, which this task does not change), and `make e2e` collects no Vitest file. `make lint`, `make typecheck` and `make ci` still pass.
+  - The lockfile gains only `@playwright/test` 1.66.1 and its own dependencies, and `tasks/M0-40/todo.md` lists them. `npm audit --audit-level=high` and `npm audit signatures` pass. `npm audit --omit=dev` is no evidence here, because it leaves out development packages.
+  - `tasks/M0-40/todo.md` holds the result of the local launch. The pinned headless build starts on this Arch-based machine when it is run directly (dependency sheet, 2026-12-26). That Playwright starts it is unverified; this task settles it. A failed launch is recorded as a Needs decision note, and the hosted `e2e` job of M0-41 then carries the proof. The review's fallback, the system Chrome channel, is not in the plan: name it in the note and do not switch to it without the owner's word.
+- **Verify:** from the repository root, unless a line says otherwise:
+  - `make e2e`
+  - `make lint && make typecheck && make web-test`
+  - `make ci`
+  - `git status --porcelain`
+  - from `web/`: `npm ci --ignore-scripts && npm audit --audit-level=high && npm audit signatures`
+- **Covers:** RB-169, RB-170, RB-243
+- **Resolves:** V4-03 (the Playwright layer: one pinned version, Chromium only, the first browser smoke, the local launch check; a type check of the test code waits for question 8 of the dependency sheet); V3-21 (the test side of simulator isolation: own process on port 0, temporary data directory, simulate mode confirmed, no server reuse)
+- **Decisions:** D-03: default (a), Playwright on Chromium only, pinned at 1.66.1; no `@types/node`, jsdom or component-test package.
+- **Size:** M (rated by effort, since this is a test task: production code none; harness, helper and tests about 500 lines; configuration, Makefile and manifest about 40 lines). The lockfile is not counted. Split point: the harness self-tests move to a follow-up task.
+- **New dependencies:** `@playwright/test` 1.66.1 (development), with its matching Chromium build. Finding V4-03: the developer machine already holds that build (revision 1260) in its Playwright cache, so no download is expected there; other machines use the install command in the dependency sheet.
+
+### M0-41 · Add the web and e2e CI jobs, the coverage gates and the acceptance table
+
+- **Goal:** CI and `make ci` run the web, drift and browser checks beside the Go jobs, fail under 80 percent coverage, and fail when an acceptance criterion names no existing test, so that the M0 exit criteria are enforced by a command and not by memory.
+- **Risk:** high — CI behaviour (new jobs and gates that can block a merge) and dependencies (one npm package, one GitHub Action). An explicit owner request is required. It is given at gate M0-18; the standing approval of 2026-12-26 covers that request, but not the push that the hosted run needs. Write `tasks/M0-41/spec.md` before code; it links `tasks/foundation-ci/spec.md` (approved at M0-18) and the two rows in `tasks/deps-baseline/spec.md` (approved at M0-17).
+- **Depends on:** M0-19, M0-40
+- **Unblocks:** M0-43, M0-44, M0-46, M1-45, M1-46, M2-38, M2-60, M2-65
+- **Parallel:** no. Single-writer files this task changes: `.github/workflows/ci.yml`, `Makefile`, `web/package.json`, `web/package-lock.json`, `docs/acceptance.md`.
+- **Scope:**
+  - `.github/workflows/ci.yml`: add jobs `web` (`npm ci --ignore-scripts`, `npm audit --audit-level=high` and `npm audit signatures` in `web/`, then `make lint`, `make typecheck`, Vitest with coverage, `make web`), `gen-check` (`make gen-check`) and `e2e` (`make e2e`: build the binary with the UI, run Playwright on Chromium, after installing the pinned Chromium with the command in the dependency sheet). Keep the M0-19 rules: `ubuntu-24.04`, the same Go version rule, the same triggers, `permissions: contents: read`, no secrets, every action at the commit SHA in the dependency sheet. `actions/setup-node` takes its Node version from the sheet's Node policy. The `fresh-clone` job stays without Node.
+  - Go coverage gate, 80 percent, in the `go` job: one profile from the unit and integration tiers, checked by a new standard-library tool, `internal/tools/covercheck`. It leaves out `cmd/`, `tools/` and generated files; `internal/tools/` counts. It prints the total and the per-package figures, and fails under 80.0. The output names what each figure counts.
+  - Web coverage gate, 80 percent of lines, in the `web` job: Vitest with `@vitest/coverage-v8` over the logic files `web/src/**/*.ts`. React component files (`*.tsx`), test files and the generated `web/src/types/api.ts` are outside the denominator, and that list is written once, in the Vitest configuration. `covercheck` reads the provider's machine-readable report, so both gates share one threshold; the `web` job therefore also sets up Go. The Vitest report stays in `web/coverage/`, which `.gitignore` covers.
+  - `docs/acceptance.md` and a test in `internal/tools/repocheck`: the table maps each acceptance criterion to its test name, in the format fixed by `tasks/foundation-ci/spec.md`. Seed rows: M0 exit criteria 3 (browser smoke), 4 (API security suite) and 5 (the drift detector test of M0-22). The test fails when a row names no test, or names one that no test file contains (`*_test.go` files, test files under `web/src/`, files under `web/e2e/`; `web/node_modules` is skipped). A criterion that only a CI job or a person can prove (M0 exit 1, 2 and 6) uses the marker that the foundation spec defines for it. A row uses the test name as delivered, not as a card drafted it: for M0-03 that is `should_fire_timer_when_clock_advances_past_deadline` (`TestClock/manual`) and `should_find_no_real_clock_use_when_the_repository_is_scanned` (`TestRealClockScan`).
+  - `Makefile`: extend `ci` with `gen-check`, the web steps with the audit, both coverage gates and `e2e`, in the order of the CI jobs. Target names follow the Makefile list in `tasks/foundation-ci/spec.md`.
+  - Draft the proposed `AGENTS.md` edit in `tasks/M0-41/todo.md`: the command list (each command this task ran and saw pass, its directory, and what it needs) and the line on required PR checks, which names the six jobs. Do not edit `AGENTS.md`.
+  - Branch: `ci/web-e2e-coverage`
+- **Out of scope:**
+  - Branch protection, required checks and applying the `AGENTS.md` text: gate M0-43.
+  - Cross-builds, the scheduled macOS job and `make release-check`: M2-65.
+  - Accessibility scans in the `e2e` job: M1-45. Acceptance rows for later milestones: M1-46, M2-38, M2-60.
+  - A trace or artifact upload (finding V2-31 asks for traces), and any action other than `actions/checkout`, `actions/setup-go` and `actions/setup-node`: no upload action is approved. An upload needs a row in the dependency sheet first.
+  - Reaching 80 percent by lowering the threshold or widening the exclusions.
+- **Tests first:**
+  - unit, `internal/tools/covercheck`: `should_fail_when_go_coverage_is_below_80_percent`. A fixture profile at 79.9 percent fails and one at 80.0 passes.
+  - unit, `internal/tools/covercheck`: `should_fail_when_web_logic_coverage_is_below_80_percent`. The fixture is a recorded provider report, trimmed and edited below the line.
+  - unit, `internal/tools/covercheck`: `should_leave_out_cmd_tools_and_generated_files_when_computing_go_coverage`.
+  - unit, `internal/tools/covercheck`: `should_fail_when_report_is_missing_empty_or_malformed`. An empty report is a failure, never "100 percent of nothing".
+  - unit, `internal/tools/repocheck`: `should_fail_when_acceptance_table_names_a_test_that_does_not_exist`.
+  - unit, `internal/tools/repocheck`: `should_fail_when_an_acceptance_criterion_has_no_test`.
+  - unit, `internal/tools/repocheck`: `should_fail_when_acceptance_table_row_is_malformed_or_an_id_repeats`.
+  - unit, `internal/tools/repocheck`: `should_pass_when_the_committed_acceptance_table_is_checked` (the real tree).
+  - Check: the M0-19 workflow tests (40-hex pins, pins equal to the sheet, read-only permissions, no secret) pass on the three new jobs without being changed.
+  - Check: both audit commands are steps of the `web` job and of `make ci`, before the lint step, and exit 0 (findings V2-30 and V4-08 ask for the audit in CI).
+  - Check: `make ci` runs the web, gen-check and e2e steps locally. Check: the hosted run is green, confirmed by the owner; the task's line is `[~]` until then.
+- **Acceptance:**
+  - `make ci` exits 0 and its output shows, in order, the Go steps, `gen-check`, the web steps, both coverage figures beside the threshold, and `e2e`. Breaking any one step makes it exit non-zero.
+  - A first measurement under 80 percent is reported with the per-package figures and blocks the task. The threshold and the exclusion list stay as the area spec has them. If Go falls short only because behaviour is tested through the built binary, add a `go build -cover` binary with `GOCOVERDIR` to the profile (finding V4-06).
+  - `go test ./...` passes on a checkout with no Node and no UI build, the new tool tests included (the `fresh-clone` job).
+  - Deleting a named test from the tree makes the unit tier fail and name the table row.
+  - `AGENTS.md`, `CLAUDE.md` and `.claude/` are unchanged, and the proposed text exists where Scope says.
+  - The lockfile gains only `@vitest/coverage-v8` and its own dependencies. `tasks/M0-41/todo.md` lists them, with the result of both audit commands.
+  - On the day the workflow is changed, the tags of the three Actions are resolved again with `git ls-remote --tags`, because the sheet records the SHAs of 2026-12-26. A tag that moved stops the task with a Needs decision note.
+  - Hosted run: the six jobs `go`, `nocgo`, `fresh-clone`, `web`, `gen-check` and `e2e` are green on GitHub, confirmed by the owner after a push is authorised. When `make ci` passes locally, the task's line is marked `[~]`. That opens every task that depends on this one except gate M0-43. The hosted run stays an open Needs decision note until then.
+  - If M0-40 recorded that Chromium cannot start on the developer machine, the e2e step of `make ci` cannot pass locally. Add no switch that skips it. Every other step must pass, and the e2e step is an open gap in each task's notes until the hosted `e2e` job has run. Record a Needs decision note with the review's two options: run the e2e tier in a container, or mark it CI-only (finding V2-31).
+  - Unverified, settled here: the report format of `@vitest/coverage-v8` (record one real report and commit a trimmed copy as the fixture), and whether the Ubuntu 24.04 image needs more than the sheet's browser install command (the first hosted run shows it).
+- **Verify:** from the repository root, unless a line says otherwise:
+  - `make ci`
+  - `go test -race ./internal/tools/...`
+  - `git diff --stat develop...HEAD -- AGENTS.md CLAUDE.md .claude` (prints nothing)
+  - from `web/`: `npm ci --ignore-scripts && npm audit --audit-level=high && npm audit signatures`
+- **Covers:** RB-226
+- **Resolves:** V2-31 (the web and e2e workflows, `make ci` as their mirror, the proposed `AGENTS.md` edit); V4-06 (the 80 percent coverage gate and the check that no acceptance criterion is unmapped); V4-03 (how web coverage is measured and which files are excluded)
+- **Decisions:** D-01: default (c), only production code counts toward the 400 lines; the owner merges into `main`, and a push waits for the owner's word. D-03: default (a), Vitest in a Node environment with the v8 coverage provider, no jsdom, `gofmt` and `go vet` as the only Go static checks.
+- **Size:** M (production code about 210 lines: workflow, Makefile, `covercheck` and the acceptance check; tests about 420 lines). Split point: the coverage gates with `covercheck` first; `docs/acceptance.md` with its `repocheck` test second, under a new id.
+- **New dependencies:** `@vitest/coverage-v8` 5.1.2 (development), the version of `vitest`; GitHub Action `actions/setup-node` at the commit SHA in `tasks/deps-baseline/spec.md`.
+
+### M0-42 · Gate: run the Claude Code spikes S1 to S5
+
+- **Goal:** A person runs the five Claude Code spikes with the recorder and hands over written answers with evidence, so that the hook and installer specs (M2-39, M2-40) rest on observed behaviour and not on documentation alone.
+- **Risk:** routine — a person runs a development tool in a fixture repository outside this checkout; no product code, schema or user data changes. No agent starts Claude Code.
+- **Depends on:** M0-06, M0-07
+- **Unblocks:** M2-39, M2-40, M2-42, M2-59
+- **Parallel:** no. The person's run needs no worktree of this repository, so agents keep working on other tasks meanwhile. The record touches only the single-writer file `tasks/v1-plan/todo.md`; merge `develop` in before review.
+- **Scope:**
+  - Who acts: the owner, or a person the owner names, with an authenticated Claude Code CLI. The owner authorises the run, says who does it and sets the spend cap (findings V4-07 and V1-18). The login is the person's normal one. The fixture's hooks come from a fixture settings file passed with `--settings`, as the checklist says; the person's own settings files are not edited.
+  - The person follows `docs/manual/claude-code-spikes.md` (M0-07): builds the recorder with `make recorder` (M0-06), creates the fixture repository outside this checkout and outside any directory that holds `CLAUDE.md` or `.claude/`, sets the spend cap, and points `SIGNALBOX_RECORD_DIR` at a directory outside every git work tree. Prepared replies for S2 to S4 go through `SIGNALBOX_RECORD_REPLY`.
+  - The five spikes. S1: payload shapes and the stdout contract for every installed event over the scenario set (permission modes, subagent, MCP tool, parallel batch, denied call, failing command, interrupt, compaction, resume, `/clear`, worktree session); the CLI version command; which settings file a linked-worktree session reads; what `/clear` does to the session id. S2: timeout, crash and missing-binary behaviour with and without `onFailure`; whether any event reports a removed hook. S3: whether the terminal dialog stays usable while a PermissionRequest hook waits; what `ask` does in each permission mode. S4: whether a PreToolUse deny together with `continue:false` ends the turn, also inside a subagent; whether any channel reaches an idle session (candidate: `asyncRewake`, where exit 2 wakes the session). S5: cost sources and hook latency. Steps that the checklist marks "confirm" repeat behaviour that the Claude Code documentation states: `continue: false` alone and a PostToolBatch block stop the turn, `/clear` changes the session id, `claude --version` prints the version, and which settings file a linked worktree reads.
+  - Each spike ends with yes, no, or "could not determine", plus the path of the saved evidence, written into the results template. The person hands the results file and the location of the raw recordings to the agent session.
+  - The agent records on the branch, in `tasks/v1-plan/todo.md`, that the spikes ran: the date, the owner's authorisation in the owner's words, who ran them, the Claude Code version, one line per spike with its answer, and where the results file and the recordings are kept (written with `~`, not an expanded home path). The results file is committed by M2-39 and the recordings by M2-42, both after sanitising. This gate commits neither.
+  - Timing: any time after M0-07. It blocks M2-39 and nothing earlier.
+  - Branch: `docs/gate-spike-run`
+- **Out of scope:**
+  - Writing the recorder and the checklist: M0-06, M0-07.
+  - Sanitising and committing the results (M2-39) and the recordings (M2-42).
+  - Answering D-10 to D-12, D-15 and D-16: the owner does that at gates M2-02 and M2-41. The parts that rest on this evidence are answered at M2-41.
+  - The release validation with installed hooks: M2-67 and gate M2-68.
+  - Any agent step that starts the `claude` CLI, reads or writes a real `~/.claude` file, or runs `signalbox init-claude`.
+- **Tests first:** checks, since a gate has no code:
+  - Each of S1 to S5 has one of the three answers and an evidence path in the results file.
+  - The Claude Code version used is written in the results file and in `tasks/v1-plan/todo.md`. S2 ran on 2.1.295 or later, because `onFailure` needs that version (finding V4-07).
+  - Raw recordings and the unsanitised results file stay outside every repository until M2-42 sanitises them: `git -C <recordings directory> rev-parse --is-inside-work-tree` fails, and this checkout shows no new file from the run.
+  - Each "no" or "could not determine" names the decision default it puts in question, as the template's mapping asks.
+  - Every scenario of S1 is either recorded or listed as not recorded, so that M2-42 can account for each one.
+- **Acceptance:**
+  - Standing approval (plan section 1): it covers the decision defaults this gate assumes and the agent's local commit of the record. It does not cover the run: a person must do it with their own login, and Claude Code sessions on the owner's credentials are not given in advance. Until then a Needs decision note stays in `tasks/v1-plan/todo.md`, every task before M2-39 continues, and spike-dependent behaviour keeps its named fallback.
+  - The gate is done when all five spikes have an answer with evidence. "No" and "could not determine" are valid answers; M2-39 then selects the named fallback.
+  - What each answer changes: S1 feeds the contract table and the tested version (M2-39), the installer's target resolution (M2-40) and the fixtures (M2-42). S2 feeds the failure policy and the fail modes (D-11). S3 decides whether M2-59 builds the relay or records "not available in V1". S4 selects the turn-stop output of M2-49, or its fallback of stopping at the batch boundary and blocking the next prompt. S5 confirms or changes the cost source and the latency budget (D-15, D-10).
+  - If the version used is not 2.1.358, the recorded version becomes the "tested on" value that M2-39 writes into ADR-0021.
+  - No file from the run is in the repository: no recording, no results file, no fixture settings file.
+- **Verify:** the agent, from the repository root: `git status --porcelain` and `git diff --stat develop...HEAD` list only `tasks/v1-plan/todo.md`. The person: the checks above, read against the results file.
+- **Covers:** none
+- **Resolves:** V4-07 (the human-run spike phase with written results and a recorded CLI version); V1-04 (the live answer on a deny together with `continue:false`, also inside a subagent, S4); V1-09 (the live answers on the terminal dialog and on reaching an idle session, S3 and S4)
+- **Decisions:** D-10: thin hook, minimum 2.1.295, tested on 2.1.358; S1 and S5 confirm or overturn. D-11: a lapsed gate denies, fail mode open; S2. D-12: stop turn or hold, relay only if S3 passes; S3 and S4. D-15: transcript estimate as the cost source; S5. D-16: a person runs the live checks and no agent starts the `claude` CLI.
+- **Size:** M (rated by effort: about an hour of a person's time, plan section 1; no production code and no tests). The agent's record is under 20 lines in `tasks/v1-plan/todo.md`.
+- **New dependencies:** none
+
+### M0-43 · Gate: set branch protection and decide the `AGENTS.md` command update
+
+- **Goal:** The owner makes the six CI jobs required on `main` and rules on the proposed `AGENTS.md` edit (the command list and the line on required checks), so that the M0 exit criteria are enforced by the repository and the agent rules name commands that work.
+- **Risk:** high — infrastructure (branch protection on `main`) and agent policy (`AGENTS.md`); only the owner may set the one, and the edit needs the owner's explicit request. If the edit is requested, the agent first writes `tasks/M0-43/spec.md`: the exact text from M0-41, the reason, and the command checks. It links `tasks/foundation-ci/spec.md` (approved at gate M0-18), and the owner's explicit request at this gate is its approval.
+- **Depends on:** M0-41
+- **Unblocks:** M2-68
+- **Parallel:** no. Single-writer files: `AGENTS.md` (only on request; `CLAUDE.md` and `.claude/` are not touched) and `tasks/v1-plan/todo.md`.
+- **Scope:**
+  - The owner, on GitHub: set branch protection on `main` with the required checks `go`, `nocgo`, `fresh-clone`, `web`, `gen-check` and `e2e`, and decide on required reviewers. Precondition: the hosted runs of M0-19 and M0-41 are green, which needs the owner's word to push. So this gate cannot close while work stays local.
+  - The owner: read the proposed `AGENTS.md` edit from M0-41 in `tasks/M0-41/todo.md` (the command list and the line on required checks) and either request it explicitly or decline.
+  - The agent, only if requested: run each listed command from its stated directory, then apply exactly that text to those two places in `AGENTS.md` on its own branch. Nothing else in the file changes.
+  - The agent: record in `tasks/v1-plan/todo.md` the date, the owner's confirmation of the protection settings, and the `AGENTS.md` decision, both in the owner's words. If the owner declines, the record alone is committed, under the same branch name.
+  - No agent calls the GitHub settings API, not even to read the result.
+  - Branch: `docs/agents-commands`
+- **Out of scope:**
+  - The CI jobs and the proposed text itself: M0-41.
+  - Tracking the agent rules in git and the Stop-hook question (D-02): gate M0-16.
+  - Any other `AGENTS.md` change. Each needs its own explicit request. The data-loss paths come up at gate M2-68.
+  - The `cross` and macOS jobs: M2-65 adds them. Requiring them is a later step for the owner.
+  - A CODEOWNERS file and the repository's visibility: the owner's choice, not planned here.
+- **Tests first:** checks, since a gate has no code:
+  - The owner's confirmation of the protection settings is recorded with the date; it names the six required checks and the reviewer decision.
+  - The `AGENTS.md` decision is recorded in the owner's words: requested or declined.
+  - If requested: each command in the new list ran from its stated directory and exited 0, and the output lines are in `tasks/M0-43/todo.md`. A command that fails is reported to the owner; the agent does not adjust the text.
+  - If requested: the applied text equals the proposed text exactly, and the diff holds only the command list and the required-checks line of `AGENTS.md`, `tasks/M0-43/` and `tasks/v1-plan/todo.md`.
+  - If declined: `AGENTS.md` is unchanged.
+- **Acceptance:**
+  - Standing approval: it covers only the agent's local commit of the record. Plan section 1 lists M0-43 among the steps a person must perform, and pushing and editing `AGENTS.md` among the actions not given. Until the owner acts, a Needs decision note stays in `tasks/v1-plan/todo.md`; M1 and M2 work continues, because only gate M2-68 depends on this one.
+  - `tasks/v1-plan/todo.md` holds the dated record. M0 exit criterion 6 then counts this gate as done.
+  - The owner states in words that the six jobs are required on `main` and what the reviewer rule is. The agent does not test the setting and does not read it from GitHub.
+  - The task notes show no call to a repository-settings interface by an agent.
+- **Verify:** only if the edit is requested, from the repository root: every command in the new list (for example `make ci`), then `git diff --stat develop...HEAD`, which lists only `AGENTS.md`, `tasks/M0-43/` and `tasks/v1-plan/todo.md`. Otherwise: read the record in `tasks/v1-plan/todo.md`.
+- **Covers:** none
+- **Resolves:** V2-31 (a person, not an agent, sets the required checks; the edit of the `AGENTS.md` command list and required-checks line is proposed, then requested or declined); V4-12 (the `AGENTS.md` Project-section update is its own step, with an explicit owner request)
+- **Decisions:** D-01: default (c), gated milestones, and the owner merges into `main`. A push and an agent-policy edit each wait for the owner's word (plan section 1).
+- **Size:** S (rated by effort: no production code and no tests; the `AGENTS.md` edit and the record are under 40 lines, or the record alone if the owner declines).
+- **New dependencies:** none
+
+### M0-44 · Write the README quick start
+
+- **Goal:** A newcomer can build Signalbox from source, run the simulator and run every test tier from one page that claims only what M0 delivers.
+- **Risk:** routine — documentation only; no code, interface, schema, CI or dependency change.
+- **Depends on:** M0-02, M0-41
+- **Unblocks:** M1-16
+- **Parallel:** no. Single-writer file: `README.md` (next writers M1-16 and M2-66). It follows M0-41, so that the README describes the final `make ci` of M0.
+- **Scope:**
+  - `README.md` at the repository root. Opening: what the product is, in two or three sentences drawn from section 1 of `signalbox-spec.md`, and its pre-release status. M0 delivers the simulator-driven skeleton board; hooks, the installer, collectors and operator actions are not built yet.
+  - Licence position, in the words of `tasks/foundation-ci/spec.md`: unlicensed, built from source, no binary release (D-03).
+  - Build from source: the prerequisites (Go 1.27; git 2.45.0 or newer, the first version with the option `--no-lazy-fetch` that the collectors of M1 use; Node in the `engines.node` range, with npm; a C compiler for `-race` test runs only), then `make web` and `make build`. Say that a clone without Node still builds and then serves the "UI not built" page.
+  - Run the simulator: `./signalbox serve --simulate`, the address it prints, `--port 0` for a free port, Ctrl-C to stop. Where data is stored: `~/.signalbox` with mode 0700, or `--data-dir`, or `SIGNALBOX_HOME`. Simulate mode uses a throwaway database in a temporary directory and never opens the default one.
+  - Test tiers: `make test-unit`, `make test-integration`, `make test`, `make test-nocgo`, `make web-test`, `make e2e` and `make ci`, each with one line on what it needs. If M0-40 recorded that Chromium does not start on the developer's distribution, the README marks `make e2e` as CI-only there (finding V2-31). Links to `docs/testing.md`, `docs/adr/README.md` and `signalbox-spec.md`.
+  - Run every command block once, as written, before the branch is merged, and keep the log in `tasks/M0-44/todo.md`.
+  - Branch: `docs/readme-quick-start`
+- **Out of scope:**
+  - Operator documentation for hooks, the installer, fail modes, `doctor`, backup and remote access: M2-66.
+  - `docs/never-claim.md` and its automated scan: M2-66. Here the check is a read against the list in `tasks/security-baseline/spec.md`.
+  - A licence file and the platform matrix: ADR-0026 in M2-65.
+  - The `AGENTS.md` command list: M0-41 proposes it and gate M0-43 decides.
+  - The content of `docs/testing.md` (M0-03) and of the decision records: link to them, do not copy.
+- **Tests first:** checks, since this is documentation:
+  - Each command block runs from the directory the README states and exits 0. `./signalbox serve --simulate` passes when its address line appears, the page at that address shows cards, and Ctrl-C ends it with exit 0. Run it under a temporary `HOME`. If port 4310 is busy, do not stop the other process: note it and use `--port 0`.
+  - Every relative link resolves (the command is under Verify).
+  - No sentence makes a claim that is on the never-claim list in `tasks/security-baseline/spec.md`. The words "enforces", "blocks", "guarantees" and "secure" appear only for behaviour that exists in M0 and has a test.
+  - Each fact has a source in the tree: versions equal `go.mod`, `web/package.json` and, for git, plan section 4, each make target exists in `Makefile`, and the data-directory text agrees with `tasks/store-schema-v1/spec.md`.
+  - Platforms: only what CI runs (Linux) is called tested. macOS and WSL2 are called not yet verified.
+  - No command in the README runs `signalbox init-claude`, touches a `~/.claude` file or needs credentials.
+- **Acceptance:**
+  - `README.md` exists with the parts listed in Scope, and takes a reader with Go and Node from a clone to a board of simulated cards using only its own commands.
+  - `tasks/M0-44/todo.md` lists each command with its directory and exit code. If M0-40 recorded that Chromium cannot start on this machine, `make e2e` is listed as not verified locally, with the hosted run as its evidence; so is `make ci`, which includes the e2e step.
+  - The link check exits 0.
+  - The never-claim read is recorded: which list was read, on what date, and that nothing matched.
+  - The diff holds `README.md` and the task notes under `tasks/M0-44/`, nothing else.
+- **Verify:** from the repository root, in the order of the README:
+  - `make web`, `make build`, `./signalbox version`
+  - `HOME="$(mktemp -d)" ./signalbox serve --simulate` (stop with Ctrl-C once the page shows cards)
+  - `make test-unit`, `make test-integration`, `make test`, `make test-nocgo`, `make web-test`, `make e2e`, `make ci`
+  - `grep -oE '\]\([^)#]+' README.md | cut -c3- | grep -vE '^[a-z]+:' | xargs -n1 test -e` (exits 0 when every relative link resolves)
+- **Covers:** none
+- **Resolves:** V2-31 (the README with a quick start and the stated licence position; the CI, Makefile and ignore-file parts belong to M0-45, M0-19 and M0-41)
+- **Decisions:** D-03: default (a), Go 1.27, npm with a lockfile, Playwright on Chromium, unlicensed and built from source.
+- **Size:** S (rated by effort: no production code and no tests; about 90 lines of Markdown).
+- **New dependencies:** none
+
+### M0-46 · Compare size estimates with actuals after M0
+
+- **Goal:** The sizes of the M1 and M2 cards rest on what M0 really measured, so a task that would outgrow the limit is split before it starts.
+- **Risk:** routine — planning documents only; no code, interface, data or dependency.
+- **Depends on:** M0-41
+- **Unblocks:** none
+- **Parallel:** no. It edits the Size lines of many cards, so it runs while no other branch changes `tasks/v1-plan/`.
+- **Scope:**
+  - `tasks/v1-plan/size-actuals.md`: one row per finished M0 task with its merge commit, the estimate on its card, and the measured lines of production code, tests and Markdown. Lockfiles, `go.sum`, generated files and recorded fixtures are listed apart.
+  - The file names the command that produced each figure, so a reader can run it again. Measure the merge commit, not the current tree, because later tasks change the same files.
+  - The factor between estimate and measurement for each kind of code: Go production code, Go tests, TypeScript, Markdown. M0-01 has no estimate from before it was built, so it does not count toward a factor.
+  - Re-rate the Size line of every M1 and M2 card with those factors. A letter that changes also changes in the checklist line.
+  - Where production code would pass 400 lines, propose the split at the point the card names: the next free ids, the changed `depends` lines and the place in the checklist. The orchestrating session decides on the proposal.
+  - Branch: `docs/size-actuals`
+- **Out of scope:**
+  - Carrying out a proposed split. That is a separate change to the plan with new cards.
+  - Changing what counts toward 400 lines. That is D-01 and belongs to the owner.
+  - M3 epics, which are split before they start.
+- **Tests first:** checks, since this is documentation:
+  - Every ticked M0 task has a row with its merge commit and three measured figures. An M0 task that is not finished is named, with the reason.
+  - Each figure is reproduced by the command the file names, run on two rows picked at random.
+  - Every M1 and M2 card whose Size line changed is listed with its old and new rating.
+  - No card is left with an estimate above 400 lines of production code and no proposed split.
+- **Acceptance:**
+  - `tasks/v1-plan/size-actuals.md` exists with the table, the commands and the factors.
+  - The Size line of each re-rated card, its checklist line and the table agree.
+  - The diff touches only files under `tasks/v1-plan/` and `tasks/M0-46/`.
+- **Verify:** from the repository root:
+  - `git diff --stat develop...HEAD` lists only planning files and the task notes
+  - `git show --numstat --format= -m --first-parent <merge commit>` gives the added lines per file for one row
+- **Covers:** none
+- **Resolves:** V4-09 (the milestones are re-baselined on measured sizes)
+- **Decisions:** D-01: default (c), only production code counts toward 400 lines.
+- **Size:** S (rated by effort: about 100 lines of Markdown and the changed Size lines; no production code).
+- **New dependencies:** none

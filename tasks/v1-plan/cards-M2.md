@@ -1,0 +1,3758 @@
+# Task cards: M2
+
+Part of the plan in `tasks/v1-plan/`. Read `todo.md` first, then `plan.md` for decisions and conventions.
+One card per task, in execution order. Depends on, Unblocks and Covers are generated from the outline and the traceability table.
+
+### M2-01 · Draft the control-plane area spec
+
+- **Goal:** `tasks/control-plane/spec.md` and four decision records state every control-plane rule on paper (who may call what, how an escalation lives and ends, how actions, holds, drivers and policy behave), so that gate M2-02 approves one document and M2-03 to M2-23, M2-69 and M2-71 are built from it without re-reading the review.
+- **Risk:** routine — documentation; the high-risk work it describes waits for gate M2-02. This branch changes no code, schema, interface or dependency. The document is itself the area spec that M2-02 approves, so the task keeps notes in `tasks/M2-01/todo.md` and has no task spec of its own.
+- **Depends on:** M1-05, M1-07
+- **Unblocks:** M2-02
+- **Parallel:** M1-32, M1-33, M1-34. Single-writer resources this task touches: the ADR numbers 0017, 0018, 0019 and 0024 (reserved by M0-02 in `docs/adr/README.md`, which is not edited). No code file.
+- **Scope:**
+  - Documents. `tasks/control-plane/spec.md` in the `/qspec` layout (Goal, Inputs / Outputs, Constraints, Edge Cases, Out of Scope, Data-Loss Recovery, Acceptance Criteria & Verification Steps): scope, acceptance criteria with draft test names, and verification steps for each area below, plus a table that maps each section to its tasks (M2-03 to M2-23, M2-69, M2-71 and the control side of M2-48 to M2-50). ADR-0017 (control actions, idempotency and holds), ADR-0018 (escalation lifecycle, pins and merge review), ADR-0019 (policy engine) and ADR-0024 (enforcement drivers and capability matrix), each from `docs/adr/template.md`. Route, type and error-code names are the frozen contract's (`internal/api/routes.go`, `internal/domain`, the error catalogue); a name the contract lacks is listed as a proposed entry for `tasks/wire-contract-v1/CHANGELOG.md`, not invented. Every part that depends on a spike result is marked as an assumption with its spike and its fallback.
+  - Access. The operator session and the local socket: what M2-03 and M2-04 must test, linked to `tasks/security-baseline/spec.md` (one-time URL, cookie, hash-only 0600 file, number and lifetime of sessions, socket path, peer check, the Host value of socket requests), and the command that prints a new one-time link for a second browser. Capability classes: which principal (operator, `cli`, ingest, simulate) may call which access class; no principal gets the unauthenticated code, and the wrong class gets the forbidden code. The ingest credential: the key that matches an upsert to a card is the repo id plus the worktree id or branch, else the client key; a credential is issued on the first upsert of each task and client key, whether or not the card already existed, and is returned once, in that answer; a repeat with the same key must present it. The spec says how it is generated, sent, stored (a hash only, requirement RA-144, in the table `ingest_credentials` of migration 0003) and verified, what a runner does that lost the answer, and what admits a first upsert and an escalation without a task, which have no credential yet.
+  - Escalations. The lifecycle: open, then resolved (approve, reject, reply, override) or expired with an outcome (timeout, waiter_gone, session_ended, superseded, frozen, answered_in_terminal); no `overridden` status; each transition with its trigger and audit entry, and what causes `frozen`. Idempotent open on session id and tool call id, or on a client key; a runner cannot open a `merge_review`. Deadlines: only an escalation that a waiting gate opened (a `permission`, and a runner `decision` that is waited on) has a gate deadline; one that the daemon opened has none and ends by a resolution or by its own end rule. Waiter tracking: at most one waiter, and why a second is refused (finding V2-23 suggests that it replaces the first); `resolvable`, which for a hook permission is true while a waiter is attached or its grace period runs; `resolutionChannel`; the grace period; what a restart does. The three nested deadlines as numbers: the server wait window, shorter than the hook deadline, shorter than the Claude Code hook timeout (finding V1-01 suggests a window near 55 s and a margin of 20 to 30 s under a 300 s timeout; the hook-side numbers become final in M2-39). The wait answers `resolved`, `pending`, `paused` and `expired`, and 404 for an unknown id; a hold in force is answered `paused` before a stored approval. The resolution matrix: kind by origin by harness gives what approve, reject, reply and override do, through which channel, and which actions are allowed; a cell with no channel reads "answer in the terminal"; a Notification is an attention signal only.
+  - Approvals and actions. The pin table: a permission is pinned to session id, tool call id and tool-input hash, with HEAD equality only for calls that publish HEAD (a push, a pull request create or merge), and the stored field that marks such a call; a merge review is pinned to the pull request head commit, or the local HEAD without one, and counts a check only when its `commitSha` equals the pin; decision and blocked have no pin and never answer 409; a pinned action without a SHA is a validation error with the one status that `routes.md` gives it. The order of the checks: first the SHA sent against the pin (409, `actual` is the pin), then a fresh HEAD against the pin (409, `actual` is HEAD), with a field that says which comparison failed; approve and override need all three equal, and the SHA goes into the audit row. Merge review opening and re-pinning: the daemon opens one per task when its pull request is open, not a draft and pushed, and the spec says what "pushed" tests; a new commit re-pins; merge or close ends it as superseded; what a new commit does to a review that is already resolved; without GitHub the operator opens it from the drawer; Approve is a recorded verdict and Signalbox does not merge; whether an override releases the merge command as an approval does (M2-50).
+  - Action path. The two action shapes (resolve an escalation; apply or release a hold) and idempotent replay: look the key up, do slow reads outside any transaction, then check the key again and act in one transaction that starts no subprocess; replay of the stored status and body for the same key and hash (a stored 409 included); the key-reused code for another hash; the not-open code with the existing resolution for a second key; what a failed slow read stores; keys kept 24 hours; publish after commit; every write through the commit-and-publish function of M0-32. What each option effect does (set a budget, pause, kill, not a loop). Marking a task done (M2-71), with its refusal codes. Free text of the operator is redacted once, in the service call and before the write.
+  - Stops and drivers. Holds: scope (task, repo, fleet), reason (operator, budget_task, budget_repo_day, kill), by, at and note; precedence (a task is paused while any hold applies; each actor removes only its own); which holds the release route may lift; the two stop meanings, "stop turn" and "hold" (wait a bounded time, then stop the turn); `stopped` is the kill lock-out and `canceled` stays a stage; the card's `control` object (desired, observed, requestedAt, ackAt, ackVia). Control commands with sequence, acknowledgement and expiry, one per covered task that is not finished, for apply and for release; a task created under a repo or fleet hold gets one at creation, and a hold without a live command is acknowledged by its hold id; where the control counter is kept, the code for a stale sequence, and what an acknowledgement of an expired command does: `GET /api/v1/control/poll?taskId=&after=<cursor>` has no side effects, `POST /api/v1/control/commands/{id}/ack` records delivery, delivery is at least once, and V1 has no reply command. The driver contract table (driver by action gives mechanism, when it takes effect, what it does not cover, acknowledgement signal) for `enforced_hook` and `advisory_only`; `webhook` and `process_signal` are reserved and rejected, and the server derives the mode: `enforced_hook` while a live hook session is attached, else `advisory_only`. The capability matrix, with the code for an action that a session kind cannot honour: pause, stop turn, lock-out, process kill, reply to a pending gate, answer AskUserQuestion, reply to idle and resume, by session kind (interactive terminal, `claude -p`, background session, daemon-launched).
+  - Policy and data loss. The policy engine: a scheduler tick every 10 to 15 s on the injected clock; liveness is any hook event, an accepted heartbeat or an attached waiter; stale and offline only while a turn is running, with thresholds of 5 and 15 minutes that are read from the setting of the repo, else the global one, and that no V1 route changes, and a restart grace of one threshold; health as flags with the precedence budget_exceeded, loop_suspected, offline, stale, healthy; the loop fingerprint (session id, agent id, tool name, hash of the normalised `tool_input`, exit code; interrupts ignored; Signalbox's own denials counted, and whether a denial by a hold is one of them; consecutive per session and agent; reset by a success with the same fingerprint or by a different fingerprint, and not by a new prompt, because scheduled tasks and other agents send prompts too; default 3; one open escalation per episode with the options Pause, Kill and Not a loop; it flags and does not pause); the budget rules (the effective cap is the task cap, else the repo's task cap; a null cap never triggers; one warning at 80 percent; at the cap a `budget_task` hold with the stop-turn meaning, `budget_exceeded` and exactly one `blocked` escalation with "Raise to", whose amount the server proposes, and "Kill"; a cap that is raised above the cost or removed releases the hold, also when the value of the repo changed; never a pause on cost source `none`). The audited policy routes `PATCH /api/v1/repos/{id}/policy`, whose request carries the complete set of values, and `POST /api/v1/tasks/{id}/budget`. The data-loss section for holds and idempotency records: affected records, failure detection, irreversible steps, and the recovery plan that a person confirms at gate M2-02.
+  - Branch: `docs/spec-control-plane`
+- **Out of scope:**
+  - Code, migrations, route rows and wire types: M2-03 to M2-23. A contract change the spec needs is listed as a proposed changelog entry and made by the task that needs it.
+  - The hook's output per event, the fail modes, the final hook deadline numbers and the risk policy table: `tasks/claude-hook/spec.md` (M2-39). The installer: M2-40.
+  - The request floor, redaction and the threat model: already in `tasks/security-baseline/spec.md` (M0-14). Link to it; do not restate it differently.
+  - The daily budget and the spend-based loop rule (M3-10), the `webhook` and `process_signal` designs (M3-14), LAN mode (M3-05), replies to idle sessions (not in V1), and whether prompt relay is built (M2-59, after spike S3).
+  - Approving the spec and answering D-11 to D-15: gate M2-02.
+- **Tests first:** checks, since this is a document:
+  - Check every cell of the resolution matrix and of the capability matrix has a value or "not available", each with the wording the UI shows: "answer in the terminal", "Locked out; process still running", "held (advisory)" and the spec's advisory banner sentence for `advisory_only`.
+  - Check every escalation state transition names its trigger and its audit entry.
+  - Check each clause of M2 exit criterion 1 maps to a spec statement and a draft test name: a blocked merge review answers 409 with its own code and the blockers; an override with a blank note answers 422; a stale SHA answers 409 `HEAD_SHA_MISMATCH` and the same key replays it; a fleet freeze shows in the control poll, writes an audit row, survives a restart and is released by resume; one warning at 80 percent of the cap; at the cap a pause, `budget_exceeded` and exactly one `blocked` escalation; a null cap never triggers.
+  - Check each spike-dependent statement names its spike and its fallback. Expected rows: whether a PreToolUse deny together with `continue: false` ends the turn, and hold-then-stop (S4; fallback: stop at the batch boundary and block the next prompt; the hooks reference documents that `continue: false` stops Claude and that a block at PostToolBatch stops the agentic loop); prompt relay (S3; fallback: "not available in V1", and the card says "answer in the terminal"; answering AskUserQuestion is an opt-in per repo and does not wait for S3, M2-59); the cost source (S5; assumption: the labelled transcript estimate; fallback: source `none`, on which the breaker never pauses). The spec does not wait for gate M0-42.
+  - Check every route, type and error code the spec names exists in the frozen contract or is listed as a proposed changelog entry.
+  - Check the coverage table lists every task from M2-03 to M2-23, M2-69, M2-71 and M2-48 to M2-50, and that every statement about Claude Code behaviour cites a finding of `tasks/v1-plan/spec-review.md` or is marked as an assumption.
+  - Check every rule that Scope leaves to the spec has exactly one answer there: among them the match key and the issue rule of the credential, the escalations without a deadline, the cause of `frozen`, `paused` before a stored approval, the order of the SHA checks, a commit after a resolved review, the override and the merge command, the holds that the release route may lift, and one command per covered task.
+- **Acceptance:**
+  - The seven checks pass and their results (who checked, what was read, open gaps) are in `tasks/M2-01/todo.md`. A fresh reviewer (`/qcheck` or the `code-reviewer` subagent) has read the spec against this card before the gate; its findings are fixed or listed.
+  - Each failure path the spec defines has an acceptance criterion with a draft `should_<result>_when_<condition>` name: late resolution, second resolution under another key, key reused with another body, stale SHA, missing SHA, blank override note, wrong principal, second waiter, expired command, a hold released by another actor, a resolution after the deadline, a wait that starts under a hold, a repeat upsert without its credential, a merge review opened by a runner.
+  - The data-loss section names the records (`holds`, `idempotency_keys`, and the `control_commands` and open `escalations` rows that depend on them), what losing each causes (a lost hold releases a freeze with no audit row; a lost key lets a retried approval run twice), how a loss is detected, which steps cannot be undone, and the recovery steps as complete commands.
+  - Recovery evidence: the storage-level steps (a copy or the pre-migration backup of M0-25, restore, row counts before and after) were run once on a throwaway database in a temporary directory, never on `~/.signalbox`; commands and output are in the task notes. The two tables come from migration 0003 (M1-07). A step that needs code not built yet names the test that will prove it, for example `should_keep_holds_and_open_escalations_when_daemon_restarts` in M2-63.
+  - Each ADR has the seven template fields and records the options not taken (ADR-0018: the three options of D-13). It follows `docs/adr/README.md`: Status `Proposed`, gate M2-02 named in Deciders, at most 80 lines, and the README unchanged.
+  - No sentence says that a hold or a kill takes effect "immediately", that a lock-out ends a process, or that an advisory task is enforced (plan section 9).
+  - `git diff --name-only develop...HEAD` lists only `tasks/control-plane/`, the four files in `docs/adr/` and `tasks/M2-01/`, and `make ci` passes.
+- **Verify:** from the repository root:
+  - `ls tasks/control-plane/spec.md docs/adr/0017-*.md docs/adr/0018-*.md docs/adr/0019-*.md docs/adr/0024-*.md`
+  - `git diff --name-only develop...HEAD`
+  - `grep -n -E "\bS[1-5]\b" tasks/control-plane/spec.md`, then read each hit for its fallback.
+  - `grep -n -i "immediately" tasks/control-plane/spec.md` prints nothing, or only quoted spec text marked as amended.
+  - `make ci`
+- **Covers:** none
+- **Resolves:**
+  - V1-01: the lifecycle table, the wait contract and the three nested deadlines, on paper.
+  - V1-04: the two stop meanings, desired and observed control state, the driver contract table, hold precedence, `stopped` against `canceled`.
+  - V1-09: the resolution matrix with `resolvable` and `resolutionChannel`; Notification as a signal only.
+  - V1-10: the capability matrix; Kill as a lock-out; reply only on a pending gate.
+  - V1-12: the poll and acknowledgement contract; the two reserved drivers.
+  - V2-04: the two action shapes, the replay rules and command delivery.
+  - V2-20: the option id on the resolve action, the server-computed gate, and a route that raises a cap.
+  - V3-03: the scheduler tick, liveness, restart grace and health precedence.
+  - V3-12: the loop fingerprint, the reset rule and one escalation per episode.
+  - V3-13: the pin table and the fresh HEAD read.
+  - V3-14: who opens a merge review and what Approve does.
+  - V3-17: holds as rows with a reason, cap precedence and the audited policy routes.
+  - V4-10: the area spec for the control plane, written ahead of the code it governs.
+- **Decisions:**
+  - D-11: default (a): a lapsed gate expires and the hook denies; a short server window with a client loop; the installer writes a 300 s timeout on gating events, and it is not configurable in V1. The Claude-dependent parts are final at M2-41.
+  - D-12: default (a): "stop turn" for repo and fleet freezes and budget breaches, "hold, then stop" for a single-task pause, both resting on spike S4 with a fallback; Kill is a lock-out; reply only on a pending gate; answering AskUserQuestion is an opt-in per repo; no repo or fleet kill.
+  - D-13: default (A): the client sends the SHA it reviewed, and the server compares it with the pin and with a fresh HEAD; tool-call approvals are pinned to the call; the daemon or the operator opens merge reviews, and a runner cannot; Approve is a recorded verdict.
+  - D-14: default (a): required means GitHub-required plus the repo's list; absence is `missing`; runner-reported checks do not satisfy the gate; `running` blocks; a skipped required check is neutral.
+  - D-15: default (a): a labelled transcript estimate; the breaker may pause on an estimate and never on `none`; the cap is the task value, else the repo's task cap; loops are flagged at 3 failures without a pause; the daily budget is deferred.
+- **Size:** L (the letter rates the effort: a document task has no production code and no tests; its Markdown is reported in the task notes). Split point: if the spec is too long for one review, the policy part (scheduler, thresholds, health precedence, loop fingerprint, budget rules, policy routes) and ADR-0019 move to a follow-up docs branch as `tasks/control-plane/policy.md` under the next free M2 id, and gate M2-02 waits for both branches.
+- **New dependencies:** none
+
+### M2-02 · Gate: approve the control-plane spec
+
+- **Goal:** The owner's approval of `tasks/control-plane/spec.md`, the answers to D-13, D-14 and D-15 and to the parts of D-11 and D-12 that do not depend on Claude Code, and the explicit request for the CI task M2-65 are on record, so that control-plane code (M2-03 to M2-23, M2-69 and M2-71), the hook spec (M2-39) and M2-65 may start.
+- **Risk:** high — approves a spec for authentication, permissions, persisted data and public interfaces. The gate changes no code, so it has no `tasks/M2-02/spec.md` of its own: the spec under approval is the area spec `tasks/control-plane/spec.md` from M2-01, and this gate is where it is approved.
+- **Depends on:** M2-01
+- **Unblocks:** M2-04, M2-03, M2-39, M2-65
+- **Parallel:** no. The branch touches the single-writer file `tasks/v1-plan/todo.md` (the record) and the status of four decision records; merge `develop` in before review.
+- **Scope:**
+  - Who acts: the owner approves and decides. An agent only records the outcome. No agent message, review result or passing check counts as the approval.
+  - The owner approves `tasks/control-plane/spec.md`, with ADR-0017, ADR-0018, ADR-0019 and ADR-0024, as the binding spec for M2-03, M2-05 to M2-18, M2-20, M2-21, M2-23, M2-71 and the control side of M2-48 to M2-50.
+  - A person confirms the recovery plan in the spec's data-loss section: the records at risk (`holds`, `idempotency_keys`), how a loss is detected, and the recovery steps, with the disposable-copy run recorded in `tasks/M2-01/todo.md` in hand. The approval of the spec does not include this confirmation.
+  - The owner answers, or accepts the default for, D-13, D-14 and D-15 (defaults under Decisions) and the Claude-independent parts of D-11 (a lapsed gate expires and is never approved; a short server wait window with a client loop) and D-12 (two stop meanings; Kill is a single-task lock-out; no repo or fleet kill; reply only on a pending gate; freeze reasons from presets plus optional text). What the hook prints at expiry, the fail mode, the turn-stop output, prompt relay and the cost-source confirmation wait for gate M2-41 and the spike evidence.
+  - The owner explicitly requests the CI task M2-65 (a `cross` job, a scheduled macOS job, `make release-check`). M2-65 changes CI behaviour, and its card requires this request before it starts.
+  - Where it is recorded: `tasks/v1-plan/todo.md`, on this branch. The agent writes the date, the owner's words in quotes, and one line each for: spec approved; recovery plan confirmed, or open as a Needs decision note; D-11 (part), D-12 (part), D-13, D-14 and D-15, each with the answer or "default accepted"; M2-65 requested. It marks the M2-02 line and updates "Resuming From Here". It sets the Status line of ADR-0017, ADR-0018, ADR-0019 and ADR-0024 to `Accepted`; their Deciders line already names this gate (`docs/adr/README.md`). An answer that differs from a default is written into the spec before M2-03 or M2-04 starts; this branch holds nothing but the record and the four statuses, so that edit goes on its own docs branch under the next free M2 id.
+  - The mark: `[~]` when the record exists and the recovery plan is not confirmed yet. The record names the open part and the tasks it opens: M2-03, M2-04, M2-39 and M2-65, and the later tasks of this milestone as their own dependencies are met. The mark is `[x]` once a person has confirmed the plan.
+  - Branch: `docs/gate-control-plane-spec`
+- **Out of scope:**
+  - Writing or correcting the spec and the ADRs: M2-01. A defect found at the gate goes back to that branch or to a follow-up docs branch, not into this one.
+  - The hook and installer specs, the installer recovery plan, D-10, D-16 and the Claude-dependent parts of D-11, D-12 and D-15: gate M2-41.
+  - The CI change itself: M2-65. Branch protection and required checks: gate M0-43.
+  - Pushing, opening a pull request and merging into `main`: not part of this gate; each needs the owner's word.
+  - Any edit to `AGENTS.md`, `CLAUDE.md` or `.claude/`.
+- **Tests first:** checks, since a gate has no code:
+  - Check the approval and each decision answer are recorded with the date and the owner's words.
+  - Check the explicit request for M2-65 is recorded.
+  - Check the confirmation of the recovery plan is recorded in the words of the person, or as an open Needs decision note.
+  - Check no task from M2-03 to M2-23 starts before the record exists: no branch and no `tasks/<task-id>/` folder for them is older than the record's commit.
+  - Check the work behind the approval exists before the record is written: the checks of M2-01 passed, a fresh reviewer read the spec, and the recovery steps were run on a disposable copy.
+  - Check the branch diff holds only `tasks/v1-plan/todo.md` and the Status line of the four decision records.
+- **Acceptance:**
+  - Standing approval (plan section 1; the reading is the session's, not the owner's words). The owner's sentence of 2026-12-26 already covers what is only an approval at this gate: the spec approval, the recommended defaults of D-11 to D-15, the explicit request for M2-65 and the local commit of the record. It does not confirm the recovery plan. The record quotes that sentence with its date and marks each item "accepted under the standing approval of 2026-12-26".
+  - What it does not cover: the confirmation of the recovery plan; an answer that differs from a default; pushing, a pull request or a merge into `main`; and the work behind the approval, which the check of that work above proves first.
+  - What still needs a person: the confirmation of the recovery plan, a non-default answer, and a narrowed or withdrawn approval. While every default is accepted and the standing approval stands, writing the record needs no new message from the owner.
+  - Recovery plan: until a person has confirmed it in their own words, the record holds a Needs decision note with the evidence, local work on the control plane continues, and no merge into `main` is suggested.
+  - If the owner narrows or withdraws the standing approval, or asks to read the spec first, the gate stays open with a Needs decision note in `tasks/v1-plan/todo.md`. M2-03 to M2-23, M2-39, M2-65, M2-69 and M2-71 wait; M2-24 and M2-25 do not depend on the gate and continue.
+  - After the record is merged into `develop`, `tasks/v1-plan/todo.md` shows M2-02 marked `[~]` or `[x]` by the rule above and names M2-04, and then M2-03, as next.
+- **Verify:** from the repository root:
+  - `grep -n "M2-02" tasks/v1-plan/todo.md` shows the dated record and the marked line.
+  - `git diff --name-only develop...HEAD` prints only `tasks/v1-plan/todo.md` and the files of ADR-0017, ADR-0018, ADR-0019 and ADR-0024.
+  - `grep -H "^- Status:" docs/adr/0017-*.md docs/adr/0018-*.md docs/adr/0019-*.md docs/adr/0024-*.md` prints `Accepted` four times.
+  - `git branch --list "feat/operator-session" "feat/local-socket" "docs/spec-claude-hook" "ci/cross-builds"` prints nothing before the record is committed (the branches of M2-03, M2-04, M2-39 and M2-65).
+- **Covers:** none
+- **Resolves:** V4-10 (the approval step for the control-plane area spec, ahead of the code it governs)
+- **Decisions:**
+  - D-11: default (a), the part that needs no spike: a lapsed gate expires and is never approved; the server wait window is short and the client loops.
+  - D-12: default (a), the part that needs no spike: "stop turn" and "hold" are properties of a hold; Kill is a single-task lock-out; reply only on a pending gate.
+  - D-13: default (A): the client sends the SHA it reviewed, and the server compares it with the pin and with a fresh HEAD; tool-call approvals are pinned to the call; Approve on a merge review is a recorded verdict.
+  - D-14: default (a): absence is `missing`; runner-reported checks do not satisfy the gate; `running` blocks; a skipped required check is neutral.
+  - D-15: default (a): the breaker may pause on a labelled estimate and never on `none`; the cap is the task value, else the repo's task cap; loops are flagged at 3 failures without a pause.
+- **Size:** S (the letter rates the effort: about 25 lines in `tasks/v1-plan/todo.md` and four status lines; no production code and no tests)
+- **New dependencies:** none
+
+### M2-04 · Add the Unix socket listener for local clients
+
+- **Goal:** The daemon serves local clients on a Unix socket inside its owner-only data directory, and the CLI reaches the daemon only through that socket, so that a process squatting on the TCP port can neither receive local traffic nor answer it.
+- **Risk:** high — a second network surface with its own permission check; works under `tasks/security-baseline/spec.md` (approved at gate M0-18). Write `tasks/M2-04/spec.md` before code: it links that area spec and the socket section of `tasks/control-plane/spec.md` (approved at gate M2-02, which this task also waits for) and repeats this card's scope, acceptance criteria and verification steps. An independent review runs, and its blocking findings are closed, before the branch is merged into `develop`.
+- **Depends on:** M2-02, M0-23, M0-28, M1-17, M1-44
+- **Unblocks:** M2-03, M2-05, M2-23, M2-44, M2-45, M2-62
+- **Parallel:** M2-24. Single-writer files this task touches: the `internal/cli` command table (`cli.Run` gains a standard input; no row changes), the files of `repo add`, `repo list` and `status` (their transport) and the `serve` start-up code. M2-03 follows this task and edits the last one too.
+- **Scope:**
+  - Listener: `internal/api` serves the same handler chain on a second listener, a Unix stream socket whose path `internal/datadir` returns, inside the 0700 data directory. `serve` creates it after the instance lock is held and before the runtime file is written. A stale socket file left by a crash is replaced only while holding the instance lock; the socket is removed on shutdown. A data directory path too long for a socket address fails at start with a clear message (the platform limit is not in the review: unverified, measured in this task).
+  - Peer check: on accept the daemon reads the peer's user where the platform exposes it and closes a connection from another user before it reads a request. Where the platform does not expose it, the directory mode is the control and the documentation says so. The plan names no file for it: write the statement into the listener's package documentation and `tasks/M2-04/spec.md`, and keep the per-target table in the task notes for the operator guide (M2-66). Which targets expose the peer user through the standard library is unverified (plan section 10, peer credentials on macOS); this task settles it per target and adds no module.
+  - Channel: a request that arrives on the socket carries the channel `local_socket` in its context, set from the listener and never from a header. The operator session, which M2-03 adds next, is a browser credential for TCP; a socket request does not need it. The M0-29 request checks still run; the Host value that socket requests carry comes from the security-baseline spec.
+  - `internal/client`: the one transport for the CLI and, from M2-44, the hook. It speaks HTTP over the socket only, with a connect timeout, and has no fallback to a TCP port. Before dialling it checks that the socket is owned by the current user (finding V1-23). An absent socket or a refused connection is a typed "daemon not running" error, also when something listens on the TCP port.
+  - CLI: `repo add`, `repo list` and `status` move from the address resolver to `internal/client`. Only the transport changes: they already find the daemon through `--data-dir` or `SIGNALBOX_HOME` (M1-17, M1-44), and the same data directory now gives the socket path. Their output, flags and exit codes do not change: 0, or 1 with the "daemon not running" message. The TCP default leaves the address resolver, because no command dials TCP any more.
+  - Standard input: `cli.Run` takes a reader for standard input next to its two writers, and `cmd/signalbox/main.go` passes the real one. No command of this task reads it; the hook (M2-44), the installer (M2-57) and purge (M2-62) do.
+  - Branch: `feat/local-socket`
+- **Out of scope:**
+  - Principals and access classes for socket requests (`cli`, and ingest on the hook channel): M2-05.
+  - The hook command's use of the client, its connect timeout and its failure policy: M2-44. The hook endpoint, served on the socket only: M2-45.
+  - `signalbox freeze` and `resume`: M2-23. `backup` and `purge`: M2-62.
+  - Authenticating the daemon over TCP with a shared secret (the alternative in finding V1-23): not built; the socket replaces it.
+  - The TCP listener, its Host allow-list and the browser URL: unchanged. Native Windows: not a target.
+- **Tests first:**
+  - integration, `internal/api`: `should_create_socket_inside_owner_only_directory_when_daemon_starts`.
+  - integration, `internal/api`: `should_refuse_request_when_peer_user_differs_from_daemon_user`. The peer reader is injected, so the test needs no second account; on a target without the call the test asserts the documented fallback and is not skipped.
+  - integration, `internal/client`: `should_fail_with_daemon_not_running_when_socket_is_absent_and_a_port_is_open`. A decoy HTTP server on an ephemeral port, named in a runtime file, receives no request.
+  - integration, `internal/api`: `should_replace_stale_socket_when_instance_lock_is_acquired`.
+  - integration, `internal/api`: `should_not_unlink_live_socket_when_second_instance_fails_on_the_lock`.
+  - integration, `internal/api`: `should_mark_channel_local_socket_when_request_arrives_over_the_socket`. A TCP request that sends a header claiming the channel does not get it.
+  - integration, built binary: `should_serve_status_command_when_only_the_socket_is_reachable`. The runtime file names a dead port and `signalbox status` still exits 0.
+  - integration, `internal/api`: `should_remove_socket_when_shutdown_completes`.
+  - unit, `internal/client`: `should_refuse_to_dial_when_socket_is_owned_by_another_user` (the ownership reader is injected).
+  - unit, `internal/client`: `should_fail_when_client_package_can_dial_tcp`, a source scan for a TCP dial or a use of the address resolver in `internal/client` and the three commands.
+  - unit, `internal/cli`: `should_pass_standard_input_to_the_command_when_run_is_given_a_reader`.
+- **Acceptance:**
+  - With the daemon running, `repo add`, `repo list` and `status` succeed over the socket alone. With it stopped they exit 1 with the unchanged "daemon not running" message, also while another process listens on the default port. The M1-17 and M1-44 exit-code tests pass unchanged; they use an empty temporary data directory.
+  - Recovery: after a killed daemon the next start replaces the stale socket and serves, with no manual step. A second `serve` fails on the lock and leaves the live socket in place.
+  - `tasks/M2-04/todo.md` holds a table per target (linux and darwin, amd64 and arm64): peer user read or "directory mode only", with the evidence. A darwin row with no local run says "not verified" until the scheduled macOS job of M2-65 runs.
+  - The package builds for all four targets with cgo off, and `go.mod` is unchanged. If a target can read the peer user only through a new module, that target uses the directory mode; a new module needs the owner's approval first and would block the task.
+  - Every test uses a temporary data directory and port 0. If the temporary path is too long for a socket address on a platform, the test helper picks a shorter temporary root; it never falls back to `~/.signalbox`.
+  - `make ci` passes.
+- **Verify:** from the repository root:
+  - `go test -race -tags=integration ./internal/api/... ./internal/client/... ./internal/cli/... ./internal/datadir/...`
+  - `for t in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64; do GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 go build ./... || break; done`
+  - `git diff --stat develop...HEAD -- go.mod go.sum` prints nothing.
+  - `make ci`
+- **Covers:** none
+- **Resolves:** V1-23 (the transport: a socket in a 0700 directory, peer and owner checks, no TCP fallback; the busy-port failure and the runtime file were M0-23 and M0-35); V2-22 (how the CLI and the hook find the daemon: one client package and a socket path from the data directory, guarded by the instance lock)
+- **Decisions:** D-09: default (a): the cooperative-agent threat model. The socket keeps out other users and a port squatter; it is not a boundary against a process that runs as the same user.
+- **Size:** M (production code about 200 lines: listener and peer check 110, client 60, commands and standard input 30; tests about 400 lines). Split point: the switch of the three commands moves to a follow-up branch, which must be merged before M2-03.
+- **New dependencies:** none (standard library only; `go.mod` does not change)
+
+### M2-03 · Add the operator session
+
+- **Goal:** Every `/api` route except the meta endpoint answers only a browser that holds the operator session, on every bind address, so that reaching the port (from a web page, a tunnel or another local account) is no longer enough to approve a tool call or read a diff.
+- **Risk:** high — authentication; works under `tasks/security-baseline/spec.md` (approved at gate M0-18) and `tasks/control-plane/spec.md` (approved at gate M2-02). Write `tasks/M2-03/spec.md` before code: it links both area specs and repeats this card's scope, acceptance criteria and verification steps. An independent review runs, and its blocking findings are closed, before the branch is merged into `develop`.
+- **Depends on:** M2-02, M0-29, M0-23, M2-04, M0-35, M0-40, M1-35
+- **Unblocks:** M2-05, M2-26
+- **Parallel:** M2-24. Single-writer files this task touches: `internal/api/routes.go` (the exchange row and the row that issues a new link), the `internal/cli` command table (the command that prints a new link) and the `serve` start-up code (its output).
+- **Scope:**
+  - One-time URL: when `serve` starts outside simulate mode it creates a single-use token with `crypto/rand` and prints one line with the URL on standard output, after the line that reports the listening address (M0-35). The URL uses the literal loopback address (finding V1-23). The token lives in memory only: never on disk, never in a log.
+  - A new link without a restart: a command over the local socket (M2-04) asks the daemon for a fresh one-time URL and prints it, for a second browser or cleared cookies. Its name is in the control-plane spec. The route behind it answers only a request that arrived on the socket, and a new link ends no existing session.
+  - Exchange: opening the URL exchanges the token for the session cookie, set `HttpOnly` and `SameSite=Strict`; the token is dead after its first use. A used, unknown or malformed token gets the unauthenticated code and no cookie. Cookie name, path and lifetime, the number of live sessions, and the route row come from `tasks/security-baseline/spec.md` and the frozen route table; a missing row is added with an entry in `tasks/wire-contract-v1/CHANGELOG.md`.
+  - Storage: only a hash of the session secret is stored (SHA-256 of a random secret, unless the area spec names another), in a 0600 file in the data directory, written through a temporary file and a rename by `internal/datadir`. Comparison is constant-time. A missing, damaged or unreadable file means no session is valid; it never means open access.
+  - Enforcement: session middleware in `internal/api`, after the request checks of M0-29. Every `/api` route except `GET /api/v1/meta` requires the session on every bind, including `GET /api/v1/stream`. A request on the local socket needs none (M2-04). A missing or wrong session gets the catalogue's unauthenticated code in the JSON envelope. The exchange route and the embedded UI files need no session. All routes registered at this point are operator class; ingest routes arrive after M2-05, which turns this check into one per access class. The M0-29 checks still refuse a cross-site request that carries a valid cookie, because other loopback ports are same-site (finding V1-06).
+  - Simulate mode: no token is printed and no session is required; `GET /api/v1/meta` says that no credential is needed. If the frozen meta type has no field for that, add it with a changelog entry.
+  - Web: a designed "open the link from your terminal" page in `web/src/`, shown when a session-protected read answers with the unauthenticated code. It says where the link is printed and that it works once. Add an `unauthenticated` state to the connection state machine of M1-35, so the stream client stops retrying. Whether a failed `EventSource` exposes its status code is unverified; this task settles it, and if it does not, the page learns the state from one `fetch` of a protected read. Wiring every API call to this page is M2-26.
+  - Branch: `feat/operator-session`
+- **Out of scope:**
+  - The Unix socket and the move of the earlier commands to it: M2-04. Principals, access classes and the `cli` and ingest callers: M2-05.
+  - The typed API client that maps every error code: M2-26.
+  - LAN mode, bearer tokens and scopes: M3-05. `--lan` and `--bind` stay rejected.
+  - The request floor (Host, fetch-metadata, Origin, content type, response headers): M0-29, unchanged.
+- **Tests first:**
+  - integration, `internal/api`: `should_set_http_only_same_site_strict_cookie_when_one_time_token_is_exchanged`.
+  - integration, `internal/api`: `should_refuse_one_time_token_when_it_is_used_twice`.
+  - integration, built binary: `should_print_a_new_one_time_url_when_the_operator_asks_over_the_socket`. The printed link works once, and the first session stays valid.
+  - integration, `internal/api`: `should_refuse_to_issue_a_link_when_request_arrives_over_tcp`.
+  - integration, `internal/api`: `should_return_unauthenticated_when_operator_route_has_no_session`. A table over every operator row of the route table, with no cookie, a wrong cookie and a malformed one; the same table proves that `GET /api/v1/meta` answers without a session.
+  - integration, `internal/api`: `should_return_unauthenticated_when_stream_is_opened_without_session`.
+  - integration, `internal/datadir`: `should_store_only_a_hash_when_session_is_created`. The session file and the log file hold neither the token nor the secret, and the file mode is 0600 under a permissive umask.
+  - integration, `internal/api`: `should_report_no_credential_needed_when_mode_is_simulate`.
+  - integration, `internal/api`: `should_keep_session_valid_when_daemon_restarts`.
+  - integration, `internal/api`: `should_reject_every_cookie_when_session_file_is_missing_or_damaged`.
+  - integration, `internal/api`: `should_refuse_cross_site_request_when_it_carries_a_valid_session`.
+  - integration, under `-race`, `internal/api`: `should_accept_exactly_one_exchange_when_same_token_is_used_concurrently`.
+  - web unit, `web/src/`: `should_move_to_unauthenticated_when_protected_read_returns_the_unauthenticated_code` and `should_stop_stream_retries_when_state_is_unauthenticated`.
+- **Acceptance:**
+  - A daemon started without `--simulate` prints exactly one one-time URL line per start; a simulate start prints none. The new command prints one more link, and exits 1 with the "daemon not running" message when no daemon runs. After the exchange an operator read succeeds with the cookie and fails without it.
+  - The unauthenticated table test reads the route table, so a route added later is covered without a new test.
+  - Recovery: removing the session file while the daemon is stopped ends every session and loses nothing else; the next start prints a new link. `should_reject_every_cookie_when_session_file_is_missing_or_damaged` proves the fail-closed half.
+  - Earlier integration tests that call operator routes keep every assertion and obtain a session through one shared fixture helper that performs the exchange. No flag, environment variable or build tag disables the check in the product.
+  - Ordering: `repo add`, `repo list` and `status` use the socket since M2-04, so they keep working once the session is required on TCP, and their tests pass unchanged. The CLI gets no exemption from the session on TCP.
+  - The page is a React component and outside the Vitest tier. Its rendering is checked once by hand against a daemon started with `--port 0` and a temporary `--data-dir`, and the result is in `tasks/M2-03/todo.md`. The e2e harness runs simulate mode only, so no browser test covers live mode; list this as a gap.
+  - `make ci` passes; the simulate-mode e2e suite passes unchanged.
+- **Verify:** from the repository root:
+  - `go test -race -tags=integration ./internal/api/... ./internal/datadir/... ./internal/cli/...`
+  - `make web-test`
+  - `make web`, then `go run ./cmd/signalbox serve --port 0 --data-dir "$(mktemp -d)"`: open the printed link once, then a second time, and read the page in a fresh browser profile.
+  - `make ci`
+- **Covers:** RA-052, RA-144
+- **Resolves:** V1-06 (the Milestone 2 half: an operator session that does not depend on the bind address, a one-time URL, a hashed secret in a 0600 file, and the unauthenticated state in the UI; the request floor was M0-29)
+- **Decisions:** D-09: default (a): an always-on operator session on every bind from M2, under the cooperative-agent threat model; it does not keep out a process that runs as the same user.
+- **Size:** M (production code about 240 lines: Go 180, web 60; tests about 480 lines). Split point: the web page and its state move to a follow-up branch under the next free M2 id.
+- **New dependencies:** none (standard library `crypto/rand`, `crypto/sha256` and `crypto/subtle` only)
+
+### M2-05 · Enforce capability classes and server-derived actors
+
+- **Goal:** Every request has exactly one principal, each route admits only the principals its access class allows, and the actor and channel on actions and audit rows come from that principal, so that a runner or hook credential cannot make operator decisions and no caller can tell the audit log who acted.
+- **Risk:** high — permissions on every route; works under `tasks/security-baseline/spec.md` (approved at gate M0-18) and `tasks/control-plane/spec.md` (approved at gate M2-02). Write `tasks/M2-05/spec.md` before code: it links both area specs and repeats this card's scope, acceptance criteria and verification steps. An independent review runs, and its blocking findings are closed, before the branch is merged into `develop`.
+- **Depends on:** M2-03, M2-04, M1-04, M1-10
+- **Unblocks:** M2-06, M2-10, M2-45, M3-05
+- **Parallel:** M2-24, M2-26. It touches no single-writer file. It reads the access class column of `internal/api/routes.go` (present since M1-03) and changes no row; a row that needs a different class is a contract change with a changelog entry.
+- **Scope:**
+  - Principal middleware in `internal/api`, after the M0-29 request checks. It gives each request one principal and puts it in the request context: operator (the session cookie of M2-03), `cli` (the request arrived on the local socket of M2-04), ingest (a valid per-task ingest credential, or the hook channel on the socket) or simulate (the daemon runs in simulate mode). How a socket request is told apart as `cli` or as the hook channel, and which principal wins when two could apply, is the rule in `tasks/control-plane/spec.md`.
+  - One enforcement point: a wrapper applied where the route table is registered reads each row's access class (public-meta, operator, ingest, simulate-only) and admits only the principals the area spec allows for it. The wrong class gets the catalogue's forbidden code, and a request with no principal gets the unauthenticated code. No handler checks access itself.
+  - Server-set actor and channel: the principal supplies both for actions and for `store.Audit().Append`; nothing else does. Operator request types carry no `actor` and no `timestamp` field, so the strict decoder of M1-04 answers a body that has either with the validation code and the field names. This drops the `actor` and `timestamp` fields of the spec's action shape (spec lines 269 to 270).
+  - Ingest credential verifier: it takes the presented credential, finds its stored hash with a constant-time comparison and returns the task it is bound to. A task-scoped ingest route compares that task with the task in its path or body. The hash is in the table `ingest_credentials` (task, client key, hash) of migration 0003 (M1-07). The credential is issued by M2-06; tests here create one through the same hash helper. A first upsert and an escalation without a task have no credential yet: what admits them is the rule of the control-plane spec, and the access table test below states the expected answer for them.
+  - Fail closed: an error while resolving a principal (an unreadable session file, a failed store read) refuses the request with the internal-error code and never admits it.
+  - Branch: `feat/capability-classes`
+- **Out of scope:**
+  - The session and the socket themselves: M2-03, M2-04. Issuing the ingest credential: M2-06.
+  - The hook endpoint: M2-45. This task defines the hook-channel principal and tests it on a stand-in route.
+  - The other parts of finding V1-05: the self-protection rows of the risk policy (M2-47), the enforcement badge (M2-51), bypass detection (M2-52) and the limits in the operator guide (M2-66).
+  - Audit triggers and the append API: M1-06, M1-10. Audit rows for refused actions: M2-10.
+  - LAN mode with scopes: M3-05.
+- **Tests first:**
+  - integration (security suite), `internal/api`: `should_return_forbidden_when_ingest_principal_calls_an_operator_route`. A table over every operator row.
+  - integration (security suite), `internal/api`: `should_return_unauthenticated_when_operator_route_is_called_without_any_principal_on_tcp`. It is the same answer as in the M2-03 test, which stays unchanged.
+  - integration, `internal/api`: `should_set_actor_from_principal_when_body_supplies_another_actor`. An ingest-class request, whose decoder tolerates unknown fields: the field is counted and ignored, and the stored actor is the principal's.
+  - integration, `internal/api`: `should_reject_request_when_body_contains_actor_or_timestamp_fields`. An operator request, strict decoding.
+  - unit, `internal/api`: `should_fail_when_a_route_row_has_no_enforced_access_class`.
+  - integration (security suite), `internal/api`: `should_reject_ingest_call_when_credential_belongs_to_another_task`.
+  - integration, `internal/api`: `should_refuse_ingest_route_when_credential_is_unknown_or_malformed`.
+  - integration, `internal/api`: `should_not_grant_cli_principal_when_tcp_request_claims_the_socket_channel`.
+  - integration, `internal/api`: `should_record_actor_and_channel_in_audit_when_repo_is_registered_from_browser_and_from_cli`. It uses the audited route of M1-17 from both channels.
+  - integration, `internal/api`: `should_admit_simulate_principal_to_operator_routes_when_mode_is_simulate`.
+- **Acceptance:**
+  - One table test walks the route table: for each row and each principal (none, operator, `cli`, ingest for its own task, ingest for another task, simulate) it asserts admit or the expected code. A row with no expectation fails the test, so a later route cannot skip the check.
+  - A source scan finds reads of the session cookie, the ingest credential and the channel only in the middleware files of `internal/api`.
+  - No flag, environment variable or build tag turns the check off in the product. Earlier integration tests reach operator routes through the session helper of M2-03 or the socket client of M2-04.
+  - If a frozen operator request type still has an `actor` or `timestamp` field, removing it is a contract change: a changelog entry, regenerated types and a green `make gen-check`.
+  - The simulate-mode e2e suite passes unchanged, and `make ci` passes.
+- **Verify:** from the repository root:
+  - `go test -race -tags=integration ./internal/api/...`
+  - `make gen-check`
+  - `make e2e`
+  - `make ci`
+- **Covers:** RA-052, RA-125
+- **Resolves:** V1-05 (two capability classes enforced on the server, actor and channel set by the server, the ingest credential bound to its task; the threat-model text was M0-14 and the tamper evidence is M2-51 and M2-52); V2-18 (actor and time are set by the server and a body cannot supply them; the triggers and the append API were M1-06 and M1-10)
+- **Decisions:** D-09: default (a): the cooperative-agent threat model with capability classes for operator and ingest. The classes guard against mistakes and over-reach, not against a process that runs as the same user.
+- **Size:** M (production code about 200 lines: middleware and principal type 150, credential verifier 50; tests about 400 lines). Split point: the verifier moves to a follow-up branch ahead of M2-06.
+- **New dependencies:** none
+
+### M2-06 · Implement task upsert and heartbeat ingest
+
+- **Goal:** An external runner can register a task and report progress over HTTP through the one ingest service, and can set only the fields a runner owns, so that a script or another harness appears on the board without being able to claim control, health or enforcement state.
+- **Risk:** high — public interface and persisted data from external runners; works under `tasks/control-plane/spec.md` (approved at gate M2-02). Write `tasks/M2-06/spec.md` before code: it links that area spec and the field-ownership table of `tasks/wire-contract-v1/spec.md` (approved at gate M0-18) and repeats this card's scope, acceptance criteria and verification steps. An independent review runs, and its blocking findings are closed, before the branch is merged into `develop`.
+- **Depends on:** M2-05, M1-04, M1-09, M1-48, M1-49
+- **Unblocks:** M2-07, M3-04
+- **Parallel:** M2-24, M2-26. Single-writer files this task touches: `internal/api/routes.go` (registers two rows already listed) and the public methods of `internal/ingest`. M2-07 changes the same two code files next; the two do not run side by side.
+- **Scope:**
+  - Routes, ingest class, with the runner decoder of M1-04 and the body limit of the route row: `POST /api/v1/tasks/upsert` and `POST /api/v1/tasks/{id}/heartbeat`. The handlers decode, call `internal/ingest` and encode; request and answer types are the frozen ones of M1-02. In simulate mode both keep the refusal of M1-31.
+  - Upsert, for a registered repo: find the card by the match key of the control-plane spec (repo id plus worktree id or branch, else the client key), or create it through `ingest.UpsertTask` with a server-made id and source `api`. A runner in a linked worktree normally meets the card that a collector made (M1-18) and attaches to it. The call also records the runner's session through `ingest.UpsertSession` (source `api`, keyed by the harness session id, else by the client key), so that the stale rule of M2-18 covers it. A repeat updates runner-owned fields only and creates no second card.
+  - Ingest credential: issued on the first upsert of each task and client key, also when the card already existed, and returned once, in that answer. It is random (`crypto/rand`) and stored as a hash in `ingest_credentials` (migration 0003, M1-07; requirement RA-144). A repeat with the same client key must present it and is refused without it. What admits a first call, which has no credential yet, is the rule of the control-plane spec.
+  - Field ownership: enforce the ownership table. The request type has no server-owned field and the tolerant decoder would only count one, so add an explicit check: a body that sets a field owned by the daemon or a collector is rejected with the validation code naming the field (for example control, health, the conflict list, open escalations, heartbeat time, the budget cap, collector-derived checks; the table is the authority). A runner may report `queued`, `working` or `failed`. A report is an event for `ApplyLifecycle` (M1-48), which decides the stage by the lifecycle table; no code here writes a stage. Any other stage is rejected.
+  - Refusals that store nothing: a task for an unregistered repo gets the code that tells the caller to register it, with a hint that names `signalbox repo add`; an enforcement mode above `advisory_only` is refused by name. `webhook` and `process_signal` are reserved (M3-14), and `enforced_hook` is derived by the server from a live hook session (M2-17).
+  - Heartbeat, through `ingest.Heartbeat`: current step, last action, the four token classes and cost in integer micro-USD, as the M1-02 type defines them. Counters are cumulative: equal values are accepted, so a retried heartbeat is harmless; a lower value is rejected with the validation code naming the counter. Spend is stored as a spend event with provenance `runner_reported` (table `spend_events`, M1-07). The liveness time is the server's. An accepted heartbeat marks the turn of the runner's session as running, through `ApplyLifecycle`; `lifecycle.md` says what ends it. The heartbeat carries no head SHA, because the daemon reads HEAD itself. Text is redacted by the ingest service before the write, and the composed card is published (M1-49).
+  - Branch: `feat/ingest-tasks-heartbeats`
+- **Out of scope:**
+  - Check and escalation ingest: M2-07. The wait endpoint: M2-09.
+  - The control poll, and what a queued or frozen runner is told: M2-16. Driver labels such as "held (advisory)": M2-17.
+  - Sessions and cards created from hook payloads: M2-45, M2-46. Flagging a runner whose heartbeats stop: M2-18.
+  - Budget rules that read the spend events: M2-20. Transcript cost estimates: M2-53, M2-54.
+  - The JSONL dropbox: M3-07. The `webhook` and `process_signal` drivers: M3-14.
+- **Tests first:**
+  - integration, `internal/api`: `should_return_task_id_and_ingest_credential_when_task_is_created`.
+  - integration, `internal/api`: `should_issue_credential_when_first_runner_upsert_meets_a_collector_card` and `should_keep_one_card_when_collector_and_runner_name_the_same_worktree`.
+  - integration, `internal/api`: `should_refuse_repeat_upsert_when_it_does_not_present_the_credential`.
+  - integration, `internal/api`: `should_keep_collector_fields_when_runner_upserts`.
+  - integration, `internal/api`: `should_reject_upsert_when_runner_sets_a_server_owned_field`. A table over every daemon-owned and collector-owned field of the ownership table.
+  - integration, `internal/api`: `should_refuse_with_register_hint_when_repo_is_not_registered`.
+  - integration, `internal/api`: `should_reject_heartbeat_when_a_cumulative_counter_decreases`. Each of the four token classes and the cost; the stored values stay as they were.
+  - integration, `internal/api`: `should_reject_upsert_when_enforcement_mode_is_webhook_process_signal_or_enforced_hook`.
+  - integration, `internal/api`: `should_record_spend_event_with_runner_reported_provenance_when_heartbeat_carries_cost`.
+  - integration, `internal/api`: `should_update_same_card_when_upsert_repeats_for_the_same_task`.
+  - integration, under `-race`, `internal/api`: `should_create_one_card_when_two_upserts_for_the_same_card_race`. The two callers have different client keys, and each gets a credential.
+  - integration, `internal/ingest`: `should_store_only_a_hash_of_the_ingest_credential_when_it_is_issued`.
+  - integration, `internal/api`: `should_accept_queued_stage_when_runner_reports_it` and `should_move_to_working_when_runner_reports_it`.
+  - integration, `internal/api`: `should_record_session_with_running_turn_when_runner_heartbeat_is_accepted`.
+  - integration, `internal/api`: `should_refuse_heartbeat_and_store_nothing_when_task_id_is_unknown`. Whether the answer is the not-found or the forbidden code is the area spec's rule for a credential that does not match the path.
+- **Acceptance:**
+  - A runner that creates a task, or attaches to a card that a collector made, and sends a heartbeat with its credential sees the card on the stream with the reported step, tokens and cost, labelled `runner_reported`.
+  - After any accepted upsert or heartbeat, the card's control object, health, conflict list, budget cap and collector checks are unchanged (asserted in the ownership table test).
+  - A refused request (unregistered repo, refused mode, server-owned field, lower counter, wrong or missing credential) stores nothing and publishes nothing.
+  - The raw credential appears only in the answer that issued it: not in the database file, not in a log line, not in a later answer.
+  - Text fields of both routes are stored redacted; one route-level case with a secret assembled at run time proves the wiring to the ingest service.
+  - A rejected heartbeat leaves `spend_events` unchanged. The constraint of M1-07 stays as the backstop; the handler check gives the readable error.
+  - No type or route row changes, so `make gen-check` is green; a change that proves necessary gets an entry in `tasks/wire-contract-v1/CHANGELOG.md`. `make ci` passes.
+- **Verify:** from the repository root:
+  - `go test -race -tags=integration ./internal/api/... ./internal/ingest/...`
+  - `make gen-check`
+  - `make ci`
+- **Covers:** RA-002, RA-005, RA-063, RA-066, RA-073, RA-100, RA-151, RA-191, RA-192, RB-160
+- **Resolves:** V2-11 (ownership enforced at the HTTP boundary, on top of the field-scoped updates of M1-48: a runner cannot write daemon-owned or collector-owned fields, and counters are cumulative); V1-12 (the part "reserved drivers are rejected on upsert"; the poll and acknowledgement contract is M2-16); V4-15 (`queued` exists only as a runner-reported stage and V1 has no launcher; the advisory hold on poll is M2-16 and M2-17)
+- **Decisions:**
+  - D-04: default (a): the `webhook` and `process_signal` drivers and the JSONL dropbox are deferred to M3.
+  - D-06: default (a): one card per registered repo, worktree and branch; a task for an unregistered repo is refused with a register hint.
+  - D-15: default (a): runner-reported cost is stored with its provenance; the breaker of M2-20 reads it through `CostSource`.
+- **Size:** L (production code about 320 lines: handlers 110, match key and credential 90, session, lifecycle and ownership checks 120; tests about 650 lines). Split point: the heartbeat route moves to a follow-up branch.
+- **New dependencies:** none
+
+### M2-07 · Implement check and escalation ingest with validation
+
+- **Goal:** A runner can push check results and open escalations over HTTP, and no agent-authored text reaches the operator's screen unless it passed strict validation, so that a one-click approver is not misled by over-long, disguised or off-site content.
+- **Risk:** high — public interface; agent-authored text reaches the operator's screen; works under `tasks/control-plane/spec.md` (approved at gate M2-02) and `tasks/security-baseline/spec.md` (approved at gate M0-18). Write `tasks/M2-07/spec.md` before code: it links both area specs and repeats this card's scope, acceptance criteria and verification steps. An independent review runs, and its blocking findings are closed, before the branch is merged into `develop`.
+- **Depends on:** M2-06, M1-17
+- **Unblocks:** M2-08, M2-19, M3-02, M3-07
+- **Parallel:** M2-24, M2-26. Single-writer files this task touches: `internal/api/routes.go` (registers two rows already listed) and the public methods of `internal/ingest`.
+- **Scope:**
+  - `POST /api/v1/tasks/{id}/checks` (ingest class): validates each check and stores it through `ingest.UpsertChecks` with source `runner`, whatever source the caller names. A runner check does not replace a collector's check of the same name; the two are kept apart by source, so that the merge gate of M2-12 can leave runner checks out (D-14).
+  - `POST /api/v1/escalations` (ingest class): opens through `ingest.OpenEscalation`. Validation rejects with the validation code and the full field list, and never truncates or strips: more than five options; any text over its cap (the caps are the M1-02 constants in `internal/domain`; this task adds no second copy); control characters and direction-override characters, by the code-point list in `tasks/security-baseline/spec.md`; a link that is not https (`url` and `prUrl`; `http:`, `javascript:` and `data:` are all refused); and a pull request link whose host, owner or name differs from the GitHub identity pinned for the task's repository at registration (M1-17). A repo with no GitHub identity accepts no pull request link.
+  - Kinds: a runner cannot open a `merge_review`. The request is rejected with the validation code, which names the kind. Only the daemon opens one, or the operator in a repo without GitHub (M2-13), so the one-review rule and the server-read pin always hold.
+  - Server-derived fields: urgency and risk level are set from the reason by the derivation table the approved specs define; in code it is one table with a row per reason. Values the caller sends are replaced, not trusted.
+  - Idempotent open: a repeat with the same session id and tool call id, or with the same client key, returns the existing escalation unchanged and stores nothing. Two identical opens that race produce one row.
+  - Repo scope: an escalation with a null task id and a repo scope is accepted (finding V3-02). Which ingest principal may open one, since no task credential names a repo, is the rule in `tasks/control-plane/spec.md`.
+  - Branch: `feat/ingest-checks-escalations`
+- **Out of scope:**
+  - Life after opening (gate deadline, expiry, waiters, `resolvable`, `needs_you`): M2-08. Waiting: M2-09. Resolving: M2-11.
+  - Whether a check satisfies the merge gate: M2-12. Merge reviews, opened by the daemon or the operator: M2-13.
+  - Permission escalations opened by the hook, with request and pin: M2-48. Loop and budget escalations: M2-19, M2-20.
+  - Rendering rules (the verb comes from `action`, the payload is shown, text nodes only): M2-28, M2-29. A label that contradicts its `action` is not a validation error; the UI rule handles it.
+  - Loopback `http:` links, which finding V3-22 would allow: this task rejects every link that is not https.
+- **Tests first:**
+  - integration, `internal/api`: `should_reject_escalation_when_text_contains_direction_override_characters`. A table: each listed code point in each text field.
+  - integration, `internal/api`: `should_reject_escalation_when_a_link_is_not_https`. A table: `http:`, `javascript:`, `data:`, a scheme-relative link, mixed case.
+  - integration, `internal/api`: `should_return_existing_escalation_when_open_repeats_with_same_session_and_tool_call`.
+  - integration, `internal/api`: `should_return_existing_escalation_when_open_repeats_with_same_client_key`.
+  - integration, under `-race`, `internal/api`: `should_open_one_escalation_when_two_identical_opens_race`.
+  - integration, `internal/api`: `should_derive_urgency_and_risk_from_reason_when_caller_supplies_others`. A table over every reason.
+  - integration, `internal/api`: `should_store_runner_check_with_source_runner`.
+  - integration, `internal/api`: `should_keep_collector_check_when_runner_reports_a_check_with_the_same_name`.
+  - integration, `internal/api`: `should_accept_repo_scoped_escalation_when_task_id_is_null`.
+  - integration, `internal/api`: `should_reject_escalation_when_pull_request_link_is_outside_the_task_repository`.
+  - integration, `internal/api`: `should_reject_escalation_when_runner_opens_a_merge_review`.
+  - integration, `internal/api`: `should_reject_and_store_nothing_when_options_exceed_five_or_text_exceeds_its_cap`.
+- **Acceptance:**
+  - Every rejection answers the validation code with every invalid field listed, stores nothing and publishes nothing.
+  - After any accepted ingest call no `merge_review` exists that a runner opened.
+  - Stored text equals the sent text after redaction; no field is shortened or cleaned on the way in.
+  - The stored urgency and risk level equal the derivation table's row for the reason, in every case of the table test.
+  - A check pushed by a runner shows on the card with source `runner` and leaves collector rows as they were.
+  - A push or an open with a credential for another task is refused by the M2-05 check; one case per route proves the wiring.
+  - The cap values are not stated in the plan (trace note on RA-117). They come from the limits on agent-authored text in `tasks/security-baseline/spec.md`, as coded in M1-02. If the two disagree or give none, record a Needs decision note; do not pick a number here.
+  - `make gen-check` and `make ci` pass.
+- **Verify:** from the repository root:
+  - `go test -race -tags=integration ./internal/api/... ./internal/ingest/...`
+  - `make gen-check`
+  - `make ci`
+- **Covers:** RA-002, RA-005, RA-006, RA-063, RA-066, RA-073, RA-094, RA-095, RA-115, RA-116, RA-117, RA-151, RA-193, RA-194, RB-160
+- **Resolves:** V2-04 (the ingest part: a retried open returns the existing escalation, keyed on session id and tool call id or on a client key); V3-02 (urgency and risk derived from the reason; a repo-scoped escalation with a null task id); V3-22 (server validation that rejects and never truncates: option count, text caps, control and direction characters, https-only links, a pull request link bound to the repository; the UI rules are M2-28 and M2-29)
+- **Decisions:** D-09: default (a): runner payloads are decoded tolerantly, agent-authored text has hard limits, and the threat model is the cooperative agent.
+- **Size:** M (production code about 220 lines: handlers 110, validation and derivation 110; tests about 450 lines). Split point: the check route moves to a follow-up branch.
+- **New dependencies:** none
+
+### M2-08 · Implement the escalation lifecycle and the waiter registry
+
+- **Goal:** `internal/escalation` owns the state of every human gate (open, then resolved, or expired with a recorded outcome) and knows whether anything is waiting for the answer, so that a card can never outlive its gate or offer an approval that nobody would receive.
+- **Risk:** high — the state machine behind every human gate; works under `tasks/control-plane/spec.md` (approved at gate M2-02). Write `tasks/M2-08/spec.md` before code: it links that area spec and repeats this card's scope, acceptance criteria and verification steps. An independent review runs, and its blocking findings are closed, before the branch is merged into `develop`.
+- **Depends on:** M2-07
+- **Unblocks:** M2-09, M2-11, M2-15, M2-18
+- **Parallel:** M2-24, M2-26. It touches no single-writer file: it adds no route, migration or wire type. M2-10 may add store queries at the same time, in other files; merge `develop` in before review.
+- **Scope:**
+  - State machine in `internal/escalation`, one table-driven transition function: open, then resolved (approve, reject, reply, override) or expired with an outcome (timeout, waiter_gone, session_ended, superseded, frozen, answered_in_terminal). There is no `overridden` status, and a closed escalation never changes. Each transition writes the timeline or audit entry that the lifecycle table of the area spec names. A resolution that arrives late, or a second one, gets the catalogue's escalation-not-open code with the recorded outcome or resolution and changes nothing.
+  - Deadlines and expiry: only an escalation that a waiting gate opened has a gate deadline, set at open by the area spec's rule. One that the daemon opened (a merge review, a loop or budget item, an awaiting-input item) has a null deadline, never expires by time, and ends by a resolution or by its own end rule. `Resolve` and `Attach` compare the deadline with `internal/clock` inside their own transaction; after it they record the timeout expiry themselves and answer as for a late call. `ExpireDue` sweeps the items that nobody touches; the scheduler tick calls it from M2-18, and tests call it directly. Entry points for the other outcomes: session ended (every open escalation of that session; called by M2-46), superseded (called by M2-13), answered in the terminal (called by M2-59) and frozen (the area spec says what causes it; this task builds and tests the entry point only). An expiry and a concurrent resolution cannot both win.
+  - Waiter registry, in memory: at most one attached waiter per escalation; attach, detach and wake (with the resolution's action, note and actor, or with the expiry outcome). After a detach, a hook-origin escalation with no new waiter within the grace period expires as waiter_gone. For a hook-origin permission `resolvable` is true while a waiter is attached or its grace period runs, so it does not flip between two hook windows. It is false when no waiter has attached since the daemon started, or when the grace has ended: nothing waits for the answer, so it cannot be approved. A change of `resolvable` publishes the escalation.
+  - Resolution matrix: `resolutionFor(kind, reason, origin, harness, waiter)`, one table that a test compares with the table of the area spec. It fills `resolvable`, `resolutionChannel` and the allowed actions of every escalation. An item without a channel, such as awaiting input, is not resolvable and allows no action. M2-11 enforces the result, and the UI shows it (M2-29).
+  - Derived state: the task's open-escalation list and `needs_you` come from this state through the read model of M1-08. The first open escalation sets `needs_you`, the last close clears it, and several open escalations on one task are independent. An open and a close publish the escalation and then the composed card (M1-49), so a live card enters and leaves Needs You at once.
+  - Persistence: state, deadline and outcome are rows in `escalations` (M1-06); the registry is not stored. After a restart the registry is empty and open escalations stay open. Assumption to confirm in the area spec: the grace period starts again at daemon start, so that a hook can re-attach. Each write goes through the commit-and-publish function of M0-32 and never calls the broker directly. The note of a resolution arrives redacted from the service call that took it (M2-11).
+  - Branch: `feat/escalation-lifecycle`
+- **Out of scope:**
+  - The HTTP wait handler and its `pending` and `paused` answers: M2-09. The resolve route, pins and the HEAD check: M2-11.
+  - Applying holds: M2-14, M2-15. The tick that calls expiry in production, and the awaiting-input item after about 60 s idle: M2-18.
+  - The hook's own deadline and what it prints at expiry: M2-44, M2-48. Session-end events from Claude Code: M2-46.
+  - The countdown and the "Gate lapsed" row: M2-28, M2-31.
+  - Restart of a killed daemon with attached waiters: M2-63.
+- **Tests first:**
+  - unit (manual clock), `internal/escalation`: `should_expire_with_timeout_outcome_when_gate_deadline_passes`.
+  - unit, `internal/escalation`: `should_expire_with_waiter_gone_when_waiter_disconnects_past_the_grace_period`. A second case: it stays open when a waiter re-attaches within the grace period.
+  - unit, `internal/escalation`: `should_mark_not_resolvable_when_hook_origin_escalation_has_no_waiter`.
+  - unit (manual clock), `internal/escalation`: `should_stay_resolvable_when_hook_repeats_between_windows`.
+  - unit, `internal/escalation`: `should_match_the_spec_table_when_every_cell_of_the_resolution_matrix_is_evaluated`.
+  - integration (manual clock), `internal/escalation`: `should_never_expire_by_time_when_escalation_has_no_gate_deadline`.
+  - integration (manual clock), `internal/escalation`: `should_refuse_and_expire_when_resolve_arrives_after_deadline_before_the_tick`. A second case: an attach after the deadline.
+  - integration, `internal/escalation`: `should_return_not_open_with_recorded_outcome_when_resolution_arrives_late`.
+  - integration, `internal/escalation`: `should_set_needs_you_when_first_escalation_opens_and_clear_it_when_last_closes`.
+  - integration, `internal/escalation`: `should_publish_card_without_needs_you_when_last_escalation_closes`.
+  - integration, `internal/escalation`: `should_expire_open_escalations_as_session_ended_when_session_ends`.
+  - unit, under `-race`, `internal/escalation`: `should_let_exactly_one_win_when_resolution_and_expiry_race`.
+  - integration, `internal/escalation`: `should_resolve_each_escalation_independently_when_one_task_has_two_open`.
+  - unit, `internal/escalation`: `should_refuse_second_attach_when_a_waiter_is_attached`.
+  - integration, `internal/escalation`: `should_keep_escalation_open_with_its_deadline_when_store_is_reopened`.
+  - unit, `internal/escalation`: `should_match_documented_table_when_go_transition_table_is_rendered` (compared with the lifecycle table in `tasks/control-plane/spec.md`).
+- **Acceptance:**
+  - Every transition of the documented lifecycle table exists in the Go table, and no other does.
+  - An expired escalation has status expired, exactly one outcome and no resolution. It is never stored or published as approved or rejected.
+  - After its deadline an escalation cannot be approved, also when no scheduler runs. An escalation with no deadline is still open after any time on the manual clock.
+  - An attached waiter is woken at once by a resolution and by an expiry, with the values listed under Scope; after the wake the registry holds no entry for it.
+  - No test waits on the real clock, and the package calls neither `time.Now` nor `time.Sleep` (the source scan of M0-03).
+  - Recovery: a failed write leaves the earlier state and publishes nothing. No function of this package removes an escalation row. After the store is reopened, open escalations and their deadlines are as before.
+  - The import test of M0-32 passes: every store write of this package goes through the commit-and-publish function.
+  - `make ci` passes.
+- **Verify:** from the repository root:
+  - `go test -race ./internal/escalation/...`
+  - `go test -race -tags=integration ./internal/escalation/... ./internal/store/...`
+  - `make ci`
+- **Covers:** RA-028, RA-119, RA-120, RA-177, RB-194
+- **Resolves:** V1-01 (the lifecycle table in code, expiry on the injected clock, waiter tracking and the late-resolve answer; the wait contract is M2-09 and the hook deadline M2-44); V3-02 (several open escalations per task, each independent; the open list and `needs_you` derived from them); V3-25 (a gate deadline on every escalation that a waiting gate opened, and an expiry outcome, so a card cannot outlive its gate; the lapsed row is M2-28)
+- **Decisions:** D-11: default (a): a lapsed gate expires and is never approved; the hook turns the expiry into a deny (M2-48).
+- **Size:** L (production code about 340 lines: state machine and expiry 160, resolution matrix 80, registry 100; tests about 680 lines). Split point: the waiter registry moves to a follow-up branch ahead of M2-09.
+- **New dependencies:** none
+
+### M2-09 · Serve the escalation wait endpoint
+
+- **Goal:** A runner or hook waits on an escalation through `GET /api/v1/escalations/{id}/wait` in short server windows and always gets a defined answer (`resolved`, `pending`, `paused` or `expired`), so that a gate survives a daemon restart and never rests on a request that outlives the hook.
+- **Risk:** high — public interface; a long-lived request that gates agent work; works under `tasks/control-plane/spec.md` (approved at gate M2-02). Write `tasks/M2-09/spec.md` before code: it links that area spec and repeats this card's scope, acceptance criteria and verification steps. An independent review runs, and its blocking findings are closed, before the branch is merged into `develop`.
+- **Depends on:** M2-08
+- **Unblocks:** M2-15, M2-38, M2-48, M2-64
+- **Parallel:** M2-10, M2-24. Single-writer files this task touches: `internal/api/routes.go` (registers the wait row already listed). M2-10 adds no route, so the two do not meet there.
+- **Scope:**
+  - Route: `GET /api/v1/escalations/{id}/wait` (ingest class) in `internal/api`, with the request and answer types the route row names. The caller's ingest credential must belong to the escalation's task (M2-05).
+  - Answers: `resolved` with the action, the note and the actor; `pending` when the server window ends; `paused` when a hold applies; `expired` with the recorded outcome. An escalation that is already resolved or expired when the call arrives is answered at once from the stored state. An unknown id gets 404 in the JSON envelope. The client loops on `pending`.
+  - Window: `timeoutSec` is clamped to the server window from the area spec, which is shorter than the hook deadline, which is shorter than the Claude Code hook timeout. An absent value means the window; a value that is not a whole number gets the validation code. The handler waits on the registry of M2-08, a timer from `internal/clock` that fires at the end of the window or at the gate deadline, whichever comes first, the request context, and the long-lived context of M0-28 that shutdown cancels before it drains. At the gate deadline it records the expiry through M2-08 and answers `expired`; it needs no scheduler for that.
+  - Write timeout: a global write timeout ends every long-poll (finding V2-23, verified on Go 1.27.5), so the handler clears its write deadline through `http.NewResponseController` while it waits and sets a bounded one for the final write. The recovery middleware of M0-28 keeps `Unwrap` for this; a response-writer wrapper added since then must keep it too.
+  - One waiter per escalation: a second wait while one is attached is refused, with the code that `routes.md` gives for a second waiter. A client disconnect is reported to the registry as a detach. At daemon shutdown an attached waiter gets the shutting-down code of M0-28, so the client retries.
+  - `paused` before holds exist: the registry gains a signal that wakes the waiters of a task with `paused`. Holds arrive in M2-14 and M2-15, so the test raises the signal directly. M2-15 adds the read of the holds in force, so that a wait which starts under a hold is answered `paused` too. Whether a hold also expires the escalation as frozen is the area spec's rule and is not built here.
+  - Branch: `feat/escalation-wait`
+- **Out of scope:**
+  - The client loop and the hook deadline: M2-44. The PreToolUse gate, which reaches the same registry through the hook endpoint: M2-45, M2-48. Simulated waiters: M2-22.
+  - Resolving: M2-11. Holds that raise `paused`: M2-14, M2-15.
+  - The 200-waiter load test: M2-64. The acceptance long-poll test with a real resolve action: M2-38. A wait across a killed daemon: M2-63.
+  - Replacing an attached waiter with a new one, and a cap on waits per client, both suggested in finding V2-23: not built in V1. The control-plane spec records why the second waiter is refused.
+- **Tests first:**
+  - integration, under `-race`, `internal/api`: `should_return_resolved_at_once_when_operator_resolves_while_waiter_is_attached`. The resolve route is M2-11, so the test resolves through `internal/escalation`; the answer carries action, note and actor.
+  - integration, `internal/api`: `should_return_pending_when_server_window_elapses` (manual clock).
+  - integration, `internal/api`: `should_clamp_timeout_when_caller_asks_for_more_than_the_server_window`. A second case: a value that is not a whole number gets the validation code.
+  - integration, `internal/api`: `should_return_paused_when_a_hold_applies_while_waiting`.
+  - integration, `internal/api`: `should_refuse_second_waiter_when_one_is_attached`.
+  - integration, `internal/api`: `should_return_not_found_envelope_when_escalation_id_is_unknown`.
+  - integration, `internal/api`: `should_return_expired_with_outcome_when_gate_deadline_passes_while_waiting` (manual clock, no scheduler running).
+  - integration, `internal/api`: `should_return_stored_resolution_at_once_when_escalation_was_resolved_before_the_call`.
+  - integration, `internal/api`: `should_detach_waiter_when_client_disconnects`. Afterwards a new wait is accepted.
+  - unit, `internal/api`: `should_clear_write_deadline_while_waiting_and_set_it_for_the_final_write`, on a recording response writer, with no real waiting.
+  - integration, `internal/api`: `should_answer_shutting_down_when_daemon_stops_while_waiter_is_attached`. The answer arrives before the drain deadline.
+  - integration (security suite), `internal/api`: `should_refuse_wait_when_credential_belongs_to_another_task`.
+- **Acceptance:**
+  - Every answer is one JSON object with one of the four states, or the error envelope. The server never ends a wait with an empty body or a cut connection.
+  - The effective wait is never longer than the server window, whatever `timeoutSec` says. The window is one constant, equal to the value in the area spec.
+  - After each answer the registry holds no waiter for that request and no goroutine is left (asserted in the tests).
+  - The tests run under `-race` in the integration tier; with M2-38 they form group 4 of the spec's test plan.
+  - Restart: a client that calls again after a daemon restart gets the stored state or `pending`; nothing is lost with the dropped connection.
+  - `make gen-check` and `make ci` pass.
+- **Verify:** from the repository root:
+  - `go test -race -tags=integration ./internal/api/... ./internal/escalation/...`
+  - `make gen-check`
+  - `make ci`
+- **Covers:** RA-028, RA-063, RA-073, RA-151, RA-163, RA-195, RA-196, RA-197, RA-226, RA-230, RB-194, RB-241
+- **Resolves:** V1-01 (the wait contract: four answers, 404, a clamp to a short server window, a client loop); V2-23 (the write-timeout exemption for the wait handler, one waiter per escalation, the clamp and a defined answer at shutdown; server timeouts and body limits were M0-28, and the load test is M2-64)
+- **Decisions:** D-11: default (a): a short server window and a client that loops on `pending`; a lapsed gate answers `expired`, which the hook turns into a deny.
+- **Size:** M (production code about 180 lines: handler 140, registry signal 40; tests about 380 lines). Split point: the `paused` signal with its test can move to M2-15.
+- **New dependencies:** none
+
+### M2-10 · Implement idempotent action transactions
+
+- **Goal:** `internal/actions` runs each operator action once per idempotency key, in one transaction that also stores the answer and the audit row, so that a double click, a retry or a second tab cannot apply an approval or a stop twice, and every action and refusal is on record with a server-set actor and time.
+- **Risk:** high — persisted records that decide whether an approval runs twice; works under `tasks/control-plane/spec.md` (approved at gate M2-02). Write `tasks/M2-10/spec.md` before code: it links that area spec and its data-loss section and repeats this card's scope, acceptance criteria and verification steps. An independent review runs, and its blocking findings are closed, before the branch is merged into `develop`.
+- **Depends on:** M1-07, M1-10, M2-05, M1-49
+- **Unblocks:** M2-11, M2-14, M2-18, M2-21, M2-71
+- **Parallel:** M2-08, M2-09. It touches no single-writer file: it adds no route, migration or wire type; the table `idempotency_keys` exists since migration 0003 (M1-07). M2-08 may add store queries at the same time, in other files; merge `develop` in before review.
+- **Scope:**
+  - `internal/actions` with `Execute(key, requestHash, prepare, fn)`, plus the request context that carries the principal of M2-05. First it looks the key up. Same key and same hash: return the stored status and body and run neither `prepare` nor `fn`, also when the stored answer is a 409. Same key and another hash: the catalogue's key-reused code, and nothing runs.
+  - A new key: run the optional `prepare` step outside any transaction. It may start a subprocess with a deadline, such as the HEAD read of M2-11 and M2-13. Then open one immediate transaction on the single writer, through the commit-and-publish function of M0-32: check the key again, run `fn` with the prepared value, store the key, the hash, the status, the body and the expiry (24 hours ahead), append the audit rows, and commit. `fn` starts no subprocess. It names the tasks it affects; their cards, the other stream events and the waiter wake-ups go out after the commit, never before.
+  - Refusal and error: a refusal by `fn` (for example a conflict) is an answer. Its key, stored answer and audit row are committed and the action's own writes are not; `tasks/M2-10/spec.md` says how (validation before the first write, or a nested rollback point if the store helper of M0-24 offers one). An internal error rolls everything back, stores no key and publishes nothing, so the same key can be retried. When `prepare` fails, `fn` does not run and the refusal is audited; whether that answer is stored under the key is the rule of the area spec.
+  - Audit entries, actor, time and hash: `fn` returns its audit entries (one per action, or one per changed field for M2-21), and only `Execute` calls `store.Audit().Append`, so an action never has two writers of its audit row. `Execute` stamps the actor and channel from the principal and the time from `internal/clock`; neither `fn` nor a request body can set them. A system action passes a system principal (finding V2-18 gives `system:budget-breaker` as an example). Callers compute `requestHash` with one exported helper over the route, the path ids and the decoded body, as the area spec defines; `Execute` only compares.
+  - Store: queries on `idempotency_keys` in `internal/store` (insert, read by key, remove expired). `RemoveExpired` removes keys older than 24 hours on the time of `internal/clock`; the scheduler tick calls it from M2-18, and tests call it directly. Text in the stored body passes through `internal/redact` before the insert, and the first answer sent is the stored one, so a replay is byte-identical.
+  - Store-write rule: the package writes only through the commit-and-publish function of M0-32, as plan section 3 says for `actions.Execute`, and never calls the broker directly. The import test of M0-32 enforces it. Do not route around the test.
+  - Branch: `feat/idempotent-actions`
+- **Out of scope:**
+  - The routes that call `Execute`: resolve (M2-11), holds (M2-15), policy and budget (M2-21), the CLI freeze (M2-23). The checks inside each action (escalation still open, SHA, merge gate, control sequence): M2-11, M2-12, M2-15.
+  - The scheduler tick: M2-18. Key creation and reuse in the browser: M2-26.
+  - The table and its uniqueness constraint: M1-07. The audit append, its redaction and the triggers: M1-10, M1-06.
+  - Idempotent open of escalations at ingest: M2-07.
+  - The replay test through the real resolve route: M2-38. A killed daemon between two attempts: M2-63.
+- **Tests first:**
+  - integration, under `-race`, `internal/actions`: `should_run_action_once_when_same_key_and_hash_arrive_twice_concurrently`. Both callers get the same status and body.
+  - integration, `internal/actions`: `should_replay_stored_conflict_when_original_answer_was_409`. `fn` does not run again, even when the state would now allow the action.
+  - integration, `internal/actions`: `should_replay_without_running_prepare_when_key_is_known`.
+  - integration, `internal/actions`: `should_not_hold_the_writer_while_prepare_runs`. Another write commits while `prepare` is blocked.
+  - integration, under `-race`, without `testing/synctest` because the writers wait on a mutex: `should_publish_in_commit_order_when_an_action_and_a_heartbeat_race`. The last card event equals the stored state.
+  - integration, `internal/actions`: `should_reject_with_key_reused_when_same_key_has_a_different_hash`.
+  - integration, `internal/actions`: `should_write_action_and_audit_row_in_one_transaction`. A forced failure of the audit append also removes the action's write and the key.
+  - integration, `internal/actions`: `should_write_audit_row_when_action_is_refused`. The row carries the refusal outcome, the principal's actor and channel and the clock's time; the action's own writes are absent.
+  - integration (manual clock), `internal/actions`: `should_remove_key_when_24_hours_have_passed`. Kept one minute before, removed at 24 hours; afterwards the same key runs as a new request.
+  - integration, `internal/actions`: `should_store_nothing_when_action_returns_an_internal_error`. A retry with the same key then runs `fn`.
+  - integration, `internal/actions`: `should_publish_events_only_after_commit`.
+  - integration, under `-race`, `internal/actions`: `should_serialise_actions_when_two_different_keys_race`. The second `fn` sees the state the first one committed.
+  - integration, `internal/actions`: `should_return_stored_answer_when_store_is_reopened_and_key_repeats`.
+  - integration, `internal/actions`: `should_store_redacted_body_when_answer_text_contains_a_secret` (the secret is assembled at run time).
+- **Acceptance:**
+  - Across the tests, `fn` runs exactly once per new key. A replay returns the first status and a byte-identical body, refusals included, writes no second audit row and starts no subprocess.
+  - A reused key with another hash changes no stored row and is itself audited as a refusal.
+  - Actor and time on every audit row come from the principal and the clock, whatever `fn` or the body supplies.
+  - While a slow `prepare` runs, heartbeats are stored and published as usual.
+  - Data loss and recovery: a lost `idempotency_keys` row (an older backup restored, a row removed by hand) removes replay protection for retries within 24 hours and nothing else. The state checks inside each action still stop a second effect, and the audit log shows each attempt. No repair step is needed. The expiry, error and reopen tests above are the evidence here; the area spec's data-loss section holds the plan, and M2-63 covers a killed daemon.
+  - The import test of M0-32 passes: no write and no publish of this package goes around the commit-and-publish function.
+  - `make ci` passes.
+- **Verify:** from the repository root:
+  - `go test -race ./internal/actions/...`
+  - `go test -race -tags=integration ./internal/actions/... ./internal/store/...`
+  - `make ci`
+- **Covers:** RA-125, RA-202, RB-065, RB-157, RB-198, RB-229
+- **Resolves:** V2-04 (dedupe by key and request hash, replay of the stored status and body including a 409, rejection of a reused key with another body, 24-hour retention, publish after commit; the two request shapes were M1-02 and command delivery is M2-16); V2-18 (every action and every refusal writes an audit row inside the action's transaction, with actor and time set by the server)
+- **Decisions:** D-13: default (A): the client sends the SHA it reviewed and reuses one key per intent; a stale-SHA answer is stored under that key and replayed.
+- **Size:** M (production code about 230 lines: package 180, store queries 50; tests about 470 lines). Split point: the removal of expired keys with its test, which M2-18 needs, can follow.
+- **New dependencies:** none
+
+### M2-11 · Resolve escalations with pins and audit rows
+
+- **Goal:** The operator resolves an open escalation through one audited, idempotent route that checks the reviewed commit against the pin of the escalation and against the server's own fresh read of HEAD, so an approval never applies to code the operator did not see.
+- **Risk:** high — the approval path: a public interface that writes audit data and releases held agent work.
+  - Write `tasks/M2-11/spec.md` first. It links `tasks/control-plane/spec.md` (pin table, resolution matrix and the two action shapes; ADR-0018), which is approved at gate M2-02.
+- **Depends on:** M2-10, M2-08, M1-16
+- **Unblocks:** M2-12, M2-15, M2-17, M2-19, M2-20, M2-21, M2-29, M2-48
+- **Parallel:** M2-14, M2-24. Single-writer file: `internal/api/routes.go` (one handler task at a time). The route's row and its error codes are frozen: a change to either needs an entry in `tasks/wire-contract-v1/CHANGELOG.md`.
+- **Scope:**
+  - `internal/api`: register the handler for `POST /api/v1/escalations/{id}/resolve` (operator class) with the strict decoder of M1-04 and the request type of M1-02: an option id or an action (`approve`, `reject`, `reply`, `override`), a note, the reviewed head SHA and the idempotency key.
+  - Pin table as a pure function in `internal/policy/pin` (spec line 51 puts the SHA pin check under `internal/policy/`). A hook `permission` is pinned to its session id, tool call id and tool-input hash, and compares HEAD only for a call that publishes HEAD. Finding V3-13 names git push and pull request create or merge. The mark for such a call is stored on the escalation when it opens; the control-plane spec names the field. A `merge_review` is pinned to the pull request head, or to the local HEAD when there is no pull request. `decision` and `blocked` have no pin and never answer a SHA conflict.
+  - A pinned `approve` or `override` without a reviewed SHA gets the validation code, with the one status that `routes.md` gives it. Whether `reject` and `reply` are checked follows the pin table in the control-plane spec.
+  - Fresh read: the `prepare` step of M2-10 reads HEAD of the task's enumerated worktree through a head-reader interface, with a short deadline and outside any transaction. Live mode serves the interface with `internal/collectors/gitrun`; M2-69 adds the one of the simulator. The `headSha` on the card is display only and is never compared. A failed or timed-out read refuses the action with the code that `routes.md` gives for a HEAD that cannot be read.
+  - Order of the SHA checks: first the SHA sent against the pin; a difference answers 409 `HEAD_SHA_MISMATCH` with `expected` (the SHA sent) and `actual` (the pin). Then the fresh HEAD against the pin; a difference answers the same code with `actual` (the HEAD that was read). The answer names the comparison that failed. `approve` and `override` of a merge review need all three equal.
+  - Allowed actions: an action that the resolution matrix of M2-08 does not allow is refused with the code that `routes.md` gives for an escalation that is not resolvable, and with an audit row. This covers a hook permission that nothing waits for. In the short gap between two hook windows the permission stays resolvable (M2-08).
+  - Each request is one `actions.Execute` call (M2-10): check that the escalation is still open, resolve it through `internal/escalation` (M2-08), and return the audit entry with the reviewed SHA, option id, action and result code, which `Execute` writes. A refusal is audited too. After the commit, wake the attached waiter with action, note and actor, and publish the escalation and the card.
+  - Note: redacted once, in the service call and before the write. That one value goes to the row, the stream, the waiter, the audit row and the stored answer. A note over the cap of the contract gets the validation code; it is never cut.
+  - Option effects: an option that the server wrote can carry an effect. The route runs it in the same action, from a table that is empty in this task. M2-15 fills in Pause and Kill, M2-19 Not a loop and M2-21 "Raise to". An option that a runner wrote never has an effect.
+  - A second resolution under another key answers the escalation-not-open code with the existing resolution.
+  - Branch: `feat/resolve-escalation`
+- **Out of scope:**
+  - The merge gate, the gate-blocked code and the override note rule (M2-12). This task accepts `override` and applies the pin check to it.
+  - Opening, re-pinning and ending merge reviews (M2-13); opening `permission` escalations and printing the hook output (M2-48).
+  - What each effect does: Pause and Kill (M2-15), Not a loop (M2-19), "Raise to" (M2-20, M2-21). This task builds the table and the call.
+  - The wait route (M2-09), the idempotency store (M2-10), the action bar and the drift flow (M2-29, M2-30), the end-to-end criterion (M2-38).
+  - A server re-pin call: under D-13 (A) the client holds the reviewed SHA, and "Review new commits" is a client reload. The simulated HEAD (M2-69).
+- **Tests first:** integration, in `internal/api`, with an in-process daemon on port 0, a temporary data directory and a `gitfix` repository, unless a line says otherwise
+  - `should_return_head_sha_mismatch_with_expected_and_actual_when_head_moved_after_review` (the commit lands after the last poll, so only the fresh read sees it; a retry with the same key replays the 409)
+  - `should_return_head_sha_mismatch_when_pull_request_head_moved_and_worktree_did_not` (`actual` is the pin)
+  - `should_refuse_override_when_reviewed_sha_equals_head_but_not_the_pull_request_pin`
+  - `should_replay_stored_answer_without_reading_head_when_key_repeats`
+  - `should_reject_pinned_action_when_reviewed_sha_is_absent`
+  - unit, pin table: `should_not_return_sha_conflict_when_kind_is_decision_or_blocked`
+  - `should_wake_waiter_with_action_note_and_actor_when_resolved`
+  - `should_return_not_open_with_existing_resolution_when_second_key_resolves_again`
+  - `should_refuse_reply_when_matrix_disallows_it` (one refusal audit row)
+  - `should_run_the_effect_in_the_same_action_when_a_server_option_carries_one` (an effect that the test registers; it rolls back with the action)
+  - `should_store_publish_and_deliver_redacted_note_when_note_holds_a_token` (assembled at run time)
+  - `should_reject_note_when_it_is_over_its_cap`
+  - `should_record_reviewed_sha_and_option_id_in_audit_row`
+  - `should_return_head_sha_mismatch_when_override_carries_a_stale_sha`
+  - unit, pin table: `should_not_compare_head_when_permission_call_does_not_publish_head`
+  - `should_ignore_runner_reported_head_when_the_fresh_read_differs` (a heartbeat that names a head SHA)
+  - `should_refuse_and_record_no_resolution_when_head_cannot_be_read`
+  - `should_let_exactly_one_resolution_win_when_two_keys_race` (under `-race`)
+- **Acceptance:**
+  - With a merge review pinned and reviewed at SHA A and HEAD now at B, `approve` and `override` carrying A answer 409 `HEAD_SHA_MISMATCH` with `expected` A and `actual` B. After a re-pin to C they answer the same code with `actual` C, wherever HEAD is. Each answer says which comparison failed. Nothing is resolved and one refusal audit row is written.
+  - An `override` for the local commit B on a review pinned to A is refused, although HEAD is B.
+  - A retry with the same key replays the same 409 and writes no second audit row.
+  - A pinned action with no reviewed SHA gets the validation code, which names the field.
+  - `decision` and `blocked` escalations resolve wherever HEAD is. A tool-call `permission` whose call does not publish HEAD resolves after an unrelated commit.
+  - On success the escalation is `resolved`, the audit row holds the reviewed SHA, the option id and the actor and time the server set, and an attached waiter receives action, note and actor. There is one audit row for each action.
+  - A second key gets the escalation-not-open code with the existing resolution. Of two racing keys exactly one wins. An action outside the allowed actions of the escalation changes nothing.
+  - An unreadable HEAD leaves the escalation open and records no approval.
+  - `make gen-check` reports no drift.
+- **Verify:** from the repository root
+  - `go test -race ./internal/policy/...`
+  - `go test -race -tags=integration ./internal/api/... ./internal/escalation/...`
+  - `make gen-check` (run `make gen` first if registering a route changed `docs/api/routes.md`)
+  - `make test`
+  - `make ci`
+- **Covers:** RA-010, RA-011, RA-057, RA-077, RA-118, RA-120, RA-125, RA-127, RA-128, RA-196, RA-200, RA-201, RA-202, RB-062, RB-157, RB-158, RB-189, RB-206, RB-230
+- **Resolves:** V3-13 (the pin table, the reviewed SHA required for pinned actions, the fresh read and the SHA in the audit row; stale checks are M2-12 and the re-review step is M2-30), V2-08 (the resolve side of the tool-call pin; the open side is M2-48), V2-06 (`HEAD_SHA_MISMATCH` and the not-open answer on this route; the catalogue itself was M1-03), V3-16 (the daemon reads HEAD itself and never compares a head that a runner reported)
+- **Decisions:** D-13 (option A: the client sends the reviewed SHA, the server compares it with the pin and with a fresh HEAD, tool-call approvals are pinned to the call, and there is no server re-pin call)
+- **Size:** L (production code about 350 lines, tests about 700 lines). Split point: if the production code would pass 400 lines, the hook `permission` rows of the pin table (session id, tool call id, input hash and the publish-HEAD comparison) move with their tests to a follow-up branch under the next free id, and M2-48 then depends on that branch too. This branch keeps the route, the merge-review pin with the fresh read, `decision` and `blocked`, the matrix check, the effect table, the waiter wake and the not-open answer.
+- **New dependencies:** none
+
+### M2-12 · Evaluate the merge gate on the server
+
+- **Goal:** The server alone decides whether a merge review may be approved and lists what blocks it, so the UI holds no copy of the policy and the API refuses an approval the gate does not allow.
+- **Risk:** high — it decides when an approval is allowed (permissions on a public interface): a wrong rule lets unproven code be approved, or blocks every merge review.
+  - Write `tasks/M2-12/spec.md` first. It links `tasks/control-plane/spec.md` (the merge gate rules that decision D-14 fixes), which is approved at gate M2-02.
+- **Depends on:** M2-11, M1-24, M1-19
+- **Unblocks:** M2-13, M2-30
+- **Parallel:** M2-14, M2-24. Touches no single-writer file: no new route, and the `gate` type and the gate-blocked code already exist (M1-01, M1-03). A change to either needs an entry in `tasks/wire-contract-v1/CHANGELOG.md`.
+- **Scope:**
+  - `internal/policy/mergegate`: a pure evaluator. Input: the task's check proofs (M1-24), the pin SHA, the current head, the change facts of the task (M1-19) and the repo's `requireCiForMerge`. Output: `eligible`, the list of blockers and the warnings. No store, clock or network inside.
+  - Blockers: a required check whose status is `fail`, `running`, `missing` or `unknown`, and a head SHA that differs from the pin. A proof counts only when its commit equals the pin. A required check that is `skipped` is neutral. A check with source `runner` does not satisfy the gate, and V1 has no setting that changes this.
+  - With `requireCiForMerge` on and no trusted required check, the synthetic required `missing` row of M1-24 blocks. With it off, missing CI is a warning and `eligible` stays true.
+  - Two more warnings: "unpushed commits" and "uncommitted changes", computed from the stored change facts and the pull request facts by the rule of the control-plane spec. A warning informs and blocks nothing; M2-30 shows it.
+  - Put the result on the escalation as the server-computed `gate` (type from M1-01), and publish the escalation again when a check proof, the head or the pin changes.
+  - Resolve path of M2-11: `approve` on a merge review that is not eligible answers 409 with the gate-blocked code and the blockers. The escalation stays open and no approval is recorded. `override` needs a non-blank note, else 422. With a note it resolves as `override`, and the note goes into the audit entry. An override passes check blockers only: the SHA sent, the pin and the fresh HEAD must still be equal (M2-11).
+  - `decision` and `permission` escalations are never blocked by missing CI.
+  - Branch: `feat/merge-gate`
+- **Out of scope:**
+  - The check mapping, the required set and the synthetic `missing` row (M1-24).
+  - The SHA check at resolve time and `HEAD_SHA_MISMATCH` (M2-11).
+  - Opening and re-pinning merge reviews (M2-13); letting the agent's own merge command pass (M2-50).
+  - Editing `requireCiForMerge` (M2-21): this task reads the stored value.
+  - The disabled Approve control, the blocker list, the amber warnings and the override dialog (M2-30).
+  - The acceptance test over the whole flow (M2-38).
+- **Tests first:** unit, table-driven, in `internal/policy/mergegate`, unless a line says otherwise
+  - integration, `internal/api`: `should_block_approval_with_blocker_list_when_required_check_is_failing_running_or_missing`
+  - integration, `internal/api`: `should_allow_override_and_audit_note_when_note_is_not_blank`
+  - integration, `internal/api`: `should_return_422_when_override_note_is_blank` (an empty note and a whitespace-only note)
+  - integration, `internal/api`: `should_not_block_decision_or_permission_when_ci_is_missing`
+  - `should_warn_and_allow_when_require_ci_is_off_and_ci_is_missing`
+  - `should_not_count_runner_reported_check_as_satisfying_the_gate`
+  - `should_warn_when_worktree_has_unpushed_or_uncommitted_work`
+  - `should_block_when_required_check_status_is_unknown`
+  - `should_not_count_proof_when_its_commit_differs_from_the_pin`
+  - `should_block_when_require_ci_is_on_and_no_required_check_exists`
+  - `should_treat_skipped_required_check_as_neutral`
+  - integration, `internal/api`: `should_publish_escalation_with_new_gate_when_a_check_changes`
+- **Acceptance:**
+  - The evaluator's table test covers every check status for required and optional rows, zero checks, and `requireCiForMerge` on and off.
+  - Approving a merge review with a required check in the blocking set answers 409 with the gate-blocked code and its blockers. The escalation stays open, no approval is recorded, and one refusal audit row exists.
+  - An override with a blank note answers 422 and changes nothing. With a note it resolves the escalation as `override` and writes exactly one audit row, which holds the note and a time the server set.
+  - With `requireCiForMerge` off and no CI, the gate is eligible with a warning and the approval succeeds.
+  - Local commits that are not pushed and edits that are not committed each put their warning on the `gate`. The warning goes when the work is pushed or committed.
+  - A runner-reported `pass` and a `pass` for an older commit both leave the gate blocked.
+  - `decision` and `permission` escalations resolve while CI is missing.
+  - The `gate` on `GET /api/v1/escalations` and on the stream changes when a check flips.
+  - `go list -f '{{join .Imports " "}}' ./internal/policy/mergegate` names no store, API or clock package.
+- **Verify:** from the repository root
+  - `go test -race ./internal/policy/mergegate/...`
+  - `go test -race -tags=integration ./internal/api/...`
+  - `make test`
+  - `make ci`
+- **Covers:** RA-008, RA-057, RA-067, RA-092, RA-096, RA-127, RA-129, RB-061, RB-062, RB-065, RB-190, RB-205, RB-236, RB-237, RB-238
+- **Resolves:** V3-15 (the gate uses `requireCiForMerge`, the `unknown` status and the check source, and the API enforces it; the mapping and the required set were M1-24), V2-20 (the server-computed `gate` with an eligible flag and blockers, pushed on every change; the other contract fields were M1-01 and M1-02)
+- **Decisions:** D-14 (option a: `running` blocks; runner-reported checks do not satisfy the gate; a skipped required check is neutral; missing CI with the requirement off is an amber warning)
+- **Size:** M (production code about 200 lines, tests about 420 lines). Split point: the evaluator with the `gate` on the escalation first, then the refusal and the override note on the resolve path. M2-13 waits for both.
+- **New dependencies:** none
+
+### M2-13 · Open and re-pin merge reviews from the poller
+
+- **Goal:** A merge review opens, follows new commits and ends from the pull request state the daemon observed, or from an operator request in a repo without GitHub, so a task has at most one review and it is always pinned to the commit under review.
+- **Risk:** high — it creates and invalidates approval requests from external state: a wrong pin lets an approval apply to a commit nobody reviewed.
+  - Write `tasks/M2-13/spec.md` first. It links `tasks/control-plane/spec.md` (merge review opening and re-pinning; ADR-0018), which is approved at gate M2-02.
+- **Depends on:** M2-12, M1-23, M1-29
+- **Unblocks:** M2-69, M2-22, M2-31, M2-38, M2-50
+- **Parallel:** M2-14, M2-24. Single-writer file: `internal/api/routes.go` (one route; one handler task at a time). If the route's row or request type is missing from the frozen contract, add it with an entry in `tasks/wire-contract-v1/CHANGELOG.md`.
+- **Scope:**
+  - Opener, beside the state machine in `internal/escalation`, called with what the pull request poller observed (M1-23). When a task's pull request is open, not a draft and pushed, open one `merge_review` escalation pinned to the pull request head. "Pushed" is read here as: the worktree HEAD equals the pull request head; the control-plane spec is the authority. At most one open review per task, checked in the opening transaction. The review has no gate deadline, because nothing waits on it (M2-08).
+  - Re-pin: a new pull request head moves the pin on the same escalation, voids earlier review state and records a timeline event. An approval that still carries the old SHA then answers `HEAD_SHA_MISMATCH` (M2-11).
+  - End: when the pull request is merged or closed, the open review expires with the outcome superseded (outcome list of M2-08).
+  - Repo without GitHub: register `POST /api/v1/tasks/{id}/merge-review` (operator class). It runs through `actions.Execute`: the `prepare` step reads the local HEAD through the head-reader interface of M2-11, outside any transaction, and the action opens the review pinned to it and returns the audit entry. A runner has no way to open a review (M2-07).
+  - Approval is a recorded verdict. Signalbox does not merge: this task starts no `gh` or git command that writes.
+  - Metrics: record each merge-review resolution, so `internal/metrics` (M1-29) reports the reviewer pass rate (approvals over resolutions) in place of the unknown value. With no resolution yet the value stays unknown, with its reason.
+  - Branch: `feat/merge-review-lifecycle`
+- **Out of scope:**
+  - Polling pull requests and recording merges (M1-23); check proofs (M1-24).
+  - The gate and the override rules (M2-12); the SHA check at resolve time (M2-11).
+  - Letting the agent's own merge command pass at the approved SHA (M2-50).
+  - The "Open merge review" control in the drawer (M2-31), the merge review of a simulated task (M2-69), the simulator's reactions (M2-22), the acceptance test (M2-38), cost per merged task (M2-54).
+  - Deciding what a new commit does to a review that is already resolved: the control-plane spec gives the rule, and this task builds it.
+- **Tests first:** integration, in `internal/escalation`, with `fakegh`, a `gitfix` repository and the manual clock, unless a line says otherwise
+  - `should_open_one_merge_review_when_pull_request_becomes_ready` (a second poll adds none)
+  - `should_not_open_merge_review_when_pull_request_is_a_draft`
+  - `internal/metrics`: `should_report_reviewer_pass_rate_when_merge_reviews_have_been_resolved`
+  - `should_move_pin_and_record_event_when_new_commit_is_pushed`
+  - `should_end_review_as_superseded_when_pull_request_is_merged_or_closed`
+  - `internal/api`: `should_open_review_pinned_to_local_head_when_operator_requests_it_for_a_local_repo`
+  - `internal/api`: `should_return_head_sha_mismatch_when_approval_carries_the_sha_from_before_the_re_pin`
+  - `should_not_open_second_review_when_daemon_restarts_with_one_open`
+  - `internal/api`: `should_keep_one_review_when_operator_requests_it_twice`
+  - `should_follow_the_spec_rule_when_a_commit_arrives_after_the_review_was_resolved`
+  - `internal/metrics`: `should_keep_pass_rate_unknown_when_no_merge_review_has_been_resolved`
+- **Acceptance:**
+  - A ready pull request gives its task exactly one open `merge_review`, pinned to the pull request head. Repeated polls and a daemon restart add no other.
+  - A draft pull request gives none.
+  - A new head keeps the escalation id, moves the pin, adds one timeline event, and makes an approval with the old SHA answer `HEAD_SHA_MISMATCH`.
+  - After a merge or a close the review is expired with the outcome superseded, and `GET /api/v1/escalations` no longer lists it as open.
+  - In a repo with no GitHub identity the operator route opens one review pinned to the HEAD the server read. A repeat leaves one review, and the audit log names the actor.
+  - `GET /api/v1/metrics` returns a numeric reviewer pass rate after a merge review was resolved, and the unknown value with a reason before.
+  - An open review is still open after any time on the manual clock.
+  - `git diff --stat develop...HEAD -- internal/collectors/ghrun internal/collectors/gitrun` prints nothing: no new command is started, and Signalbox still does not merge.
+- **Verify:** from the repository root
+  - `go test -race -tags=integration ./internal/escalation/... ./internal/metrics/... ./internal/api/...`
+  - `make gen-check` (run `make gen` first if registering a route changed `docs/api/routes.md`)
+  - `make test`
+  - `make ci`
+- **Covers:** RA-011, RA-096, RA-118, RB-034, RB-126
+- **Resolves:** V3-14 (the opener, the re-pin and the end rule, and approval as a recorded verdict; the effect on the agent's own merge command is M2-50)
+- **Decisions:** D-13 (option A: the daemon or the operator opens merge reviews, and a runner cannot; Approve is a recorded verdict; Signalbox does not merge)
+- **Size:** M (production code about 220 lines, tests about 450 lines). Split point: the opener with the re-pin and the end rule first, then the operator route and the pass rate.
+- **New dependencies:** none
+
+### M2-14 · Implement holds with precedence and persistence
+
+- **Goal:** Pause, freeze, budget stop and lock-out become hold rows with one rule for how they combine, so a stop survives a restart, releasing one hold never lifts another, and every covered task gets its command.
+- **Risk:** high — persisted control state behind emergency stop: a lost or wrongly released hold lets a stopped agent run again without anyone deciding so.
+  - Write `tasks/M2-14/spec.md` first. It links `tasks/control-plane/spec.md` (holds, their precedence, the two stop meanings and the data-loss section for holds; ADR-0017), which is approved at gate M2-02.
+- **Depends on:** M2-10, M1-08, M1-27
+- **Unblocks:** M2-15, M2-20
+- **Parallel:** M2-12, M2-24. Single-writer: the public methods of `internal/ingest` (the step that runs when a task is created). No route and no migration. Table `holds` comes from `0003_control.sql` (M1-07); if a column is missing, stop and raise it, and do not edit 0003.
+- **Scope:**
+  - `internal/holds`: the hold type and its service. A hold has a scope (`task`, `repo` or `fleet`), a target, a reason (`operator`, `budget_task`, `budget_repo_day` or `kill`), a stop meaning ("stop turn" or "hold"), who, when and a note. `budget_repo_day` has no producer before M3-10.
+  - Store queries for `holds`, the ones M1-08 left to this task: apply, release, and list the active holds over a task; and the insert into `control_commands`. Rows are written inside the caller's `actions.Execute` transaction (M2-10), through the commit-and-publish function of M0-32.
+  - Commands: `Apply` and `Release` queue one control command per covered task that is not finished, with its sequence and expiry, and record a timeline event for each of these tasks, in the same transaction. No other code queues a command: M2-15, M2-20 and M2-21 rely on this. A task created under a repo or fleet hold gets its command at creation, in a step that the ingest service calls inside its own transaction. The start-up code passes the step in, so that the two packages do not import each other.
+  - Effective state as a pure function: a task is held while any hold over it applies (its own, its repo's or the fleet's). Releasing one hold leaves the others in force. A `kill` hold gives `stopped`, which means locked out; any other hold gives `paused`; none gives `running`. Which stop meaning is reported when several holds apply follows the precedence table in the control-plane spec.
+  - Derive the card's control state and the fleet `FreezeState` (scope, reason, stop meaning, who, when, note) from the rows; nothing is stored twice. A hold never changes the stage, and `canceled` stays a lifecycle stage. `GET /api/v1/control/state` (M1-27) reads the same derivation.
+  - Name the covered tasks to the commit-and-publish function. It publishes their cards and the freeze state after the commit; this package never calls the broker.
+  - The note is free text of the operator: redact it once with `internal/redact`, in the service call and before the insert, so the row, the stream and the audit row hold the same text.
+  - Branch: `feat/holds`
+- **Out of scope:**
+  - The routes, the intent and stale-view checks, and the waiters (M2-15); the poll and the acknowledgement (M2-16).
+  - Drivers, observed state and capabilities (M2-17); the breaker that creates `budget_task` holds (M2-20); `budget_repo_day` holds (M3-10).
+  - What a session does under a hold, and the deny reason (M2-49). Whether a PreToolUse deny together with `continue: false` ends the turn is unverified until spike S4 (M0-42); here the stop meaning is only data.
+  - Killing the daemon during a write, and damaged files (M2-63); retention and backup (M2-62).
+  - The terminal commands (M2-23), the stop dialog and the banner (M2-32, M2-33).
+- **Tests first:** unit, in `internal/holds`, unless a line says otherwise
+  - `should_keep_task_paused_when_one_of_two_overlapping_holds_is_released` (releasing the second returns `running`)
+  - integration, a real SQLite file closed and reopened: `should_restore_holds_when_daemon_restarts`
+  - `should_derive_stopped_when_a_kill_hold_applies`
+  - integration: `should_publish_freeze_state_when_fleet_hold_is_added`
+  - `should_keep_task_stage_unchanged_when_hold_is_applied`
+  - `should_report_hold_reason_and_stop_meaning_in_freeze_state`
+  - integration: `should_queue_one_command_per_covered_task_when_fleet_is_frozen` (one timeline event for each; a second case releases the hold; a finished task gets none)
+  - integration: `should_queue_a_command_when_a_task_is_created_under_a_fleet_hold`
+  - `should_keep_operator_hold_when_budget_hold_is_released_and_the_reverse`
+  - `should_cover_task_when_hold_scope_is_its_repo_or_the_fleet`
+  - integration: `should_keep_kill_lock_out_when_daemon_restarts`
+  - integration: `should_store_redacted_note_when_note_holds_a_token_shaped_string` (the token is assembled at run time)
+- **Acceptance:**
+  - Recovery: holds are rows. After the database is closed and reopened, every active hold, a kill lock-out included, is in force with the same scope, reason, stop meaning, actor, time and note, and the first `GET /api/v1/control/state` reports it (the two restart tests). Crash and corruption cases are M2-63.
+  - With two holds over one task, releasing one leaves it `paused` and releasing the other returns `running`. An operator hold and a budget hold never release each other.
+  - A kill hold reads as `stopped`. No hold changes a stage, for every stage in the table test.
+  - A fleet hold over N tasks that are not finished leaves N commands and N timeline events, and so does its release. A failed write leaves neither hold nor command. A budget hold queues its command the same way.
+  - The freeze state on the stream and from `GET /api/v1/control/state` names scope, reason, stop meaning, who, when and note.
+  - Stored and published note text is redacted; ids are unchanged.
+  - `git diff --stat develop...HEAD` lists no migration file.
+- **Verify:** from the repository root
+  - `go test -race ./internal/holds/...`
+  - `go test -race -tags=integration ./internal/holds/... ./internal/store/...`
+  - `make test`
+  - `make ci`
+- **Covers:** RA-084, RA-085, RA-126, RA-159, RA-225, RB-040, RB-109, RB-196, RB-208
+- **Resolves:** V1-04 (the hold model, the rule for overlapping holds, `stopped` against `canceled`, and the desired side of control state; ending a turn and blocking a prompt are M2-49), V3-17 (a hold carries a reason, so a budget pause and an operator pause stay distinct; the cap rules are M2-20 and M2-21)
+- **Decisions:** D-12 (option a: two stop meanings, "stop turn" for repo and fleet freezes and budget breaches and "hold, then stop" for a single-task pause; Kill is a lock-out)
+- **Size:** M (production code about 250 lines, tests about 500 lines). Split point: the hold model with its derivations first, then the commands, which must be merged before M2-15.
+- **New dependencies:** none
+
+### M2-15 · Apply pause, resume and kill actions
+
+- **Goal:** The operator pauses, resumes and locks out through two audited, idempotent routes that refuse a stale view, so an emergency stop is explicit, attributable and safe to retry.
+- **Risk:** high — the public interface for emergency stop, with audit data: a wrong rule stops the wrong scope, or resumes agents the operator meant to hold.
+  - Write `tasks/M2-15/spec.md` first. It links `tasks/control-plane/spec.md` (the two action shapes, idempotent replay, holds and control commands; ADR-0017), which is approved at gate M2-02.
+- **Depends on:** M2-14, M2-08, M2-09, M2-11
+- **Unblocks:** M2-16, M2-19, M2-20, M2-23, M2-32, M2-64
+- **Parallel:** M2-18, M2-24. Single-writer file: `internal/api/routes.go` (two routes; one handler task at a time). A change to a frozen row, request type or error code needs an entry in `tasks/wire-contract-v1/CHANGELOG.md`.
+- **Scope:**
+  - `internal/api`: register `POST /api/v1/control/holds` and `POST /api/v1/control/holds/{id}/release` (operator class) with the strict decoder and the hold request type of M1-02: scope `task`, `repo` or `fleet`, a target, an explicit intent (`pause`, `resume` or `kill`), a reason or note, the control sequence the operator saw and the idempotency key.
+  - Each request is one `actions.Execute` call (M2-10): validate against the current state, apply or release the hold through `internal/holds`, which also queues the control commands (M2-14), and return the audit entry. Publishing follows the commit. This task queues no command itself.
+  - Stale view: when the sequence the operator saw is not the current one, answer a conflict with the code that the control-plane spec names, and change nothing, so a key meant to pause cannot resume.
+  - Rules: a repo or fleet pause needs a non-blank reason, from a preset or typed. Kill is accepted for scope `task` only and creates a hold with reason `kill`, which is a lock-out. Repo and fleet kill are rejected. An unknown target gets the not-found envelope.
+  - Applying a hold answers the waiters attached to covered escalations with `paused`, through the registry of M2-08, and sets the desired state and the requested time in the card's `control` object.
+  - Waits under a hold: the wait handler of M2-09 reads the holds in force from `internal/holds` before it attaches a waiter and again before it answers `resolved`. A hold that covers the task answers `paused`. So a stored approval is not released while the hold applies, also after a daemon restart, when the waiter registry is empty. After the release the next wait gets the stored answer.
+  - Option effects: fill in Pause and Kill in the effect table of M2-11. Choosing one on a `blocked` item applies the same hold to its task, in the same action. M2-19 and M2-20 open the items that offer them.
+  - Every action and every refusal leaves one audit row, written by `Execute`, with the actor and channel the server set, the scope, target, intent, reason and time.
+  - Branch: `feat/control-actions`
+- **Out of scope:**
+  - The hold model and its derivations (M2-14); the poll and the acknowledgement (M2-16).
+  - Dispatch through a driver, observed state, capabilities and the capability code (M2-17).
+  - The hook's deny, turn stop and prompt block (M2-49); `signalbox freeze` and `resume` (M2-23); the stop dialog with its presets (M2-32); the banner (M2-33); the 200-waiter test (M2-64).
+  - Budget holds and raising a cap (M2-20, M2-21). Which holds the release route may lift (a `kill` or a `budget_task` hold) is the rule of the control-plane spec.
+  - What happens to the escalation itself when its waiter is answered `paused`: that is the lifecycle of M2-08.
+  - A reply command, a repo or fleet kill, and any request field that carries a process id: not in V1 (D-12).
+- **Tests first:** integration, in `internal/api`, with an in-process daemon on port 0 and the manual clock
+  - `should_reject_fleet_pause_when_reason_is_blank` (also repo scope, and a whitespace-only reason)
+  - `should_reject_kill_when_scope_is_repo_or_fleet`
+  - `should_answer_attached_waiter_with_paused_when_hold_is_applied`
+  - `should_answer_paused_at_once_when_wait_starts_while_a_hold_applies`
+  - `should_answer_paused_when_daemon_restarted_under_a_freeze`
+  - `should_not_release_a_stored_approval_while_a_hold_applies` (after the release the same wait answers `resolved`)
+  - `should_apply_hold_when_operator_chooses_the_pause_or_kill_option`
+  - `should_refuse_with_conflict_when_seen_control_sequence_is_stale`
+  - `should_write_actor_reason_and_time_to_audit_when_fleet_is_frozen`
+  - `should_set_desired_state_and_requested_time_on_card_when_pause_is_applied`
+  - `should_release_only_the_named_hold_and_audit_it_when_resume_is_sent`
+  - `should_apply_one_hold_and_replay_the_answer_when_same_key_is_sent_twice`
+  - `should_write_audit_row_when_hold_action_is_refused`
+  - `should_store_hold_command_and_audit_row_together_or_not_at_all`
+  - `should_return_not_found_when_target_task_or_repo_is_unknown`
+- **Acceptance:**
+  - A fleet pause with a reason creates one fleet hold, answers every attached waiter with `paused`, sets desired `paused` and the requested time on each covered card, leaves one queued command per covered task, and writes one audit row with actor, reason and time set by the server.
+  - While a hold covers a task, every wait on its escalations answers `paused`: attached, new, after a restart, and with an approval already stored.
+  - A blank reason on a repo or fleet pause gets the validation code. No hold exists afterwards, and one refusal audit row does.
+  - Kill with scope `repo` or `fleet` is rejected. Kill with scope `task` creates a `kill` hold, and the card reads `stopped`.
+  - A request with a stale sequence answers 409 and changes nothing. The same key replays the same 409.
+  - Releasing a hold by id lifts only that hold and writes a second audit row.
+  - The same key twice gives one hold, identical answers and one audit row.
+  - `make gen-check` reports no drift.
+- **Verify:** from the repository root
+  - `go test -race -tags=integration ./internal/api/... ./internal/holds/... ./internal/escalation/...`
+  - `make gen-check` (run `make gen` first if registering a route changed `docs/api/routes.md`)
+  - `make test`
+  - `make ci`
+- **Covers:** RA-004, RA-066, RA-077, RA-125, RA-126, RA-127, RA-129, RA-143, RA-200, RA-202, RA-203, RA-225, RA-226, RA-230, RB-038, RB-039, RB-040, RB-041, RB-043, RB-088, RB-157, RB-184, RB-196, RB-198, RB-208, RB-209
+- **Resolves:** V1-04 (the requested side of control: desired state and requested time; the observed side is M2-16, M2-17 and M2-49), V1-10 (Kill as a one-task lock-out in the API; the capability matrix is M2-17), V1-24 (the API rules: a reason for a repo or fleet pause, and repo and fleet kill rejected; the dialog is M2-32), V2-04 (the hold action shape, one transaction, actor and time set by the server; the queued commands are M2-14, the key store was M2-10 and delivery is M2-16), V3-23 (the server-side check of the control state the operator saw; the keyboard rules are M2-24)
+- **Decisions:** D-12 (option a: Kill is a lock-out for one task; no repo or fleet kill; a freeze reason from presets or text; no reply command)
+- **Size:** M (production code about 240 lines, tests about 500 lines). Split point: apply and release with the waits under a hold first, then the stale view check.
+- **New dependencies:** none
+
+### M2-16 · Serve the control poll and the command acknowledgement
+
+- **Goal:** Any runner can ask, without side effects, whether it is held and which commands it has not honoured yet, and can acknowledge them, so a card shows the control state that was observed and not only the one that was requested.
+- **Risk:** high — a public interface that runners depend on to stop: a poll that loses or repeats state leaves an agent running under a freeze, or held after a release.
+  - Write `tasks/M2-16/spec.md` first. It links `tasks/control-plane/spec.md` (control commands with sequence, acknowledgement and expiry), which is approved at gate M2-02.
+- **Depends on:** M2-15
+- **Unblocks:** M2-17
+- **Parallel:** M2-18, M2-26. Single-writer file: `internal/api/routes.go` (two routes; one handler task at a time). A change to a frozen row or type needs an entry in `tasks/wire-contract-v1/CHANGELOG.md`.
+- **Scope:**
+  - `internal/api`: register `GET /api/v1/control/poll?taskId=&after=<cursor>` (ingest class: the per-task ingest credential, or the hook channel on the socket, as M2-05 enforces). It writes nothing. It returns the effective holds over the task (its own, its repo's and the fleet's, from `internal/holds`), the freeze state, and the commands whose sequence is after the cursor.
+  - Delivery is at least once: a command is returned on every poll until it is acknowledged or expires, in sequence order, and runners de-duplicate by sequence. An expired command is no longer returned; expiry is compared with `internal/clock` when the poll is served.
+  - Register `POST /api/v1/control/commands/{id}/ack` (ingest class). It records when and through which channel the runner honoured the command, sets the observed state, the acknowledgement time and the channel in the card's `control` object, and publishes the card. A second acknowledgement keeps the first. Each covered task has its own command (M2-14), so an acknowledgement by one task does not end the delivery to the others.
+  - Standing hold: a hold can still cover a task that has no live command, for example after the command expired. The poll shows the hold, and the runner or hook acknowledges it by the hold id, in the form that `routes.md` gives. This sets the observed state in the same way.
+  - Refusals: a poll for a task the credential does not belong to, an acknowledgement of another task's command, an unknown id (not-found envelope) and a malformed cursor (validation code).
+  - Poll and acknowledgement are one service with thin handlers, so an in-process caller such as the simulator (M2-22) uses the same code. It sits beside the hold service in `internal/holds` and writes through the commit-and-publish function of M0-32. It adds the store queries for `control_commands` (table from M1-07): list after a cursor, and acknowledge.
+  - A fleet or repo hold shows in the poll of a task that has no hold of its own, a runner-reported `queued` task included. There is no reply command in V1.
+  - Branch: `feat/control-poll`
+- **Out of scope:**
+  - Queueing commands (M2-15) and the hold model (M2-14).
+  - What an acknowledgement proves: drivers, the "enforced" claim, the advisory label and capabilities (M2-17).
+  - The hook's own acknowledgement with channel `hook` (M2-49), and the simulator's poll (M2-22).
+  - The `paused` answer on the wait route (M2-09, M2-15).
+  - Delivery by webhook or process signal (M3-14); a reply to an idle session (not in V1).
+  - Deleting expired command rows: the poll must write nothing, so this task only stops returning them. The retention job of M2-62 removes them.
+  - Deciding what an acknowledgement of an expired command does: the control-plane spec gives the rule.
+- **Tests first:** integration, in `internal/api`, with an in-process daemon on port 0 and the manual clock
+  - `should_return_same_answer_when_poll_repeats_with_same_cursor`
+  - `should_return_fleet_hold_when_task_has_no_own_hold`
+  - `should_set_observed_state_and_ack_channel_when_command_is_acknowledged`
+  - `should_drop_command_when_its_expiry_passes`
+  - `should_reject_ack_when_command_belongs_to_another_task`
+  - `should_redeliver_command_until_it_is_acknowledged`
+  - `should_keep_redelivering_to_other_tasks_when_one_task_acknowledges`
+  - `should_show_observed_state_when_task_was_created_during_the_freeze`
+  - `should_set_observed_state_when_a_hold_without_a_live_command_is_acknowledged_by_its_hold_id`
+  - `should_write_nothing_when_poll_is_served`
+  - `should_return_freeze_for_queued_task_when_fleet_is_frozen`
+  - `should_keep_first_acknowledgement_when_command_is_acknowledged_twice`
+  - `should_reject_poll_when_credential_belongs_to_another_task`
+  - `should_return_validation_error_when_cursor_is_malformed`
+- **Acceptance:**
+  - Two polls with the same cursor and no change in between return identical bodies, and a poll leaves the database unchanged.
+  - A task with no hold of its own sees a repo or fleet hold in its answer, with the reason and the stop meaning. So does a `queued` task.
+  - An unacknowledged command that has not expired is in every poll after its cursor. Once acknowledged or expired it is not.
+  - Under a fleet freeze over several tasks, one acknowledgement changes the observed state of one card only, and the other tasks still receive their commands.
+  - After an acknowledgement the command row holds the time and the channel, and `GET /api/v1/tasks/{id}` and the stream show the observed state, time and channel in `control`.
+  - An acknowledgement for another task's command and a poll with another task's credential are refused and change nothing.
+  - The wire types have no command kind `reply`: the golden fixtures are unchanged.
+  - `make gen-check` reports no drift.
+- **Verify:** from the repository root
+  - `go test -race -tags=integration ./internal/api/...`
+  - `make gen-check` (run `make gen` first if registering a route changed `docs/api/routes.md`)
+  - `make test`
+  - `make ci`
+- **Covers:** RA-005, RA-063, RA-066, RA-078, RA-143, RA-151, RA-198, RA-199, RA-226
+- **Resolves:** V1-12 (the poll and acknowledgement contract: standing state, a cursor, no side effects and expiry; the driver scope is M2-17), V2-04 (command delivery with a sequence, a cursor and an explicit acknowledgement), V4-15 (a freeze is reported to every runner that polls, queued tasks included; the "held (advisory)" label is M2-17)
+- **Decisions:** D-04 (option a: no webhook or process-signal delivery in V1; both go to M3-14), D-12 (option a: no reply command; a reply works only on a pending gate)
+- **Size:** M (production code about 200 lines, tests about 430 lines). Split point: the poll first, then the acknowledgement with the standing hold.
+- **New dependencies:** none
+
+### M2-17 · Dispatch through the hook and advisory drivers
+
+- **Goal:** Every control command goes through a named driver that reports only what was observed, and every card carries capabilities the server computed, so the product never claims a stop it cannot back.
+- **Risk:** high — it decides what the product may claim about enforcement: a wrong report shows an agent as stopped while it keeps working.
+  - Write `tasks/M2-17/spec.md` first. It links `tasks/control-plane/spec.md` (the driver contract and the capability matrix; ADR-0024), which is approved at gate M2-02. Cells that depend on a Claude Code spike are assumptions with a named fallback until gate M2-41.
+- **Depends on:** M2-16, M2-11
+- **Unblocks:** M2-22, M2-32, M2-33, M2-38, M2-49, M2-52, M2-63, M3-14
+- **Parallel:** M2-19, M2-27. Touches no single-writer file: no new route. The `capabilities` type and the capability code must already be in the frozen contract (M1-01, M1-03); adding either needs an entry in `tasks/wire-contract-v1/CHANGELOG.md`.
+- **Scope:**
+  - `internal/drivers`: one driver interface and two drivers, chosen by the mode that the server derives.
+  - Mode of a card (`enforcement.mode` in the contract): `enforced_hook` while a live hook session is attached to it, else `advisory_only`. A card that a collector made starts as `advisory_only` and changes when a hook session attaches (M2-45) and again when that session ends. No request sets the mode; M2-06 refuses a runner that claims one. Until M2-45 the tests store the session evidence themselves.
+  - `enforced_hook`: marks the command pending and reports it enforced only after the hook acknowledges it (channel `hook`, recorded by M2-16). Until then the card shows a request, not a stop.
+  - `advisory_only`: records the state and writes the audit event. Its held state is labelled "held (advisory)", and it is never reported as enforced, whatever the runner acknowledges. It supplies the spec's banner text for the task, word for word: "Advisory pause only — runner does not support remote stop; halt local process manually."
+  - `webhook` and `process_signal` are reserved names: a task that names one is rejected. No driver starts or signals a process, and no API accepts a process id.
+  - Capabilities: compute the per-task `capabilities` on the server from the capability matrix (action by session kind) in the control-plane spec, with a reason for each unavailable action. Kill for a hook-only session is listed as a lock-out with the label "Locked out; process still running".
+  - Action path: the hold routes (M2-15), and the resolve route (M2-11) for a reply, reject an action the session kind cannot honour with the capability code, and write a refusal audit row.
+  - Branch: `feat/enforcement-drivers`
+- **Out of scope:**
+  - Showing the banner text and the label (M2-33), the stop dialog that reads `capabilities` (M2-32), the enforcement badge from evidence (M2-51).
+  - Enforcing a hold in a Claude Code session and sending the `hook` acknowledgement (M2-49).
+  - The poll and acknowledgement routes (M2-16).
+  - The `webhook` and `process_signal` drivers, and a launcher (M3-14).
+  - The content of the matrix: M2-01 writes it and this task encodes it.
+- **Tests first:** unit, in `internal/drivers`, unless a line says otherwise
+  - `should_report_enforced_only_after_hook_acknowledges`
+  - `should_label_hold_advisory_when_driver_is_advisory_only`
+  - `should_supply_the_spec_advisory_banner_wording_when_driver_is_advisory_only` (byte-equal to spec line 360)
+  - `should_reject_task_when_driver_name_is_webhook_or_process_signal`
+  - `should_list_kill_as_lock_out_with_label_when_session_is_hook_only`
+  - integration, `internal/api`: `should_reject_action_with_capability_code_when_session_kind_cannot_honour_it`
+  - `should_give_reason_when_capability_is_unavailable`
+  - `should_derive_enforced_hook_only_while_a_live_hook_session_is_attached`
+  - `should_never_report_advisory_task_as_enforced_when_it_acknowledges`
+  - `should_have_a_value_or_a_reason_for_every_action_and_session_kind`
+  - integration, `internal/api`: `should_write_audit_event_when_advisory_driver_records_a_hold`
+- **Acceptance:**
+  - A hook-driven task under a hold reads as requested until an acknowledgement with channel `hook` arrives, and as enforced after it. Nothing else changes that.
+  - An advisory task under a hold is labelled "held (advisory)", carries the banner sentence exactly as spec line 360 has it, has one audit event, and is never reported as enforced.
+  - A task that names `webhook` or `process_signal` is rejected.
+  - The mode of a card follows its live hook sessions, in both directions, and no request body changes it.
+  - `git grep -nE 'os/exec|syscall\.Kill|os\.FindProcess' -- internal/drivers` prints nothing.
+  - Every card's `capabilities` lists each action as available, or as unavailable with a reason. Kill for a hook-only session reads as a lock-out labelled "Locked out; process still running".
+  - An action the session kind cannot honour gets the capability code, changes nothing and leaves a refusal audit row.
+  - `make gen-check` reports no drift.
+- **Verify:** from the repository root
+  - `go test -race ./internal/drivers/...`
+  - `go test -race -tags=integration ./internal/api/...`
+  - `make gen-check`
+  - `make test`
+  - `make ci`
+- **Covers:** RA-005, RA-012, RA-013, RA-078, RA-100, RA-203, RA-228, RA-229, RA-235, RA-236, RA-237, RB-197
+- **Resolves:** V1-10 (the capability matrix on the card with reasons, its own error code, and Kill as a labelled lock-out; the hook mechanics are M2-49), V1-12 (V1 ships two drivers and rejects the reserved names; the poll contract was M2-16 and the other drivers are M3-14), V4-15 (advisory tasks are labelled and never reported as enforced; no API accepts a process id)
+- **Decisions:** D-04 (option a: `webhook` and `process_signal` are deferred to M3-14 and rejected until then), D-12 (option a: Kill is a lock-out and is labelled so; a reply works only on a pending gate)
+- **Size:** M (production code about 230 lines, tests about 460 lines). Split point: the mode and the two drivers first, then the capabilities.
+- **New dependencies:** none
+
+### M2-18 · Run the policy scheduler with stale and offline detection
+
+- **Goal:** One tick on the injected clock runs the time-based rules, so a silent task is flagged stale or offline only while a turn is really running, and expiry and clean-up have one place to run.
+- **Risk:** high — automatic changes to persisted task state: a wrong rule flags healthy tasks across the board, or hides a dead one.
+  - Write `tasks/M2-18/spec.md` first. It links `tasks/control-plane/spec.md` (the policy engine: scheduler tick, thresholds and health precedence; ADR-0019), which is approved at gate M2-02.
+- **Depends on:** M1-12, M1-30, M2-08, M2-10
+- **Unblocks:** M2-19, M2-20, M2-46, M2-62
+- **Parallel:** M2-14, M2-15. Touches no single-writer file: no route, no migration (table `settings` comes from M1-07) and no new public method on `internal/ingest`.
+- **Scope:**
+  - `internal/policy/scheduler`: one goroutine with one ticker from `internal/clock`, every 10 to 15 s, started and stopped with the daemon. The rules it runs are pure functions over values.
+  - Liveness of a task is the latest of three: its last hook event, its last accepted heartbeat (M2-06), or an attached waiter (registry of M2-08). The package exports the mark that M2-46 sets for hook events. So a runner whose heartbeats stop is flagged like a hook session that falls silent.
+  - Stale and offline apply only while the turn state from `lifecycle.Reduce` (M1-12) is running and the task has a session. The thresholds are read from the repo's own setting, else the global one in `settings`, else the defaults of 5 and 15 minutes. A task that is idle between turns, has no session, or waits in a gate is not flagged. An arriving event clears both flags. Restart grace: silence is counted from the later of the last event and the daemon start, so no task is flagged until one full threshold after a restart.
+  - Health precedence when several flags apply: budget, loop, offline, stale, healthy. Flags are written through the health-flag method of M1-48, and the primary value is derived (M1-08). This task adds no public ingest method. M2-19 and M2-20 write their flags the same way.
+  - Awaiting-input item: open it only after about 60 s idle with no background work, once per idle period, and close it when the next prompt starts a turn. Finding V3-01 describes it as a low-urgency `decision` item with an awaiting-input reason. It has no gate deadline and no resolution channel (M2-08), so it offers no action.
+  - The tick also runs the escalation expiry of M2-08, and removes idempotency keys older than 24 hours (M2-10).
+  - Simulate mode: the scheduler runs there too, on the clock of the simulator, and the restart grace counts from the simulated base time. The seed of M1-30 has to give its stale and offline agents a running turn, a session and event times older than the thresholds, so that a tick confirms their flags; add what is missing to the seed.
+  - `clock.Timer` has no `Reset`. If the scheduler is the first caller that needs it, add it to both clocks and to the shared tests of M0-03. The clock scan does not see context deadlines: if a tick uses one, decide in the task notes whether it needs a clock-aware helper.
+  - Branch: `feat/policy-scheduler`
+- **Out of scope:**
+  - The loop detector (M2-19) and the budget breaker (M2-20); the daily budget and the spend-based loop rule (M3-10).
+  - Marking liveness and feeding turn events from Claude Code hook payloads (M2-46); the reducer itself (M1-12).
+  - The escalation states and their expiry rules (M2-08) and the key store (M2-10): the tick only calls them.
+  - A route, flag or form that changes the thresholds: V1 has none (plan section 9).
+  - Overlap detection (M1-21), the merge gate (M2-12), retention, purge and the removal of expired control commands (M2-62).
+- **Tests first:** unit, in `internal/policy/scheduler`, with the manual clock inside a `testing/synctest` bubble (no network, no subprocess and no wait on a mutex in the bubble), unless a line says otherwise
+  - Rule for these tests: call `synctest.Wait()` before `Advance` once the scheduler goroutine has been started. Until it has run, its ticker does not exist (`docs/testing.md`).
+  - `should_flag_stale_when_turn_is_running_and_no_event_arrives_for_the_threshold` (and offline at the second threshold)
+  - `should_flag_stale_then_offline_when_runner_heartbeats_stop`
+  - `should_not_flag_when_session_is_idle_between_turns`
+  - `should_not_flag_any_task_when_daemon_restarted_less_than_one_threshold_ago`
+  - `should_treat_attached_waiter_as_alive` (a task that waits in a gate for 300 s stays healthy)
+  - `should_report_highest_precedence_flag_when_several_apply`
+  - `should_open_awaiting_input_item_only_after_sixty_seconds_idle`
+  - `should_offer_no_action_when_item_is_awaiting_input`
+  - `should_close_awaiting_input_item_when_the_next_prompt_starts_a_turn`
+  - `should_not_flag_task_when_it_has_no_session`
+  - `should_use_thresholds_from_settings_when_they_differ_from_the_defaults`
+  - `should_use_repo_threshold_when_repo_overrides_the_global_setting`
+  - `should_run_escalation_expiry_and_key_clean_up_on_the_tick`
+  - integration, temporary database: `should_store_and_publish_flag_changes_when_a_task_goes_stale_and_recovers`
+  - integration, the simulator with its default seed: `should_keep_seeded_stale_and_offline_agents_when_scheduler_ticks_in_simulate_mode`
+- **Acceptance:**
+  - With a turn running and no event, a task is `stale` at the stale threshold and `offline` at the offline threshold, with the defaults of 5 and 15 minutes, with other global values, and with the values of one repo that leave the other repos alone. The same holds for a runner that sends no more heartbeats.
+  - A task that is idle between turns, has no session, or has an attached waiter is never flagged, however long it is silent.
+  - After a restart nothing is flagged before one full threshold has passed since the start.
+  - With several flags set, the card's primary health follows budget, loop, offline, stale, healthy.
+  - A flag change is stored and published on the stream, and an arriving event clears `stale` and `offline` (the integration test).
+  - The awaiting-input item opens once after about 60 s idle and not before, and closes when the next prompt starts a turn. Its allowed actions are empty.
+  - In simulate mode a tick leaves the seeded health states as they are.
+  - One tick expires a due escalation and removes an idempotency key older than 24 hours.
+  - The clock source scan of M0-03 stays green: no file in `internal/policy/scheduler` outside its tests calls `time.Now` or `time.Sleep`.
+- **Verify:** from the repository root
+  - `go test -race ./internal/policy/scheduler/...`
+  - `go test -race -tags=integration ./internal/policy/scheduler/...`
+  - `make test`
+  - `make ci`
+- **Covers:** RA-067, RA-075, RA-087, RA-088, RA-173, RA-177, RA-238, RA-239, RA-240, RA-241, RB-199
+- **Resolves:** V3-03 (time-based rules on a scheduler tick with the injected clock, liveness from any hook event, an accepted heartbeat or an attached waiter, the restart grace, flags with a derived primary value and thresholds in settings with a value per repo), V3-01 (the awaiting-input item after about 60 s idle, in place of an Inbox item at every Stop; the reducer was M1-12 and the hook events are M2-46)
+- **Decisions:** D-07 (option a: `needs_you` means at least one open escalation; an idle card shows at once and the awaiting-input item after about 60 s)
+- **Size:** M (production code about 250 lines, tests about 500 lines). Split point: the tick with stale and offline first, then the awaiting-input item and the clean-up calls.
+- **New dependencies:** none
+
+### M2-19 · Detect loops from failure fingerprints
+
+- **Goal:** A pure detector recognises a session that repeats the same failing or denied tool call and raises one flagged item per episode, so the operator sees a stuck agent early and nothing is paused automatically.
+- **Risk:** routine — a pure detector plus calls to existing ingest, escalation and hold methods. No route, schema, public interface or dependency changes, and detection never pauses a task.
+- **Depends on:** M2-18, M2-07, M2-11, M2-15
+- **Unblocks:** M2-21, M2-46, M2-48, M3-10
+- **Parallel:** M2-16, M2-20. Touches no single-writer file: it adds no public method to `internal/ingest`.
+- **Scope:**
+  - `internal/policy/loop`: a pure detector over values, with no store, clock or network. It reaches ingest and escalations through interfaces that the daemon wires in.
+  - Fingerprint: session id, agent id, tool name, a hash of the normalised tool input and the exit code when there is one. The hash comes from the standard library, and the normalisation rule is the one the control-plane spec gives for the loop fingerprint.
+  - What counts: a failed call, and a call that Signalbox itself denied. Finding V3-12: a denied call never reaches Claude Code's failure event, so the denial is passed in directly. An interrupted call does not count.
+  - "Consecutive" is per session and agent. The count resets on a success with the same fingerprint and on a different fingerprint. A new prompt does not reset it: the hooks reference says that scheduled tasks, `/loop`, a background subagent and messages from another session send prompts too. If spike S1 shows how to recognise a prompt that a person typed, the hook spec (M2-39) may add that one.
+  - At the per-repo threshold (default 3): set `loop_suspected`, the way M2-18 writes flags, and open one `blocked` escalation per episode with the options Pause, Kill and Not a loop, through existing ingest and escalation methods. More failures in the same episode open nothing. Pause and Kill use the effects that M2-15 put into the table of M2-11. This task adds the effect of Not a loop, which clears the flag and ends the episode.
+  - Export the entry point that event handlers call: M2-46 passes tool failures and successes, and M2-48 reports its denials. Until then only tests drive it.
+  - Branch: `feat/loop-detector`
+- **Out of scope:**
+  - The spend-based rule ("more than 2 dollars since the last diff") and the daily budget (M3-10).
+  - Reading failures from hook payloads (M2-46). Passing in the denials of the gate (M2-48). Whether a denial by a hold (M2-49) counts is the rule of the control-plane spec.
+  - Editing the loop threshold (M2-21, M2-35): this task reads the stored value.
+  - Carrying out Pause and Kill: the effects are M2-15, on the resolve route of M2-11.
+  - A known limit: a tool call that fails input validation fires no hook (hooks reference), so an agent that repeats an invalid call is not seen. The limits page lists it (M2-66).
+  - Pausing on detection: under D-15 detection flags and never applies a hold.
+  - Identical check failures: they are not part of the fingerprint.
+  - The Inbox row for the item (M2-27 to M2-29).
+- **Tests first:** unit, table-driven, in `internal/policy/loop`, unless a line says otherwise
+  - `should_flag_loop_when_three_identical_failures_occur_in_a_row`
+  - `should_flag_loop_when_three_identical_calls_are_denied_by_signalbox`
+  - `should_not_count_failure_when_it_is_an_interrupt`
+  - `should_reset_count_when_a_different_fingerprint_arrives`
+  - `should_keep_counting_when_a_scheduled_prompt_arrives_between_failures`
+  - integration: `should_keep_one_open_escalation_when_failures_continue_in_the_same_episode`
+  - integration: `should_clear_flag_when_operator_chooses_not_a_loop`
+  - `should_count_per_session_and_agent_when_failures_of_two_agents_interleave`
+  - `should_not_flag_when_a_failure_alternates_with_a_success_of_the_same_fingerprint`
+  - `should_use_repo_threshold_when_it_is_not_three`
+  - `should_give_one_fingerprint_when_inputs_differ_only_in_what_normalisation_removes`
+- **Acceptance:**
+  - Three identical failures in a row in one session and agent set `loop_suspected` and open one `blocked` escalation with exactly the options Pause, Kill and Not a loop. A fourth and a fifth open no other.
+  - Three identical denials by Signalbox do the same.
+  - An interrupt, a different fingerprint and a success with the same fingerprint each leave the task unflagged, as the table tests state. A prompt between two failures does not.
+  - After detection no hold exists, and the card's control state is still `running`.
+  - Choosing Not a loop resolves the escalation and clears the flag. Choosing Pause or Kill applies the hold of M2-15.
+  - `go list -f '{{join .Imports " "}}' ./internal/policy/loop` names no store, API or clock package.
+- **Verify:** from the repository root
+  - `go test -race ./internal/policy/loop/...`
+  - `go test -race -tags=integration ./internal/policy/loop/...`
+  - `make test`
+  - `make ci`
+- **Covers:** RA-057, RA-067, RA-075, RA-089, RA-095, RA-171, RA-238, RA-242, RA-244, RB-047, RB-200, RB-240
+- **Resolves:** V3-12 (the fingerprint, counting Signalbox's own denials, the reset rules, one escalation per episode and a flag that does not pause; the spend rule is deferred to M3-10)
+- **Decisions:** D-15 (option a: loop detection flags without pausing at 3 failures; the cost-based loop rule is deferred)
+- **Size:** M (production code about 180 lines, tests about 380 lines). Split point: the pure detector first, then the item with its options, before M2-48.
+- **New dependencies:** none
+
+### M2-20 · Trip the task budget breaker
+
+- **Goal:** A task that reaches its cap is held, flagged and raised to the operator exactly once, with the source of the cost figure stated, so runaway spend stops and Signalbox never pauses on a figure it does not have.
+- **Risk:** high — an automatic pause of agent work based on cost data: a wrong trip stops paid work, and a missed one lets spend run past the cap.
+  - Write `tasks/M2-20/spec.md` first. It links `tasks/control-plane/spec.md` (the policy engine: budget rules; ADR-0019), which is approved at gate M2-02.
+- **Depends on:** M2-18, M2-14, M2-11, M2-15
+- **Unblocks:** M2-21, M2-22, M2-54, M3-10
+- **Parallel:** M2-16, M2-19. Touches no single-writer file: no route, no migration (`spend_events` comes from M1-07) and no new public method on `internal/ingest`.
+- **Scope:**
+  - `internal/policy/budget`: a pure evaluator and the `CostSource` interface. A source returns a task's cumulative spend in integer micro-USD with a provenance label. The labels are the cost provenance values of M1-01; `none` means there is no figure.
+  - One source: it reads the latest cumulative row of `spend_events` for the task, returns its figure with its provenance, and answers `none` when there is no row. So a runner that reports its cost (M2-06) can trip the breaker from this task on, and M2-54 only has to write spend events.
+  - Effective cap: the task cap, else the repo's task cap (`budgetCapUsd`, then `taskBudgetUsd`), as `internal/store/readmodel` computes it (M1-08). A null cap never triggers.
+  - At 80 percent of the cap record one warning per crossing, as a `budget_warning` timeline event (the type on spec line 283).
+  - At the cap, meaning spend at or above it: apply a `budget_task` hold with the "stop turn" meaning through `internal/holds`, set `budget_exceeded` the way M2-18 writes flags, and open exactly one `blocked` escalation with the options "Raise to" and "Kill", however many spend events follow. "Raise to" holds an amount that the server proposes (effect `set_budget`), and Kill uses the effect of M2-15. `internal/holds` queues the control command (M2-14). The hold is a system action and is audited with the system actor.
+  - `Reevaluate(task)`: when the effective cap is above the current cost, or is null, it resolves that escalation, releases the `budget_task` hold and clears the flag. An operator hold on the same task stays. This task exports the function. M2-21 calls it from the budget route, from "Raise to", and after a policy change for every task that is held on the budget of the repo.
+  - The breaker states its cost source in the warning, the hold note and the escalation, and does nothing when the source is `none`. It is evaluated on each spend event and on the scheduler tick (M2-18).
+  - Branch: `feat/budget-breaker`
+- **Out of scope:**
+  - `POST /api/v1/tasks/{id}/budget` and the repo policy route (M2-21).
+  - Producing cost figures: runner-reported spend is M2-06, the transcript estimate is M2-54 (tailing is M2-53), and an OpenTelemetry receiver is an M3 epic (M3-11). Until M2-54 a Claude Code session has the source `none` and never trips.
+  - The daily budget, `dailyBudgetUsd` and `budget_repo_day` holds (M3-10). Token caps: the spec has no such field.
+  - The deny text that names the budget, and stopping the turn in a session (M2-49). Whether a PreToolUse deny together with `continue: false` ends the turn is unverified until spike S4 (M0-42).
+  - Carrying out the options: Kill is M2-15, and M2-21 wires "Raise to" into the resolve path.
+  - The budget item in the Inbox (M2-27 to M2-29), the simulator's reaction and the rule that its agent near the cap trips only after a clock advance (M2-22), the acceptance test (M2-38).
+- **Tests first:** unit, in `internal/policy/budget`, with a fake `CostSource`, unless a line says otherwise; the integration tests use the source that reads `spend_events`
+  - `should_record_one_warning_when_spend_crosses_80_percent`
+  - integration: `should_pause_flag_and_open_exactly_one_escalation_when_spend_reaches_cap` (ten more spend events add nothing)
+  - `should_never_trigger_when_cap_is_null`
+  - `should_use_repo_task_cap_when_task_cap_is_null`
+  - integration: `should_release_hold_and_resolve_escalation_when_cap_is_raised_above_cost`
+  - `should_not_pause_when_cost_source_is_none`
+  - integration: `should_trip_when_runner_reported_heartbeats_reach_the_cap`
+  - integration: `should_release_budget_hold_when_effective_cap_becomes_null`
+  - `should_trip_when_spend_equals_the_cap_exactly` (integer micro-USD, no floating point)
+  - `should_stay_held_when_cap_is_raised_but_not_above_cost`
+  - integration: `should_keep_operator_hold_when_budget_hold_is_released_by_a_raise`
+  - integration: `should_not_open_second_escalation_when_daemon_restarts_over_the_cap`
+  - `should_name_the_cost_source_in_warning_hold_and_escalation`
+- **Acceptance:**
+  - Spend that crosses 80 percent of the effective cap writes exactly one `budget_warning` event. More spend below the cap writes none.
+  - Spend at or above the cap leaves one `budget_task` hold with the "stop turn" meaning, the `budget_exceeded` flag and one open `blocked` escalation with "Raise to" and "Kill". More spend events and a daemon restart add nothing.
+  - A task with no task cap and no repo task cap never warns or trips. With only the repo's `taskBudgetUsd` set, that value applies.
+  - With the source `none`, and for a task with no spend row, there is no hold and no escalation.
+  - Recovery from a pause, wanted or not: raising the cap above the current cost, or removing it, releases only the `budget_task` hold, resolves the escalation and clears the flag, and an operator hold on the task stays (named tests). The breaker keeps no state of its own: the hold row and the open escalation are the state, so a restart changes nothing.
+  - The warning, the hold note and the escalation name the provenance label.
+  - `git grep -nE 'float(32|64)' -- internal/policy/budget` prints nothing.
+- **Verify:** from the repository root
+  - `go test -race ./internal/policy/budget/...`
+  - `go test -race -tags=integration ./internal/policy/budget/... ./internal/holds/...`
+  - `make test`
+  - `make ci`
+- **Covers:** RA-004, RA-057, RA-067, RA-075, RA-090, RA-095, RA-160, RA-238, RA-245, RA-246, RA-247, RA-248, RB-047, RB-109, RB-201, RB-212, RB-213, RB-239
+- **Resolves:** V1-08 (the `CostSource` interface with its first source, a provenance label on every figure and a breaker that never pauses on `none`; the estimator is M2-54), V3-17 (the effective cap, a `budget_task` hold that is distinct from an operator hold, one warning per crossing and release on a raise; the routes are M2-21 and the daily rules M3-10), V4-05 (the budget criterion with an oracle: one boundary at the cap and exactly one escalation; the acceptance test is M2-38)
+- **Decisions:** D-15 (option a: the breaker may pause on a labelled estimate and never on `none`; the cap is the task value, else the repo's task cap; raising the cap above cost, or removing it, resumes; the daily budget is deferred)
+- **Size:** M (production code about 250 lines, tests about 500 lines). Split point: the evaluator with its cost source first, then the hold, the item and the release.
+- **New dependencies:** none
+
+### M2-21 · Add the audited repo policy and budget routes
+
+- **Goal:** An operator can change a repo's policy values and a task's budget cap through validated, idempotent, audited routes, and a cap raised above the current cost resumes the task.
+- **Risk:** high — public interface that changes enforcement settings (turning `requireCiForMerge` off or removing a protected glob loosens a guard), with persisted policy values and audit data. Write `tasks/M2-21/spec.md` before code: it links the area spec `tasks/control-plane/spec.md` (written by M2-01, approved at gate M2-02) and repeats this card's scope, acceptance and verification. An independent review (`/qcheck` or the `code-reviewer` subagent) runs, and its blocking findings are closed, before the branch is merged into `develop`.
+- **Depends on:** M2-10, M2-20, M0-04, M1-21, M2-11, M2-19
+- **Unblocks:** M2-35, M2-38, M2-59
+- **Parallel:** M2-22, M2-27. Single-writer file: `internal/api/routes.go` (one handler task at a time). No migration is expected. If a value has no column, stop and record it: a migration goes into the task spec first and takes the next free number in `tasks/v1-plan/todo.md`.
+- **Scope:**
+  - `internal/api/routes.go`: register the rows that M1-03 listed for `PATCH /api/v1/repos/{id}/policy` and `POST /api/v1/tasks/{id}/budget`, both operator class with strict decoding (`internal/api/decode`). Run `make gen` so `docs/api/routes.md` follows.
+  - Both handlers run inside `Execute` of M2-10, without a `prepare` step. The same key and body replays the stored answer; the same key with another body gets the key-reused code. Store writes happen in that transaction, through the commit-and-publish function of M0-32. The handlers never call the broker.
+  - Policy fields: task budget (null means no cap), `protectedGlobs`, `requireCiForMerge`, loop threshold (M2-19, default 3) and overlap ignore list (M1-21). The request carries the complete set, as the frozen request type says. The server compares each value with the stored one: a value that differs is changed, and an equal value keeps its source. The whole body is validated before any write: every pattern of both lists passes `glob.Compile` (M0-04) and money is a non-negative integer of micro-USD. One bad field rejects the request with the validation code and the list of fields.
+  - Patterns, checked on save because `glob.Compile` checks neither point. Size: the limits of the wire contract (200 patterns of at most 200 characters in its draft), because one match costs pattern length times path length. Ends: white space or a control character at either end is refused, because it compiles as a literal and `secrets/ ` matches no real path. For a pattern that does not compile, the answer carries the kind and the offset of the `PatternError`.
+  - Each changed value gives one audit entry: field, old value, new value. `fn` returns the entries and only `Execute` appends them, in the same transaction (M2-10). The change sets that value's source to `operator`. The server sets actor, channel and time. The write names the changed repo and the task cards it affects, so both are published after the commit (M1-49).
+  - The daily budget is returned with its not-enforced marker, and no breaker reads it in V1. No V1 route changes it, the repo's own list of required checks or the operator logins.
+  - The budget route, the policy route and the "Raise to" option of a budget escalation call one function, the one M2-20 exports (`Reevaluate`). This task adds the effect of "Raise to" to the effect table of M2-11; the amount is the one the server proposed in the option. When the effective cap is above the current cost, or null, that escalation is resolved, the `budget_task` hold is released and `budget_exceeded` is cleared. Other holds on the task stay.
+  - A changed task budget of the repo is checked again, in the same action, for every task of the repo that has a `budget_task` hold and no cap of its own. This task queues no control command: `internal/holds` does that on release (M2-14).
+  - Branch: `feat/policy-routes`
+- **Out of scope:**
+  - The edit form and the conversion from dollars to micro-USD (M2-35); the read-only display (M1-43).
+  - Breaker rules, the 80 percent warning and the escalation's options (M2-20). The effects of the options Pause and Kill (M2-15) and of Not a loop (M2-19).
+  - Daily budget enforcement and the spend-based loop rule (M3-10); `claimedPaths` (M3-02).
+  - The confirmation when a change loosens a guard: the form asks for it (M2-35), the route does not.
+  - The control-plane acceptance tests and `docs/acceptance.md` (M2-38).
+- **Tests first:**
+  - Integration tests live in `internal/api` and use an in-process daemon on port 0 with a temporary database. The unit test sits beside the policy validation function.
+  - unit: `should_reject_policy_when_a_protected_glob_does_not_compile` (the answer names the kind and the offset)
+  - unit: `should_reject_policy_when_a_pattern_or_the_pattern_list_is_too_long`
+  - unit: `should_reject_pattern_when_white_space_or_a_control_character_is_at_an_end`
+  - integration: `should_write_old_and_new_value_to_audit_when_policy_changes` (two changed values give two rows and no third)
+  - integration: `should_mark_value_source_operator_when_it_is_edited`
+  - integration: `should_replay_response_when_policy_change_repeats_with_same_key`
+  - integration: `should_resume_task_when_budget_is_raised_above_current_cost`
+  - integration: `should_return_daily_budget_as_not_enforced`
+  - integration: `should_release_budget_holds_when_repo_task_budget_is_raised_above_cost` (one row for removing the repo budget)
+  - integration: `should_keep_task_held_when_it_has_its_own_lower_cap`
+  - integration: `should_set_the_proposed_cap_when_the_raise_option_is_chosen`
+  - integration: `should_keep_source_when_a_value_is_sent_back_unchanged`
+  - integration: `should_change_no_value_and_list_every_bad_field_when_one_field_is_invalid` (a bad glob beside a negative amount)
+  - integration: `should_reject_with_key_reused_when_same_key_carries_another_body`
+  - integration: `should_return_forbidden_when_ingest_principal_calls_a_policy_route`
+  - integration: `should_keep_operator_hold_when_budget_raise_releases_the_budget_hold`
+  - integration: `should_keep_hold_and_escalation_when_new_cap_is_not_above_current_cost`
+  - integration: `should_change_only_the_named_repo_when_two_repos_exist`
+- **Acceptance:**
+  - Both routes answer JSON only, and every error uses the envelope with a catalogue code. An invalid body changes no value and no source. Whether the refusal itself gets an audit row follows M2-10 and is stated in the task spec.
+  - After an accepted change, `GET /api/v1/repos/{id}` and the stream show the new value with source `operator`. A value that was sent back unchanged keeps its source and gets no audit row.
+  - The audit row names the field, the old value, the new value, the actor, the channel and the server time. A body that carries `actor` or `timestamp` is rejected (M2-05).
+  - A repeated key with the same body returns the stored answer and writes no second audit row.
+  - Raising a cap above cost, or removing it, releases only the `budget_task` hold, clears `budget_exceeded` and resolves only that task's budget escalation. An operator hold keeps the task paused. This holds for the task cap, and for the repo's task budget over every task that has no cap of its own.
+  - The daily budget comes back with the not-enforced marker, no request field sets it, and no code path pauses on it.
+  - Recovery: a wrong edit is undone by sending the old value from the audit row under a new key. The audit test proves the old value is recorded; the audit log is append-only by trigger (M1-06).
+  - `tasks/M2-21/spec.md` exists and was reviewed before the first code commit.
+- **Verify:**
+  - From the repository root: `go test -race ./internal/api/...`
+  - `make test-unit` and `make test-integration`
+  - `make gen-check` (the routes document matches the table)
+  - `make ci`
+- **Covers:** RA-014, RA-248, RB-127, RB-129, RB-130
+- **Resolves:**
+  - V2-20: the typed raise-cap call behind the budget card.
+  - V3-17: audited routes for repo policy and the task cap; a raise resumes without touching an operator hold.
+  - V4-16: the validated, audited, idempotent write path for policy. The form is M2-35.
+  - V3-19: glob patterns are validated when they are saved.
+- **Decisions:**
+  - D-04 (a): the policy routes and a small form ship in M2; the daily budget is stored and shown as not enforced.
+  - D-15 (a): the cap is the task value, else the repo's task cap; raising the cap above cost, or removing it, resumes; the breaker never pauses on source `none`.
+- **Size:** M (production code about 230 lines, tests about 460 lines). Split point: the budget route with "Raise to" first, then the policy route.
+- **New dependencies:** none
+
+### M2-69 · Give simulated tasks a head, a diff and a merge review
+
+- **Goal:** In simulate mode a merge review can be opened, read, made stale by a new commit, reviewed again and approved, so the merge gate and the drift flow can be tried and browser-tested without a real repository.
+- **Risk:** routine — simulator internals and scenario data; live mode keeps its git reads and its answers, and the existing tests of M1-28, M2-11 and M2-13 prove that before and after.
+- **Depends on:** M2-13, M1-28, M1-31
+- **Unblocks:** M2-22, M2-36
+- **Parallel:** M2-20, M2-27. No single-writer file: no new route, no contract change and no new `internal/ingest` method.
+- **Scope:**
+  - `internal/simulator` implements the head reader of M2-11: a simulated task has a head SHA from the seed. Live mode keeps gitrun behind the same interface. The start-up code chooses one, by mode.
+  - The code behind the diff endpoints of M1-28 gets the same treatment: an interface with the present gitrun code as the live implementation, and a simulator implementation that serves a small file list with patches from the seed. Base SHA, head SHA, groups, caps and flags are filled as in live mode.
+  - The SHA-drift trigger of M1-31 moves the simulated head and the diff together, and the pull request head with them, so the next poll pins the review again (M2-13).
+  - The simulated pull request that is ready for review goes through the merge-review opener of M2-13. The simulator opens no `merge_review` itself.
+  - The seed gains three escalations: one `decision` with options and a suggested reply, one permission ask of low risk, and one whose title, prompt and option labels try to inject markup, with one option labelled "Reject" whose action is approve. Their text goes through the same validation and redaction as any other.
+  - Update the earlier tests that pin the number of seeded escalations, and name each one in the task notes.
+  - Branch: `feat/simulator-merge-review`
+- **Out of scope:**
+  - How a simulated agent reacts to an answer, a hold or an expiry (M2-22).
+  - Browser tests of triage and drift (M2-36).
+  - Any change to what live mode reads or answers.
+- **Tests first:**
+  - integration, `internal/api` with a simulated daemon: `should_approve_simulated_merge_review_after_re_review_when_drift_was_triggered` (the first approval answers `HEAD_SHA_MISMATCH`; the one with the new SHA succeeds)
+  - integration, `internal/simulator`: `should_open_one_merge_review_when_simulated_pull_request_is_ready`
+  - integration, `internal/api`: `should_serve_a_pinned_diff_when_task_is_simulated`
+  - integration: `should_start_no_subprocess_when_simulated_head_or_diff_is_read` (a fake wrapper fails the test on any call)
+  - unit: `should_keep_gitrun_as_the_only_source_when_mode_is_live`
+  - unit: `should_produce_identical_snapshot_when_seed_and_base_time_repeat`
+  - integration: `should_keep_hostile_escalation_text_unchanged_as_text_when_the_seed_runs`
+- **Acceptance:**
+  - With the default seed there is one open merge review, and the diff endpoints answer for its task with a file list, one patch and both SHAs.
+  - After the drift trigger, an approval with the old SHA is refused, the file list shows the new head, and an approval with the new SHA is recorded.
+  - A simulated task no longer answers `available: false` on the diff endpoints.
+  - The same seed, base time and steps give an identical snapshot on two runs.
+  - The tests of M1-28, M2-11 and M2-13 pass unchanged.
+- **Verify:** from the repository root:
+  - `go test -race -tags=integration ./internal/simulator/... ./internal/api/... ./internal/escalation/...`
+  - `make e2e` (the simulate-mode browser suites still pass)
+  - `make ci`
+- **Covers:** RA-064, RB-246
+- **Resolves:** V3-21 (fake git and diff providers behind the collector interfaces, and a drift trigger that a browser test can use), V3-13 (the re-review step can be exercised from end to end).
+- **Decisions:** D-05: default (a), the simulator runs in process on its own throwaway database and starts no subprocess. D-13: default (A), the client holds the reviewed SHA, and the daemon opens merge reviews.
+- **Size:** M (about 230 lines of production code and seed data, about 350 of tests). Split point: the diff source with its seed data can follow the head reader and the merge review.
+- **New dependencies:** none
+
+### M2-22 · Make the simulator respond to control actions
+
+- **Goal:** In simulate mode, operator actions change simulated agents through the real control path, so the whole product can be tried and browser-tested without a real agent.
+- **Risk:** routine — simulator internals; it calls the real control services in process on its own throwaway database and touches no real session, hook or default data directory. The wire contract draft of M0-10 already lists both new triggers, so no contract change is expected. If the contract has to change after all, this task becomes high-risk: write `tasks/M2-22/spec.md` with a link to `tasks/wire-contract-v1/spec.md`, and have the independent review before the merge into `develop`.
+- **Depends on:** M2-13, M2-17, M2-20, M1-31, M2-69
+- **Unblocks:** M2-36, M2-37, M2-38
+- **Parallel:** M2-21, M2-27. No single-writer file is expected. If the simulate trigger type lacks the two values `gate_expiry` and `resolved_elsewhere`, `internal/domain`, the golden fixtures, `web/src/types/api.ts` and `tasks/wire-contract-v1/CHANGELOG.md` change too, one open branch at a time; the `repocheck` test of M1-05 fails without the changelog entry.
+- **Scope:**
+  - `internal/simulator`: each simulated agent attaches one waiter to its `permission` escalation through the escalation service (M2-08), reads its commands through the control poll service (M2-16) and acknowledges each one. A hold queues one command per covered task (M2-14), so under a fleet freeze each agent acknowledges its own. Every call is in process with the simulate principal (M2-05). No HTTP request is made.
+  - Scenario reactions: approve lets the held step run; reject takes the denied branch; reply delivers the note to a pending gate and the scenario goes on. A decision option does the same by option id (the seed has one from M2-69).
+  - Pause holds the agent: its step and its spend ticks stop until the hold is released. A repo or fleet hold does this for every agent it covers. Kill is a lock-out: the agent never proceeds and its card shows `stopped`. When a `budget_task` hold is released by a raised cap (M2-20), the spend ticks restart.
+  - The agent near its cap: its spend stays below the cap while the clock runs at its own pace, and reaches the cap only after the clock is advanced (M1-31). So a demo or a browser test that counts items sees no budget item that it did not cause.
+  - Add two triggers to the simulate-only trigger route of M1-31. Gate expiry: the chosen gate expires through the real lifecycle, with its outcome. Resolved elsewhere: the simulate principal resolves the escalation through the M2-11 path.
+  - Keep the M0-34 contract. Seed, base time and the injected clock decide everything. Reset returns to the seed state and detaches every waiter. A request from outside on an ingest-class route, a real hook included, still gets the refusal code and never an `allow`.
+  - Branch: `feat/simulator-interactive`
+- **Out of scope:**
+  - Browser tests of triage, drift, expiry, stop and resume (M2-36, M2-37); the acceptance tests (M2-38).
+  - The Inbox, the action bar, the stop dialog and the banner (M2-27 to M2-33).
+  - The real hook endpoint and real enforcement (M2-45, M2-48, M2-49).
+  - The head, the diff and the merge review of a simulated task, and the seeded decision (M2-69).
+  - The policy and budget routes (M2-21 runs in parallel): tests raise the cap through M2-20's function.
+  - Daily budget behaviour (M3-10).
+- **Tests first:**
+  - Tests live in `internal/simulator` and `internal/api`, with a temporary database, the manual clock and `testing/synctest`. No test sleeps.
+  - unit: `should_advance_scenario_when_permission_is_approved`
+  - integration: `should_stop_spend_ticks_when_task_is_paused_and_restart_them_on_resume`
+  - integration: `should_acknowledge_pause_command_when_simulated_agent_polls`
+  - integration: `should_show_gate_lapsed_when_expiry_is_triggered` (the snapshot shows the escalation `expired` with its outcome)
+  - integration: `should_show_resolved_elsewhere_when_another_actor_resolves` (a later operator resolve gets the not-open code with the recorded resolution)
+  - integration: `should_pause_every_simulated_task_when_fleet_is_frozen`
+  - integration: `should_trip_near_cap_agent_only_after_clock_advance` (many ticks without an advance open no budget item)
+  - unit: `should_take_denied_branch_when_permission_is_rejected`
+  - integration: `should_lock_out_agent_and_show_stopped_when_task_is_killed`
+  - integration: `should_restart_spend_ticks_when_budget_hold_is_released`
+  - integration: `should_emit_identical_event_log_when_seed_and_operator_actions_repeat`
+  - integration: `should_refuse_wait_and_poll_from_outside_when_daemon_runs_in_simulate_mode`
+  - integration: `should_restore_seed_state_and_detach_waiters_when_reset_follows_actions`
+- **Acceptance:**
+  - With the default seed, approving the open permission ask moves that agent to its next step; rejecting it does not.
+  - After a fleet freeze no simulated agent ticks spend, and each one has acknowledged its command, so every card shows an observed control state. Resume restarts all of them.
+  - Both new triggers answer JSON 404 outside simulate mode, like the other simulate routes.
+  - Without a clock advance the default seed gets no budget hold and no budget item, however long it runs.
+  - The same seed, base time and action sequence give an identical event log on two runs.
+  - In simulate mode no request from outside can attach a waiter, poll for commands or receive `allow`.
+  - No goroutine is left after reset or shutdown. No test uses port 4310 or `~/.signalbox`.
+- **Verify:**
+  - From the repository root: `go test -race ./internal/simulator/...`
+  - `make test-unit` and `make test-integration`
+  - `make e2e` (the existing simulate-mode browser suites still pass)
+  - `make ci`
+- **Covers:** RA-064, RA-073, RA-249, RA-260, RA-261
+- **Resolves:** V3-21: interactive transitions in simulate mode, the expiry and resolved-elsewhere triggers, the determinism test and the refusal of real ingestion.
+- **Decisions:** D-05 (a): the simulator runs in process on its own throwaway database and never touches the default data directory or real ingestion.
+- **Size:** M (production code about 220 lines, tests about 440 lines). Split point: the reactions to actions and holds first, then the two triggers.
+- **New dependencies:** none
+
+### M2-23 · Add the terminal freeze and resume commands
+
+- **Goal:** The operator can freeze and resume the fleet or one repo from a terminal, with the same audit trail as the UI, when no browser is available.
+- **Risk:** high — public interface: two commands, their flags, output and exit codes, and they stop agent work across the fleet. Write `tasks/M2-23/spec.md` before code: it links the area spec `tasks/control-plane/spec.md` (written by M2-01, approved at gate M2-02) and repeats this card's scope, acceptance and verification. An independent review (`/qcheck` or the `code-reviewer` subagent) runs, and its blocking findings are closed, before the branch is merged into `develop`.
+- **Depends on:** M2-15, M2-04
+- **Unblocks:** M2-68
+- **Parallel:** M2-21, M2-27. Single-writer file: the `internal/cli` command table.
+- **Scope:**
+  - `internal/cli`: add `freeze` and `resume` to the command table. Both return through `internal/cli.Run`.
+  - `signalbox freeze [--repo <id>] --reason <text>`: fleet scope by default, one repo with `--repo`. `--reason` is required and must not be blank; this is checked before any request. It calls `POST /api/v1/control/holds` with the explicit intent pause.
+  - `signalbox resume [--repo <id>]`: reads `GET /api/v1/control/state` to find the operator hold of the named scope, whether the UI or a terminal set it, then calls `POST /api/v1/control/holds/{id}/release` with the explicit intent resume.
+  - Transport is `internal/client` (M2-04): the Unix socket only, never a TCP port. The socket is found through `--data-dir` or `SIGNALBOX_HOME`, as for the other client commands; there is no address flag. Each run makes one idempotency key with `crypto/rand` and sends the control sequence it just read from the same state route, as M2-15 requires. If that sequence is stale, another operator changed a hold in between: the command changes nothing, prints the conflict, asks to run it again and exits 1. It does not retry by itself.
+  - The server sets actor `cli` and channel `local_socket`; the request body carries neither. The commands never open the database.
+  - Output: the resulting freeze state on stdout and exit 0. On any failure: the error code and message on stderr and exit 1, never 2. The text says a freeze takes effect at each agent's next tool call or prompt. It never says that agents have stopped.
+  - Branch: `feat/cli-freeze`
+- **Out of scope:**
+  - Hold storage and precedence (M2-14); the hold routes and their validation (M2-15).
+  - A single-task pause or kill from the terminal. V1 has no repo or fleet kill (D-12).
+  - The browser stop dialog and the freeze banner (M2-32, M2-33).
+  - Hook-side enforcement of a hold (M2-49); the waiter load test (M2-64).
+  - The operator guide for the two commands (M2-66).
+- **Tests first:**
+  - Integration tests run the built binary against a daemon on a temporary data directory and socket (`--data-dir` or `SIGNALBOX_HOME`, M0-23). Exit codes are asserted as numbers. Unit tests are in `internal/cli`.
+  - integration: `should_freeze_fleet_and_print_state_when_reason_is_given`
+  - unit: `should_exit_1_with_usage_message_when_reason_is_missing` (a blank reason too; no request is sent)
+  - integration: `should_record_cli_actor_in_audit_when_freeze_runs`
+  - integration: `should_release_only_cli_named_scope_when_resume_runs` (the scope named on the command line; one hold was set by the UI)
+  - integration: `should_exit_1_with_message_when_daemon_is_not_running` (the socket is absent while a TCP port is open)
+  - integration: `should_freeze_only_the_named_repo_when_repo_flag_is_given`
+  - integration: `should_exit_1_with_error_code_when_repo_id_is_unknown`
+  - integration: `should_exit_1_with_conflict_code_when_control_sequence_is_stale`
+  - integration: `should_exit_0_and_send_no_release_when_scope_is_not_frozen`
+  - unit: `should_never_return_exit_code_2_when_flags_are_wrong`
+- **Acceptance:**
+  - `signalbox freeze --reason "x"` with a daemon running exits 0. Stdout shows scope, reason, actor `cli` and time. `GET /api/v1/control/state` shows the fleet hold.
+  - The audit row of a terminal freeze has the same fields as a UI freeze; only the actor (`cli`) and the channel (`local_socket`) differ.
+  - `resume` releases the operator hold of the named scope only. Holds of other scopes, `budget_task` holds and kill holds stay.
+  - With no daemon the command exits 1, says that nothing was frozen, names the data directory it looked in and how to start the daemon, and contacts no TCP port.
+  - A usage error exits 1 with a usage line. No path returns 2.
+  - Recovery: a mistaken freeze is undone with `signalbox resume` for the same scope, and the resume test proves it. Holds are rows, so a freeze survives a daemon restart (M2-14).
+  - `tasks/M2-23/spec.md` exists and was reviewed before the first code commit.
+- **Verify:**
+  - From the repository root: `go test -race ./internal/cli/...`
+  - `make build`, then `make test-integration` (exit codes are checked on the built binary)
+  - `make ci`
+- **Covers:** RB-196, RB-198
+- **Resolves:**
+  - V2-23: a stop path from the terminal that does not depend on a browser connection.
+  - V1-24: the reason is required at freeze time; there is no repo or fleet kill; every entry point meets the same server validation.
+- **Decisions:** D-12 (a): a repo or fleet freeze means "stop turn"; a freeze needs a reason; there is no repo or fleet kill. How a turn is stopped in Claude Code is built in M2-49, not here. The hooks reference documents that `continue: false` stops Claude; whether it works together with a PreToolUse deny is unverified until spike S4 (gate M0-42).
+- **Size:** M (production code about 170 lines, tests about 350 lines; keep the tests table-driven). Split point: `freeze` first, then `resume`.
+- **New dependencies:** none
+
+### M2-24 · Build the keyboard manager state machine
+
+- **Goal:** One pure state machine decides what every key press means, so a shortcut can never act on the wrong item of a live list.
+- **Risk:** routine — pure UI logic in `web/src/keyboard/`; no interface, data or dependency.
+- **Depends on:** M1-34
+- **Unblocks:** M2-25, M2-27, M2-32, M2-37
+- **Parallel:** M2-03, M2-06, M2-08. No single-writer file.
+- **Scope:**
+  - `web/src/keyboard/`: a reducer over plain inputs. A key event is a descriptor: key, modifiers, repeat, composing, and target kind (editable, dialog or other). A list event carries the ordered items: id, kind, risk level, option actions and the control state shown. Time arrives as an argument from the shared clock (M1-34). The module uses no DOM, no timer and no React. It returns the new state and a list of intents.
+  - Selection is an item id. A reorder keeps it. When the selected item leaves, selection moves to the item that took its place, else to the previous one.
+  - Ignored: keys from an editable target or while a dialog is open, keys with Ctrl, Meta or Alt, repeats, and keys during text composition. With the off switch set, every character key and chord is ignored; Enter and Escape still work.
+  - After the list changes, action keys (`a`, `r`, `x`, `p`, digits) are dropped for 400 ms. They are not queued. The state exposes the hold so buttons can follow it. Arrivals while the operator is active are counted as "N new", and the visible order stays until a merge event (M2-27 shows the pill and sends the merge).
+  - Keys: `j` and `k` move; Enter toggles the drawer; `a`, `x` and `r` emit approve, reject and focus-reply intents for the selected id; `p` emits an explicit pause or resume intent with the control state seen, never a toggle; digits 1 to 9 pick an option; Escape cancels a chord or a pending confirmation; `?` asks for help; `g i`, `g b` and `g g` navigate, with the chord timeout in one named constant (start at 1 s). `g m` stays inert. `a` and `x` act only when the item has exactly one approve or reject action.
+  - `confirmationTier(action, item)`: a second keypress for Approve when the risk is high, critical or unknown, for Approve on a merge review, and for every override. An option with the action approve counts as Approve. Approve on low and medium risk is immediate. Reject and reply are immediate at every risk level, because refusing is the safe action. The second press must be the same key on the same item.
+  - Branch: `feat/web-keyboard-manager`
+- **Out of scope:**
+  - The DOM listener, focus movement, the help overlay, the persisted setting and reply drafts (M2-25).
+  - Inbox order, sections and the "N new" pill (M2-27).
+  - Sending anything: the API client (M2-26), the action bar (M2-29) and the stop dialog that `p` opens (M2-32).
+  - The command palette (M3-12).
+- **Tests first:**
+  - All are web unit tests: Vitest in the Node environment, beside the code in `web/src/keyboard/`.
+  - web unit: `should_keep_selection_on_same_item_when_list_reorders`
+  - web unit: `should_ignore_action_key_when_focus_is_in_a_text_field_or_composition_is_active`
+  - web unit: `should_hold_action_key_when_list_changed_less_than_400_ms_ago`
+  - web unit: `should_require_second_keypress_when_risk_is_high_or_kind_is_merge_review`
+  - web unit: `should_reject_on_first_press_when_risk_is_high`
+  - web unit: `should_cancel_chord_when_timeout_passes`
+  - web unit: `should_ignore_all_single_keys_when_switched_off`
+  - web unit: `should_move_selection_to_next_item_when_selected_item_leaves`
+  - web unit: `should_ignore_key_when_a_modifier_is_held_or_the_event_repeats`
+  - web unit: `should_not_replay_dropped_key_when_quiet_period_ends`
+  - web unit: `should_ignore_a_when_item_has_two_approve_options`
+  - web unit: `should_require_second_keypress_when_action_is_override_or_risk_level_is_unknown`
+  - web unit: `should_clear_pending_confirmation_when_escape_is_pressed_or_selection_moves`
+- **Acceptance:**
+  - The tests run in the Node environment with no DOM shim. The directory imports neither React nor a browser global.
+  - No function reads the wall clock or sets a timer; every time value is an argument.
+  - Every key in the scope list has a row in one exported binding table. M2-25 builds the help overlay from it.
+  - An action intent always names an item id, never a list index.
+  - Approve on an unknown risk level takes the second-keypress tier. `x` and `r` never do.
+  - Coverage of `web/src/keyboard/` meets the 80 percent web logic gate.
+- **Verify:**
+  - From the repository root: `make web-test`
+  - `make typecheck` and `make lint`
+  - `make ci`
+- **Covers:** RA-007, RB-011, RB-012, RB-013, RB-015, RB-016, RB-017, RB-018, RB-019, RB-020, RB-021, RB-188
+- **Resolves:** V3-23: the manager and its rules (targets by id, ignore rules, quiet period, chord timeout, off switch, confirmation tier). The DOM binding and the setting are M2-25; the `p` request is M2-32.
+- **Decisions:** D-13 (A): high-risk approvals, merge reviews and overrides need a second keypress; other approvals, reject and reply are immediate.
+- **Size:** M (production code about 200 lines, tests about 400 lines). Split point: selection with the quiet period first, then the keys and the confirmation tier.
+- **New dependencies:** none
+
+### M2-25 · Bind the shortcuts, the help overlay and the shortcut setting
+
+- **Goal:** The keyboard manager drives the real views: chords navigate, `j` and `k` move focus with the selection, `?` lists every shortcut, and single-key shortcuts can be turned off and stay off.
+- **Risk:** routine — UI component and client-side state; no server interface and no stored server data.
+- **Depends on:** M2-24, M0-40, M1-36
+- **Unblocks:** M2-27, M2-29, M2-34, M2-37, M3-12
+- **Parallel:** M2-10, M2-14. No single-writer file.
+- **Scope:**
+  - One `keydown` listener at the app root turns DOM events into the manager's key descriptors (target kind from the event target and any open `<dialog>`) and runs the intents. `g i`, `g b` and `g g` go to `/inbox`, `/board` and `/guardrails` through the M1-33 router and keep the repo filter. Until M2-27 adds the `/inbox` route, that router replaces it by `/board`.
+  - List movement: a binding that takes an ordered id list and moves DOM focus to the selected row, scrolled into view, with one tab stop for the list. Enter opens or closes the drawer for that row. When the selected row leaves, focus follows the selection and never falls to the page body. Bind it here to the cards of the board (M1-36). M2-27 binds the Inbox itself.
+  - Help overlay on `?`: a `<dialog>` built from the manager's binding table, so it cannot drift from the bindings. Escape closes it and focus returns to the opener. A visible control opens it too, so it still works with single keys off.
+  - Setting "single-key shortcuts": it sets the manager's off switch and survives a reload. Keep it in the browser's local storage behind a small injected wrapper. A failed or missing read keeps the default, which is on.
+  - Reply drafts: this task creates the client store slice, keyed by escalation id. A reorder, a remount or a new snapshot after a reconnect leaves the text. Drafts stay in memory and are never written to browser storage.
+  - `Cmd/Ctrl + K` shows a "Command palette: not in V1" hint as a polite status message and does nothing else.
+  - Branch: `feat/web-shortcuts`
+- **Out of scope:**
+  - The manager's rules and the confirmation tier (M2-24).
+  - The Inbox list, rows and action bar (M2-27 to M2-29). The reply box is M2-29 and reads this draft slice.
+  - The `p` request and the stop dialog (M2-32).
+  - The command palette and the light theme (M3-12).
+  - The keyboard-only triage run and the axe scan of the help overlay (M2-36).
+- **Tests first:**
+  - Web unit tests are Vitest in the Node environment on pure functions and the store, beside the code. DOM behaviour is a Playwright test in `web/e2e/` against the binary in simulate mode.
+  - e2e: `should_move_focus_to_selected_row_when_j_or_k_is_pressed` (on the board)
+  - web unit: `should_list_every_bound_shortcut_when_help_overlay_opens` (the help entries equal the binding table)
+  - web unit: `should_ignore_single_key_shortcuts_when_setting_is_off_after_reload` (a second store instance over the same storage object)
+  - web unit: `should_restore_reply_draft_when_list_reorders_or_stream_reconnects`
+  - web unit: `should_navigate_to_inbox_board_and_guardrails_when_g_chords_are_typed`
+  - web unit: `should_keep_default_on_when_stored_setting_is_missing_or_unreadable`
+  - web unit: `should_mark_target_editable_when_event_comes_from_input_textarea_or_contenteditable`
+  - web unit: `should_keep_other_drafts_when_one_draft_is_cleared`
+  - e2e: `should_return_focus_to_opener_when_help_overlay_closes`
+  - e2e: `should_show_not_in_v1_hint_when_palette_shortcut_is_pressed`
+- **Acceptance:**
+  - With the setting off, no character key or chord triggers an action after a reload. Enter, Escape and Tab still work, and the help overlay opens from its visible control.
+  - The help overlay lists exactly the rows of the binding table; a binding without a help row fails a test.
+  - Text typed in a reply box is still there after a reorder and after a stream reconnect.
+  - Focus is never on the page body after `j`, `k` or the removal of the selected row.
+  - The palette shortcut changes no state and opens nothing.
+  - With a storage object that throws, the setting reads as on and the app still starts. Whether local storage is available in every context the UI runs in is unverified, so this fallback is required.
+- **Verify:**
+  - From the repository root: `make web-test`, `make typecheck` and `make lint`
+  - `make e2e`
+  - `make ci`
+- **Covers:** RB-011, RB-012, RB-013, RB-015, RB-016, RB-017, RB-018, RB-188
+- **Resolves:**
+  - V3-23: focus that follows the selection, drafts keyed by escalation id, the `?` help and the persisted off setting.
+  - V3-28: a way to turn single-character shortcuts off, and an overlay that is a `<dialog>` with focus return.
+- **Decisions:** D-04 (a): the command palette is deferred to M3-12; its shortcut shows a hint.
+- **Size:** M (production code about 180 lines, tests about 360 lines). Split point: the listener, the list movement and the help overlay first, then the setting and the reply drafts.
+- **New dependencies:** none
+
+### M2-26 · Build the API client with idempotency keys and error codes
+
+- **Goal:** Every operator action in the UI goes through one client that sends one idempotency key per intent, returns a typed result for every error code and never changes the screen ahead of the server.
+- **Risk:** routine — UI logic in one module; the server enforces idempotency and every rule.
+- **Depends on:** M1-34, M2-03, M1-35
+- **Unblocks:** M2-29, M2-32, M2-35
+- **Parallel:** M2-08, M2-14. No single-writer file. The task reads `web/src/types/api.ts` and does not change it.
+- **Scope:**
+  - `web/src/api/client.ts`: a JSON request wrapper for write requests. `fetch` and the random source are injected for tests. The read helpers from M1 stay as they are.
+  - Key helper: random bytes from `crypto.getRandomValues`. It never calls `crypto.randomUUID`, which is absent outside a secure context (V1-20). One key per user intent: made when the intent starts, reused for every retry of that intent, dropped when a final answer arrives. A new press is a new intent. The key travels where the M1-02 request types put it.
+  - Result type: a discriminated union with one member per code of the error catalogue (M1-03), built from the generated code list, so a new code without a mapping fails the type check. Code-specific fields are kept: `expected`, `actual` and the comparison that failed for `HEAD_SHA_MISMATCH` (M2-11), the field list for the validation code, the blockers for the gate-blocked code, the existing resolution for the not-open code. A network failure, a body that is not JSON or an unknown code maps to a generic error member.
+  - The unauthenticated code sets the app state that shows the "open the link from your terminal" page of M2-03.
+  - No optimistic update: the client writes no entity to the store. While the connection state (M1-35) is not live it refuses locally with a typed result and sends nothing.
+  - Branch: `feat/web-api-client`
+- **Out of scope:**
+  - The callers: the action bar (M2-29), the stop dialog (M2-32) and the policy form (M2-35).
+  - The stream client and the store (M0-38, M1-34); the connection state machine (M1-35).
+  - The session exchange and the unauthenticated page itself (M2-03).
+  - Replay and key reuse on the server (M2-10).
+  - LAN access and any token handled in script (M3-05).
+- **Tests first:**
+  - All are web unit tests: Vitest in the Node environment, beside `web/src/api/client.ts`, with a fake `fetch`.
+  - web unit: `should_reuse_idempotency_key_when_request_is_retried`
+  - web unit: `should_create_new_key_when_user_starts_a_new_intent`
+  - web unit: `should_map_each_catalogue_code_to_a_typed_result` (a table over the generated code list)
+  - web unit: `should_not_change_store_when_request_succeeds_before_stream_event_arrives`
+  - web unit: `should_refuse_to_send_when_connection_is_not_live`
+  - web unit: `should_create_key_when_random_uuid_is_absent`
+  - web unit: `should_return_generic_error_when_code_is_unknown_or_body_is_not_json`
+  - web unit: `should_keep_expected_and_actual_when_code_is_head_sha_mismatch` (and the comparison that failed)
+  - web unit: `should_show_unauthenticated_state_when_code_is_unauthenticated`
+  - web unit: `should_return_same_typed_conflict_when_server_replays_a_stored_409`
+- **Acceptance:**
+  - Two sends of one intent carry the same key. Two intents never share a key.
+  - The module contains no call to `crypto.randomUUID`.
+  - A code added to the catalogue without a client mapping fails `make typecheck`.
+  - A successful answer leaves every store entity unchanged; the change appears only with the stream event.
+  - While reconnecting or offline, no request leaves the browser and the caller gets the not-live result.
+  - No request body carries `actor` or `timestamp`; the server rejects them (M2-05).
+- **Verify:**
+  - From the repository root: `make web-test`
+  - `make typecheck` and `make lint`
+  - `make ci`
+- **Covers:** RA-077, RB-157
+- **Resolves:**
+  - V1-20: the key helper built on `crypto.getRandomValues`. LAN access itself is M3-05.
+  - V3-13: no optimistic update for approve, reject or override, and a typed result for `HEAD_SHA_MISMATCH` and the other catalogue codes.
+- **Decisions:** D-13 (A): the client sends the reviewed SHA it holds and the server reads HEAD again. This module carries the SHA and never puts the live head in its place.
+- **Size:** M (production code about 170 lines, tests about 350 lines; keep the code table test table-driven). Split point: the wrapper with the key helper first, then the typed result for each code.
+- **New dependencies:** none
+
+### M2-27 · Build the Inbox list with sections and ordering
+
+- **Goal:** `/inbox` shows every open escalation in one list with a Decisions and a Blocked section, in a tested order that does not shift under the operator's cursor.
+- **Risk:** routine — UI component and a pure sort function over data the store already holds.
+- **Depends on:** M2-24, M1-36, M2-25, M1-21, M1-35
+- **Unblocks:** M2-28, M2-34
+- **Parallel:** M2-15, M2-17. No single-writer file.
+- **Scope:**
+  - Add the `/inbox` route to the M1-33 router. `/` keeps redirecting to `/board` until M2-34.
+  - `web/src/inbox/`: a pure `sectionOf(escalation)` that reads `kind` alone. `permission`, `decision` and `merge_review` are Decisions. `blocked` is Blocked, whatever its reason. An unknown kind goes to Blocked with the fallback badge.
+  - A pure `compareInbox(a, b)`: urgency, then blocking impact, then the earlier `createdAt`, then id. It reads `createdAt`, never a ticking duration, so the order changes only when an event arrives. Blocking impact has no wire field; the default is the size of the conflict list of the escalation's task (M1-08, M1-21), and 0 without a task.
+  - One scrolling list with two headed sections and a count in each heading. Sections and counts come from one exported selector, which M2-34 reuses for the header badge. The manager gets one ordered id list, so `j` and `k` cross the section boundary with one roving focus. The DOM side is the list binding of M2-25, which this task binds to `/inbox`.
+  - While the operator is active in the list, arrivals and reorders wait behind an "N new" pill. They are merged when the pill is used or after an idle period (one named constant, start at 5 s on the shared clock). A resolved item leaves at once. An item that expires keeps its place as the lapsed row of M2-28 until the next merge of the list; V1 has no separate step to acknowledge it.
+  - Designed states: loading before the first snapshot, empty when nothing is open, and offline with the last list marked stale (M1-35 selector). Until M2-28 a row shows the title as a text node.
+  - Branch: `feat/web-inbox-list`
+- **Out of scope:**
+  - Row anatomy and the lapsed row (M2-28); action buttons (M2-29); merge-gate flows (M2-30).
+  - The landing redirect, the header badge, the count in the document title, the navigation link and the `?escalation=` deep link (M2-34).
+  - Keyboard rules (M2-24) and the binding code itself (M2-25).
+  - Explicit claims and locks as a source of blocking impact (M3-02).
+  - The keyboard triage browser tests and the axe scan of the Inbox (M2-36).
+- **Tests first:**
+  - Web unit tests are Vitest in the Node environment on the pure functions, beside the code in `web/src/inbox/`. The one rendered check is a Playwright test in `web/e2e/` against the binary in simulate mode.
+  - web unit: `should_order_by_urgency_then_blocking_impact_then_longest_wait`
+  - web unit: `should_place_each_escalation_in_exactly_one_section_when_kind_and_reason_vary`
+  - web unit: `should_show_n_new_pill_when_item_arrives_while_operator_is_active`
+  - web unit: `should_keep_selected_item_selected_when_new_items_are_merged`
+  - web unit: `should_show_empty_state_when_no_escalation_is_open`
+  - web unit: `should_keep_order_unchanged_when_only_the_clock_advances`
+  - web unit: `should_order_by_id_when_urgency_impact_and_created_at_are_equal`
+  - web unit: `should_merge_pending_items_when_operator_goes_idle`
+  - web unit: `should_remove_item_at_once_when_it_is_resolved_and_keep_it_when_it_expires` (the next merge removes the expired one)
+  - web unit: `should_put_escalation_in_blocked_section_when_kind_is_unknown`
+  - web unit: `should_show_offline_state_with_last_list_when_connection_is_not_live`
+  - e2e: `should_render_two_headed_sections_with_counts_when_inbox_opens`
+- **Acceptance:**
+  - Every listed escalation appears in exactly one section, and the two counts add up to the list length. Items that wait behind the pill are counted by the pill only.
+  - The comparator is total: sorting any permutation of one fixture gives the same order.
+  - An item that arrives while a row is selected moves no visible row; the pill shows the count.
+  - After a merge the same item id is selected.
+  - The sections are headings, the list has one tab stop, and counts are text, not colour alone.
+  - Agent-supplied text in the list is rendered as text nodes.
+- **Verify:**
+  - From the repository root: `make web-test`, `make typecheck` and `make lint`
+  - `make e2e`
+  - `make ci`
+- **Covers:** RA-004, RA-006, RA-071, RB-044, RB-045, RB-046, RB-047, RB-048, RB-049, RB-184, RB-185, RB-186, RB-187, RB-213
+- **Resolves:** V3-26: one tested pure comparator on `createdAt`, and two headed sections in one list with one roving focus.
+- **Decisions:** D-07 (a): the Inbox order is urgency, blocking impact, longest wait, in two sections of one list.
+- **Size:** M (production code about 210 lines, tests about 400 lines). Split point: the sections, the order and the designed states first, then the "N new" pill with the idle merge.
+- **New dependencies:** none
+
+### M2-28 · Build the Inbox row anatomy
+
+- **Goal:** One Inbox row tells the operator who asks, what exactly is asked, how risky it is, what proof exists and how long the gate has left, without opening a transcript.
+- **Risk:** routine — UI component over fields the server already computes; it sends nothing.
+- **Depends on:** M2-27
+- **Unblocks:** M2-29, M2-70
+- **Parallel:** M2-17, M2-19. No single-writer file.
+- **Scope:**
+  - A pure `rowModel(escalation, task, repo, checks, now)` in `web/src/inbox/` and a thin row component. Labels and colour tokens come from `web/src/ui/status.ts`; every status is a glyph plus a name. The status rail shows urgency. Top line: the type badge from the escalation `reason` (Permission, Design Call, Merge Gate, CI Failed, Stuck Loop, Budget Cap, or the fallback row); the wait timer from `createdAt`; the gate countdown from the server deadline and the server-corrected clock (M1-34), amber with text under 60 s. An escalation without a deadline (a merge review, a loop, budget or awaiting-input item) shows the wait timer and no countdown. The countdown is its own exported pure function; the drawer reuses it in M2-31.
+  - Context line: repo display name, agent id and role, or "unmanaged" as on the board card (M1-36), and a "Personal login" pill when the flag is true. A repo-scoped escalation with no task shows the repo only.
+  - The ask: `title` and the prompt as text nodes. No HTML is inserted and no link is made from agent text. Long text is cut with an expand control; nothing is dropped. For a permission ask, the request summary follows: tool name, redacted input (cut; the full text is the drawer view of M2-31) and working directory.
+  - Proof and blast-radius strip: the risk badge from the server's risk level, file count, added and removed lines, sensitive paths, named check dots, and an amber "No CI" when the synthetic missing row is present. A check summary shows on focus, not on hover only.
+  - An escalation with status `expired` renders as "Gate lapsed" with the time and the outcome the server recorded, and offers no action. It stays until the next merge of the list (M2-27). The client never declares a gate lapsed from its own clock.
+  - The row is one primary button with a sibling area for the action bar, so no control sits inside another. A click opens the drawer on that task and keeps the list scroll position.
+  - Branch: `feat/web-inbox-row`
+- **Out of scope:**
+  - Action buttons, Reply and gating (M2-29); blockers, override and drift (M2-30).
+  - The drawer's permission request view with the full input (M2-31).
+  - The policy label on a permission request (M2-70).
+  - List order, sections and the pill (M2-27).
+  - Deriving the reason, risk, gate and deadline: the server does it (M2-07, M2-08, M2-12).
+  - The injected-markup browser test with the content-security-policy check (M2-36).
+- **Tests first:**
+  - Web unit tests are Vitest in the Node environment on `rowModel`, beside the code. Rendered checks are Playwright tests in `web/e2e/`. Rendering a component in Vitest without a DOM is unverified; use the method M1-36 chose for its markup test.
+  - web unit: `should_show_type_badge_from_reason_when_reason_is_any_enum_value` (a table over the generated enum plus one unknown value)
+  - web unit: `should_show_gate_countdown_from_server_deadline_and_server_time` (the local clock is skewed)
+  - web unit: `should_render_gate_lapsed_row_with_outcome_when_escalation_expired`
+  - web unit: `should_show_amber_no_ci_when_synthetic_missing_row_is_present`
+  - web unit: `should_render_prompt_as_text_when_it_contains_markup_or_links` (the model returns the same literal string and has no HTML field; the browser proof is the injected-markup test of M2-36)
+  - e2e: `should_open_drawer_without_scrolling_when_row_is_clicked`
+  - web unit: `should_show_countdown_amber_with_text_when_under_60_seconds_remain`
+  - web unit: `should_show_no_countdown_when_gate_deadline_is_null`
+  - web unit: `should_keep_row_open_when_countdown_is_zero_and_server_has_not_expired_it`
+  - web unit: `should_show_repo_only_when_escalation_has_no_task`
+  - web unit: `should_keep_full_prompt_available_when_long_text_is_cut`
+  - web unit: `should_show_personal_login_pill_only_when_flag_is_true`
+- **Acceptance:**
+  - Each of the six badge labels appears for its reason. An unknown reason shows the fallback row and does not crash.
+  - The countdown and the wait timer use server time; a local clock that is one hour off changes neither. A row without a gate deadline has no countdown.
+  - A lapsed row shows the outcome as text and has no enabled control.
+  - Missing CI reads "No CI" in amber with a glyph. It never looks like a pass.
+  - A prompt that contains `<script>` or a link leaves `rowModel` as the same literal string. The row component passes agent strings to React as text children only and never as HTML.
+  - A click on a row opens the drawer, and the list scroll offset is the same before and after.
+  - No interactive control sits inside another interactive control.
+- **Verify:**
+  - From the repository root: `make web-test`, `make typecheck` and `make lint`
+  - `make e2e`
+  - `make ci`
+- **Covers:** RA-006, RA-007, RB-050, RB-051, RB-052, RB-053, RB-054, RB-055, RB-056, RB-057, RB-058, RB-067, RB-085, RB-213
+- **Resolves:**
+  - V3-25: the gate countdown, amber under 60 seconds, and the lapsed row with its outcome and no action.
+  - V2-20: the badge from `reason`, the request summary for permission asks, and agent strings rendered as text.
+- **Decisions:** D-11 (a): a lapsed gate denies, so the lapsed row reports the server's outcome and claims nothing stronger.
+- **Size:** M (production code about 210 lines, tests about 400 lines). Split point: the row first, then the countdown and the lapsed row.
+- **New dependencies:** none
+
+### M2-29 · Build the action bar with options and replies
+
+- **Goal:** One action bar lets the operator answer an escalation by option, Approve, Reject or Reply, shows exactly what will be sent, and is disabled with a stated reason whenever the server would refuse.
+- **Risk:** routine — UI component; the server enforces every rule it shows (M2-08, M2-11, M2-12).
+- **Depends on:** M2-28, M2-26, M2-11, M1-40, M2-25
+- **Unblocks:** M2-30
+- **Parallel:** M2-20, M2-21. No single-writer file.
+- **Scope:**
+  - A pure `actionBarModel(escalation, connection, reviewedSha)` and one `ActionBar` component in `web/src/actions/`. The Inbox row mounts it now. The drawer mounts the same component in M2-31, so the gating cannot differ.
+  - Options: up to five buttons. The label is Signalbox's verb for the option's `action` plus the agent's label (`Approve: <label>`, `Reject: <label>`, `Reply: <label>`). The payload is shown as text before sending. Danger styling appears only when the server's risk level is high or critical; the agent's `style` hint can neither add nor remove it. An option with a control effect, such as "Raise to" or "Kill" on a budget card, is sent by its id like any other; "Raise to" shows the amount the server proposes. The server carries the effect out through the table of M2-11 (Pause and Kill from M2-15, Not a loop from M2-19, "Raise to" from M2-21). An option whose effect is Kill first asks for the confirmation of D-12, which names the task and the lock-out.
+  - Without options (the spec offers options or the standard set): Approve, Reject and an inline Reply. Reply is pre-filled with `suggestedReply`, and its text lives in the drafts slice keyed by escalation id. M2-25 creates that slice. Reply is offered only on a pending gate.
+  - Gating: a control is `aria-disabled="true"`, stays focusable and shows its reason inline when the escalation is not `resolvable` ("answer in the terminal" when it has no resolution channel), when the connection is not live, or when the server's list of allowed actions for the escalation does not hold the action. A disallowed Reply is not rendered. The server computes that list (M2-08); the UI holds no copy of the resolution matrix.
+  - Sending goes through the M2-26 client to `POST /api/v1/escalations/{id}/resolve`: the option id or the action, the note, and for pinned kinds the reviewed head SHA held in the store (M1-40), never the live head read at click time. With no reviewed SHA for a pinned kind, Approve is disabled and its reason asks the operator to open the diff first; the file list sets the SHA when it loads. The M2-24 tier applies: a second press of the same control for Approve on high, critical or unknown risk, for Approve on a merge review and for every override. Reject and Reply are sent on the first press. The manager's `a`, `x`, `r` and digit intents use the same controls, so a disabled control ignores its key.
+  - After sending, the control shows a pending state and the row changes only with the stream event. On the not-open code the bar shows "Resolved elsewhere" with the existing resolution, "Answered in the terminal" when the expiry outcome is `answered_in_terminal` (M2-59), or "Gate lapsed" with any other outcome, and offers no retry.
+  - Branch: `feat/web-action-bar`
+- **Out of scope:**
+  - Merge-gate blockers, the override dialog and the drift banner (M2-30). Until then the bar shows the message of `HEAD_SHA_MISMATCH` or the gate-blocked code inline.
+  - Mounting the bar in the drawer and the permission request view (M2-31).
+  - Pause, Resume and Kill controls and the stop dialog (M2-32).
+  - Resolving, pins and the not-open code on the server (M2-11); the gate (M2-12).
+  - The relay of Claude Code's own permission prompt (M2-59, only if spike S3 allows it) and the answers to AskUserQuestion (M2-59).
+  - Browser tests of the triage flow and of deceptive labels (M2-36).
+- **Tests first:**
+  - All are web unit tests: Vitest in the Node environment on `actionBarModel` and the send function with a fake client, beside the code. Rendered focus and keyboard behaviour is tested in M2-36 and M2-37.
+  - web unit: `should_prefix_label_with_canonical_verb_when_option_action_is_approve_reject_or_reply` (an option labelled "Reject" with action approve reads "Approve: Reject")
+  - web unit: `should_use_danger_style_only_when_server_risk_level_is_high_or_critical` (the agent's `style` changes nothing)
+  - web unit: `should_disable_approve_with_reason_when_escalation_is_not_resolvable`
+  - web unit: `should_send_option_id_and_reviewed_sha_when_option_is_chosen`
+  - web unit: `should_hide_reply_when_resolution_matrix_disallows_it` (the server's list of allowed actions has no reply)
+  - web unit: `should_show_resolved_elsewhere_when_server_returns_not_open`
+  - web unit: `should_ask_for_confirmation_when_the_option_effect_is_kill`
+  - web unit: `should_show_answered_in_the_terminal_when_the_expiry_outcome_says_so`
+  - web unit: `should_show_gate_lapsed_with_outcome_when_not_open_escalation_is_expired`
+  - web unit: `should_send_stored_reviewed_sha_when_live_head_has_moved`
+  - web unit: `should_disable_approve_with_reason_when_pinned_kind_has_no_reviewed_sha`
+  - web unit: `should_send_once_when_control_is_pressed_twice_while_pending`
+  - web unit: `should_wait_for_second_press_when_risk_is_high_and_cancel_on_escape`
+  - web unit: `should_send_reject_on_first_press_when_risk_is_high`
+  - web unit: `should_mark_every_control_aria_disabled_with_reason_when_connection_is_not_live`
+- **Acceptance:**
+  - The Inbox and the drawer call one model function; there is no second gating path.
+  - The model has no native-disabled flag: a blocked control carries `ariaDisabled` and a reason. The component never sets the native `disabled` attribute, and the reason is text on the page, not a tooltip only.
+  - The request carries the option id when an option was chosen, the action, the note, the reviewed SHA for pinned kinds and the idempotency key, and never `actor` or `timestamp`.
+  - The agent's label never replaces the verb, and the payload is visible before the request is sent.
+  - A Kill option sends nothing before its confirmation. Reject and Reply on a high-risk item are sent on the first press.
+  - After a successful answer the row is unchanged until the stream event arrives.
+  - After the not-open code the bar shows the terminal state as text and no enabled control.
+- **Verify:**
+  - From the repository root: `make web-test`, `make typecheck` and `make lint`
+  - `make e2e` (the existing suites still pass with the bar mounted in the rows)
+  - `make ci`
+- **Covers:** RA-006, RA-007, RA-010, RA-077, RA-094, RA-114, RB-018, RB-019, RB-020, RB-059, RB-060, RB-063, RB-103, RB-184, RB-189, RB-204
+- **Resolves:**
+  - V1-09: no Approve or Reply without a resolution channel; the card says "answer in the terminal".
+  - V2-20: the option id is sent, the verb is prefixed, and danger styling follows the server's risk level.
+  - V3-22: the verb comes from `action` and the payload is shown before sending.
+  - V3-27: a blocked control is `aria-disabled`, focusable and states its reason inline.
+- **Decisions:**
+  - D-12 (a): reply works only on a pending gate; there is no reply to an idle session; prompt relay is unverified until spike S3 (gate M0-42) and belongs to M2-59.
+  - D-13 (A): the client sends the reviewed SHA it holds; high-risk approvals, merge reviews and overrides need a second press; reject and reply do not.
+- **Size:** L (production code about 310 lines, tests about 520 lines). Split point: options, Approve, Reject, gating, sending and the not-open states first, then the inline Reply (pre-fill, draft and `r` focus).
+- **New dependencies:** none
+
+### M2-30 · Build the merge gate, override and SHA drift flows
+
+- **Goal:** On a merge review the operator sees why Approve is blocked, can override with a recorded reason, and must re-review after new commits before any approval is sent.
+- **Risk:** routine — UI component; the server evaluates the gate and checks the SHA (M2-11, M2-12).
+- **Depends on:** M2-29, M2-12, M1-40
+- **Unblocks:** M2-31
+- **Parallel:** M2-21, M2-22. No single-writer file.
+- **Scope:**
+  - Blocked approval: on a `merge_review` whose server `gate` is not eligible, Approve is `aria-disabled` and the gate's blockers are listed inline as text (check name and status, or the head SHA difference). The client evaluates no check itself.
+  - Warnings: when the server's gate is eligible and carries a warning (M2-12), the bar shows it in amber with glyph and text and keeps Approve enabled. The warnings are missing CI that is not required, unpushed commits and uncommitted changes in the worktree. The client reads neither the repo policy nor the worktree facts to decide this.
+  - "Override with reason": offered while Approve is blocked. A `<dialog>` with one required single-line reason. Submit stays `aria-disabled` while the trimmed text is blank. Then comes the second confirmation of the M2-24 tier. It sends the override action with the note and the reviewed SHA through the M2-26 client. A 422 answer shows inline in the dialog. Focus returns to the opener.
+  - Drift: when the task head in the store differs from the reviewed SHA, or the server answers `HEAD_SHA_MISMATCH` (with `expected`, `actual` and the comparison that failed), the bar shows "New commits since you reviewed" as an alert. One case reads differently. When the worktree head differs from the pin of the review (the pull request head), or the server names that comparison, the bar says that the worktree differs from the pull request and gives both short SHAs. The worktree is then ahead or behind; a push or an update of the worktree settles it, and a reload of the diff does not. While either text shows, Approve and Override are `aria-disabled` with that reason.
+  - "Review new commits", offered with the first text only: it reloads the diff file list (`GET /api/v1/tasks/{id}/diff/files`, through the loader of M1-40). Only when the list returns does it set the reviewed SHA to the returned head and clear the banner. A stream event never updates the reviewed SHA. A failed reload keeps the banner and the old SHA.
+  - Branch: `feat/web-merge-gate`
+- **Out of scope:**
+  - Gate evaluation, the gate-blocked code and the check on the override note on the server (M2-12).
+  - Pins, the fresh HEAD read and `HEAD_SHA_MISMATCH` (M2-11); re-pinning after a new commit (M2-13).
+  - Mounting the bar in the drawer and "Open merge review" for a repo without GitHub (M2-31).
+  - The diff renderer and its "HEAD moved, reload" state (M1-40).
+  - Browser tests of drift, re-review, the dialog and the second keypress (M2-36); the acceptance tests (M2-38).
+  - Letting the agent's own merge command pass after approval (M2-50). Signalbox does not merge.
+- **Tests first:**
+  - All are web unit tests: Vitest in the Node environment on the gate, override and drift model functions, beside the code in `web/src/actions/`. Rendered behaviour of the dialog and the banner is tested in M2-36.
+  - web unit: `should_list_server_blockers_inline_when_gate_is_not_eligible`
+  - web unit: `should_keep_override_submit_disabled_when_reason_is_blank` (whitespace only counts as blank)
+  - web unit: `should_show_new_commits_banner_when_head_differs_from_reviewed_sha`
+  - web unit: `should_update_reviewed_sha_when_review_new_commits_is_used`
+  - web unit: `should_show_new_commits_banner_when_server_returns_head_sha_mismatch`
+  - web unit: `should_show_warning_and_keep_approve_enabled_when_ci_is_missing_but_not_required`
+  - web unit: `should_show_warning_when_worktree_has_unpushed_or_uncommitted_work`
+  - web unit: `should_say_that_the_worktree_differs_from_the_pull_request_when_that_comparison_failed` (once for a worktree ahead of the pull request, once for one behind it)
+  - web unit: `should_follow_server_gate_when_check_rows_disagree_with_it`
+  - web unit: `should_send_override_with_note_and_reviewed_sha_when_second_confirmation_is_given`
+  - web unit: `should_disable_approve_and_override_when_new_commits_banner_shows`
+  - web unit: `should_keep_banner_and_old_sha_when_diff_reload_fails`
+  - web unit: `should_not_update_reviewed_sha_when_stream_delivers_a_new_head`
+- **Acceptance:**
+  - With a gate that is not eligible, Approve cannot be activated by click, Enter or `a`, and each blocker the server sent is visible as text.
+  - The UI shows no blocker the server did not send and blocks nothing the server allows.
+  - Override cannot be sent with a blank reason. Its request carries the override action, the note and the reviewed SHA.
+  - After a new commit, no approve or override request leaves the browser until "Review new commits" has reloaded the file list.
+  - After re-review, the next request carries the head SHA that the reloaded list returned.
+  - When only the worktree differs from the pull request, the text says so, "Review new commits" is not offered, and neither Approve nor Override can be sent.
+  - Unpushed commits and uncommitted changes show as amber warnings with text.
+  - A 422 or a `HEAD_SHA_MISMATCH` answer changes no row; the row changes only with the stream event.
+- **Verify:**
+  - From the repository root: `make web-test`
+  - `make typecheck` and `make lint`
+  - `make ci`
+- **Covers:** RA-008, RA-011, RB-061, RB-062, RB-063, RB-064, RB-066, RB-189, RB-190, RB-205, RB-207
+- **Resolves:** V3-13: the client-held reviewed SHA, the re-review step behind "Review new commits", the same SHA check on override, and no optimistic update.
+- **Decisions:**
+  - D-13 (A): the client holds and sends the reviewed SHA and the server reads HEAD again. The SHA sent, the pin and HEAD must be equal for Approve and Override. Approve records a verdict; Signalbox does not merge. Merge reviews and overrides take a second press.
+  - D-14 (a): failing, running and missing required checks block; missing CI with the requirement off is an amber warning. All of it arrives in the server's gate.
+- **Size:** M (production code about 230 lines, tests about 430 lines). Split point: the gate, the warnings and the override dialog first, then the drift flow.
+- **New dependencies:** none
+
+### M2-31 · Add the drawer actions and the permission request view
+
+- **Goal:** The Evidence Drawer lets the operator act on an open escalation under exactly the gating the Inbox applies, and shows the whole stored request behind a permission ask, and says so when the server cut it, so nobody approves a command without knowing that its tail is missing.
+- **Risk:** routine — UI component under `web/src/`. No route, schema, dependency or CI change. The server enforces the pins, the gate and the not-open rule (M2-11, M2-12); this task only displays server-computed values.
+- **Depends on:** M2-30, M1-39, M2-13
+- **Unblocks:** M2-71, M2-36, M2-70
+- **Parallel:** M2-22, M2-23 (Go files only, nothing shared). No single-writer file: `web/package.json`, `web/src/types/api.ts` and the golden fixtures are not changed.
+- **Scope:**
+  - Proof tab (M1-39): mount the one action bar component of M2-29 (`web/src/actions/`) in a sticky footer. It takes its state from the same gating function the Inbox row uses, the action bar model of M2-29; the drawer adds no rule of its own. It acts on the escalation the drawer was opened from, else on the task's first open escalation in the M2-27 order.
+  - Permission request view, shown for `permission` escalations: tool name, the redacted input as the contract carries it (monospace, wrapped, scrollable, never shortened by the UI), working directory, blast radius (risk level, file and line counts, sensitive paths) and the gate countdown from the server deadline and server time. It reuses the countdown function of M2-28 and turns amber under 60 seconds. The server cuts an input above 64 KiB and sets `inputTruncated`; the view then reads "Input cut at 64 KiB" beside it. The approval pin covers the full input (M2-48).
+  - When the server reports the escalation `expired`, the view reads "Gate lapsed at HH:MM" with the outcome the server recorded (M2-08), in the words of the action bar (M2-29), and offers no enabled action. The client never declares a lapse from its own clock: at zero the view waits for the server.
+  - "Open merge review": a drawer button for a task whose repo has no GitHub identity and which has no open merge review. It calls `POST /api/v1/tasks/{id}/merge-review` through `web/src/api/client.ts` with one idempotency key. No optimistic update: the review appears when the stream delivers it.
+  - Logic lives in two pure modules beside the drawer components, `drawerActions.ts` and `permissionRequest.ts` (suggested names; keep the folder the M1 drawer tasks used, for example `web/src/drawer/`). Agent-supplied strings are rendered as text nodes. Redaction is the server's (`internal/redact`); the UI shows the stored value.
+  - Branch: `feat/web-drawer-actions`
+- **Out of scope:**
+  - The drawer header's Pause, Resume and Kill buttons: M2-32.
+  - Action bar internals (verbs, options, reply, confirmation tier): M2-29. Blocker list, override and drift flow: M2-30. The Inbox row and its "Gate lapsed" form: M2-28.
+  - Simulator triggers for expiry and resolved elsewhere: M2-22. Browser flows for triage, drift and expiry: M2-36.
+  - Mirroring Claude Code's own permission prompt: M2-59, only if spike S3 allows it. The policy label on a request: M2-70. The "Mark done" control: M2-71.
+- **Tests first:**
+  - `should_apply_same_gating_in_drawer_and_inbox_when_one_escalation_is_shown_in_both` — unit (Vitest, Node environment), `drawerActions.test.ts`: for every golden escalation fixture and each connection state, the bar state built for the drawer equals the one built for the Inbox, disabled reason included.
+  - `should_show_full_redacted_tool_input_when_permission_request_is_opened` — unit, `permissionRequest.test.ts`: a 4,000-character input comes back whole, with no ellipsis. Also e2e (Playwright), `web/e2e/drawer-actions.spec.ts`: the simulated permission ask shows tool name, input and working directory in the drawer.
+  - `should_say_that_the_input_was_cut_when_the_server_marks_it` — unit, same file: a fixture with `inputTruncated` true shows the note and every stored character; one with false shows no note.
+  - `should_show_expiry_outcome_when_gate_has_lapsed` — unit: an expired fixture gives "Gate lapsed at HH:MM", the server's outcome and no enabled action.
+  - `should_offer_open_merge_review_only_when_repo_has_no_github_identity` — unit: table over GitHub identity present or absent and merge review open or not.
+  - `should_keep_action_bar_visible_when_proof_tab_scrolls` — e2e, same spec file: in a short viewport, scroll the Proof tab to its end; the bar stays inside the viewport and can take focus.
+  - `should_turn_countdown_amber_when_less_than_60_seconds_remain` — unit, with a fixed server time. At zero the view shows no lapse until the fixture's status is `expired`.
+  - `should_show_unknown_when_request_has_no_working_directory` — unit: a missing field reads "unknown", not an empty line.
+  - `should_show_no_request_section_when_escalation_kind_is_not_permission` — unit.
+  - `should_disable_open_merge_review_with_reason_when_connection_is_not_live` — unit.
+  - `should_keep_button_and_show_error_code_when_open_merge_review_is_refused` — unit, with a fake transport behind the API client.
+- **Acceptance:**
+  - One escalation shown in the Inbox and in the drawer has the same enabled buttons and the same disabled reasons in both places (first test).
+  - The drawer shows every stored character of a permission ask's redacted input, with its tool name and working directory (unit and browser test). An input that the server cut carries the note.
+  - A lapsed gate reads "Gate lapsed at HH:MM" with the server's outcome, and no action can be sent from it. The text claims nothing beyond the recorded outcome.
+  - "Open merge review" is offered only for a repo without GitHub identity that has no open merge review, is disabled with a reason while the connection is not live, and changes the screen only when the stream delivers the new escalation.
+  - The action bar stays visible while the Proof tab scrolls (browser test).
+  - `make ci` passes.
+- **Verify:**
+  - From the repository root: `make web-test`, `make typecheck`, `make lint`, `make e2e`, then `make ci`.
+  - Red and green runs go in `tasks/M2-31/todo.md`. By hand, from the repository root: `make build && ./signalbox serve --simulate --port 0`, open the simulated permission ask and compare its drawer buttons with its Inbox row.
+- **Covers:** RB-103, RB-189
+- **Resolves:** V3-25, V2-20
+  - V3-25: the drawer part: countdown, lapsed state and outcome. The row is M2-28; the deadline and expiry are M2-08 and M2-09.
+  - V2-20: the drawer shows the request object as the server stored it, and the gate shown is the server's.
+- **Decisions:** D-11 (a lapsed gate denies; the view shows the recorded outcome), D-13 (the shared bar sends the reviewed SHA; the daemon opens merge reviews and the operator opens one only for a repo without GitHub).
+- **Size:** M — production code about 190 lines, tests about 330 lines (two view-model modules, two small components, one e2e file). Split point: the action bar in the drawer with "Open merge review" first, then the permission request view.
+- **New dependencies:** none
+
+### M2-71 · Let the operator mark a task done
+
+- **Goal:** A task whose work ends without a merge that Signalbox can see, for example in a repository without GitHub, can be closed by the operator, so it does not stay on the board as open work.
+- **Risk:** high — public interface (a new operator route) and a persisted stage change. Before code, write `tasks/M2-71/spec.md`: it links `tasks/control-plane/spec.md` and `tasks/wire-contract-v1/spec.md`, and repeats this card's scope, acceptance and verification. The control-plane spec is approved at gate M2-02, the wire contract at gate M0-18.
+- **Depends on:** M2-10, M2-31, M1-48
+- **Unblocks:** M2-68
+- **Parallel:** M2-34, M2-35.
+  - Single-writer: `internal/api/routes.go` (one handler task at a time).
+- **Scope:**
+  - The operator route that the wire contract names for this action, with the request type `OperatorActionRequest` (an idempotency key only). Its row in the route table has class operator.
+  - The handler runs through `Execute` of M2-10 and calls `ApplyLifecycle` of M1-48 with the event "operator marks done". It never writes a stage directly. The stage, the completion time and the timeline event change in one transaction with the audit row.
+  - Refusals, with the codes that the control-plane spec gives them: the task is already finished, the task has an open escalation, or the task is unknown. A refusal changes no stage.
+  - A "Mark done" control in the drawer. It opens a confirmation that says what the action does and does not do: it closes the card, it ends no process and it releases no hold. The control follows the gating of the other drawer actions and shows its reason when it is disabled.
+  - The card changes only when the stream delivers it (M2-26).
+  - Branch: `feat/mark-task-done`
+- **Out of scope:**
+  - Marking a task failed or canceled, and opening a closed task again. New activity on the same worktree follows the lifecycle table (M1-12).
+  - The CLI. No terminal command marks a task done in V1.
+  - Kill, pause and resume (M2-15, M2-32).
+- **Tests first:**
+  - integration, `internal/api` (temporary database, in-process daemon): `should_move_task_to_done_with_one_audit_row_when_operator_marks_it`
+  - integration: `should_refuse_when_task_is_already_finished`
+  - integration: `should_refuse_when_task_has_an_open_escalation`
+  - integration: `should_replay_same_answer_when_key_is_retried`
+  - integration: `should_refuse_when_principal_is_ingest`
+  - unit, `web/` view model (Vitest): `should_disable_mark_done_with_reason_when_connection_is_not_live`
+  - e2e, `web/e2e/` on an instance of its own: `should_move_card_to_done_column_when_operator_confirms`
+- **Acceptance:**
+  - After the action the card is in the Done column, has a completion time, and its timeline has one stage-change event with the operator as actor.
+  - The same key sent twice gives the same answer and one audit row.
+  - A task with an open escalation stays where it is, and the refusal names the reason.
+  - No process is signalled and no control command is queued.
+  - The red and green runs and the independent review are in `tasks/M2-71/todo.md`.
+- **Verify:** from the repository root:
+  - `go test -race -tags=integration ./internal/api/... ./internal/ingest/...`
+  - `make gen-check` (run `make gen` first if registering the route changed `docs/api/routes.md`)
+  - `make e2e`
+  - `make ci`
+- **Covers:** RA-083
+- **Resolves:** V3-01 (its plan action "add an operator action to mark done").
+- **Decisions:** D-07: default (a), done is "pull request merged" or "operator marks done".
+- **Size:** S (about 130 lines of production code, about 250 of tests).
+- **New dependencies:** none
+
+### M2-32 · Build the shared stop dialog
+
+- **Goal:** One stop dialog serves the header control, the drawer buttons and the `p` key, so every pause, resume and kill passes the same scope, reason, confirmation and capability rules and says honestly what it will reach.
+- **Risk:** routine — UI component; the server enforces scope and capability rules. M2-15 rejects a blank repo or fleet reason, a repo or fleet kill and a stale control sequence; M2-17 rejects an action the session kind cannot honour. No route, schema or dependency change.
+- **Depends on:** M2-26, M2-15, M1-33, M1-35, M1-38, M2-24, M2-17
+- **Unblocks:** M2-33, M2-36
+- **Parallel:** M2-27, M2-28 (Inbox list and row files). No single-writer file. The header shell of M1-33 is also edited by M2-34 (badge, link) and M2-33 (banner): keep this task's change to the stop-control slot and merge `develop` in before review.
+- **Scope:**
+  - One dialog component and its pure view model (suggested `web/src/stop/StopDialog.tsx` and `web/src/stop/stopDialog.ts`). The dialog and the header stop control are mounted in their own error boundary, outside the boundary of the main view.
+  - Scopes: the selected task, one repository's queue (with a repo picker) and the entire fleet. The scope is preselected from where the dialog was opened. "Selected task" is disabled with a reason when no task is selected.
+  - Reason and confirmation: a repo or fleet pause needs a reason from one-tap presets or free text, and the fleet also needs a confirming click. The preset texts are a constant list in the view model: take them from `tasks/control-plane/spec.md` if it names them, else propose them in `tasks/M2-32/todo.md`. Kill and Resume ask for confirmation. Kill is offered for task scope only; its label and confirmation text come from the task's capability entry ("Locked out; process still running") and the confirmation names the task.
+  - Capabilities and coverage: each action is enabled from the task's server-computed `capabilities`, and is `aria-disabled` with the server's reason when unavailable, or with the connection reason while the stream is not live (M1-35). Before confirming, the dialog states how many sessions in the chosen scope are hook-enforced and how many advisory, counted from each task's `enforcement.mode` (`enforced_hook` or `advisory_only`), which the server derives.
+  - Requests: pause and kill go to `POST /api/v1/control/holds`. Resume releases one hold by id through `POST /api/v1/control/holds/{id}/release`: the hold the dialog names with its scope, who and reason. Both go through `web/src/api/client.ts` with one idempotency key per intent. The body states the explicit intent and the control sequence read when the dialog opened. No optimistic update. A stale-sequence conflict shows the current state and asks again.
+  - Entry points: the header control in the slot M1-33 left, the Pause, Resume and Kill buttons that this task adds to the drawer header (M1-38 shipped it without action buttons), and the `p` action of the keyboard manager, which opens the dialog on the selected task with pause or resume chosen from the task's current control state.
+  - Branch: `feat/web-stop-dialog`
+- **Out of scope:**
+  - The freeze banner, its Resume action, the repo switcher mark and the advisory sentence: M2-33.
+  - Server rules: scope, reason and kill validation and the stale-sequence check are M2-15; capabilities and their reasons are M2-17. The keyboard state machine is M2-24; the other bindings and the help overlay are M2-25.
+  - Command palette entry point: M3-12. Repo and fleet kill, and reply to idle sessions: not in V1 (plan section 9). Holding queued work on a repo freeze: M3-14.
+  - Terminal `signalbox freeze` and `resume`: M2-23. Browser flow of stop, resume and crash recovery: M2-37.
+- **Tests first:**
+  - `should_require_reason_and_confirmation_when_scope_is_fleet` — unit (Vitest, Node environment), `stopDialog.test.ts`: submit stays disabled until a preset or non-blank text is chosen and the confirming click is made; whitespace is not a reason.
+  - `should_not_offer_kill_when_scope_is_repo_or_fleet` — unit.
+  - `should_label_kill_as_lock_out_when_session_is_hook_only` — unit: the label is the capability entry's text from the golden fixture, not a UI constant.
+  - `should_disable_action_with_reason_when_capability_is_unavailable` — unit: table over pause, resume and kill with the server's reason. A connection that is not live disables all three with the connection reason, and nothing is sent.
+  - `should_send_explicit_pause_or_resume_intent_with_seen_sequence_when_p_is_pressed` — unit: `p` on a running task builds a pause request and on a paused task a resume request, each with the sequence read at open time; the request has no toggle field.
+  - `should_stay_usable_when_the_main_view_throws` — e2e (Playwright), `web/e2e/stop-dialog.spec.ts`: with a render error forced in the main view, the header control still opens the dialog and a task pause is sent. The way to force the error is chosen here and written in `tasks/M2-32/todo.md`; M2-37 reuses it. Prefer a way that adds no switch to product code; if only a product switch works, record a Needs decision note. The test changes simulator state, so its spec runs on its own instance of the binary, started through the launch helper of M0-40 as `acceptance-m1.spec.ts` does (M1-46).
+  - `should_disable_selected_task_scope_with_reason_when_no_task_is_selected` — unit.
+  - `should_count_hook_enforced_and_advisory_sessions_for_the_chosen_scope` — unit: counts for task, repo and fleet scope over a mixed fixture.
+  - `should_show_current_state_and_send_nothing_when_server_reports_a_stale_sequence` — unit, fake transport: the conflict is shown; a retry is a new intent with a new key.
+  - `should_open_same_dialog_from_header_drawer_and_p_key` — e2e: three entry points, one dialog; focus moves in, and Escape returns it to the opener.
+- **Acceptance:**
+  - The header control, the drawer buttons and `p` open one dialog implementation (browser test).
+  - A fleet pause cannot be sent without a reason and the confirming click; a repo pause cannot be sent without a reason. If the server still answers the validation code, its message is shown beside the reason field.
+  - Kill exists for one task only, is labelled as a lock-out in the server's wording, and its confirmation names the task.
+  - An action the task cannot honour is `aria-disabled` with the server's reason, and nothing is sent.
+  - Every request states pause, resume or kill explicitly with the seen control sequence; a stale sequence changes nothing on screen except the conflict message.
+  - The dialog states the hook-enforced and advisory counts for the chosen scope and never uses the word "immediately".
+  - With the main view crashed, a pause can still be sent from the header control (browser test). The card's control state changes only when the stream delivers it.
+- **Verify:**
+  - From the repository root: `make web-test`, `make typecheck`, `make lint`, `make e2e`, then `make ci`.
+  - Red and green runs go in `tasks/M2-32/todo.md`, with the chosen way to force a main-view error.
+- **Covers:** RA-004, RA-077, RB-021, RB-037, RB-038, RB-039, RB-040, RB-041, RB-088, RB-184, RB-196
+- **Resolves:** V1-10, V1-24, V3-24
+  - V1-10: the UI part: actions enabled from capabilities with a reason, Kill labelled as a lock-out.
+  - V1-24: one dialog for every entry point, preselected scope, confirmations, no repo or fleet kill, explicit intent for `p`.
+  - V3-24: the stop control in its own error boundary; disabled with a reason while not live; coverage instead of a blanket claim. The banner part is M2-33.
+- **Decisions:** D-12 (one stop dialog; Kill is a labelled lock-out for one task; no repo or fleet kill; freeze reasons from presets plus optional text).
+- **Size:** M — production code about 220 lines, tests about 400 lines (view model, dialog component, three small entry-point edits, one e2e file). Split point: the dialog with the header control first, then the drawer buttons and the `p` key.
+- **New dependencies:** none
+
+### M2-33 · Show the freeze banner with coverage and resume
+
+- **Goal:** While a fleet or repo hold exists, every view shows who froze what, why, when and how far the stop has actually reached, and an advisory-only task says plainly that nothing stops it, so the screen never claims a freeze that is not enforced.
+- **Risk:** routine — UI component. No route, schema or dependency change. Every statement about enforcement comes from the server: `FreezeState` (M2-14), the observed control state (M2-16) and the advisory text (M2-17).
+- **Depends on:** M2-32, M2-17, M1-36
+- **Unblocks:** M2-36, M2-37
+- **Parallel:** M2-29, M2-34. No single-writer file. The app shell of M1-33 is also edited by M2-34 (badge, link): keep the banner in its own component file and merge `develop` in before review.
+- **Scope:**
+  - Freeze banner: one component in the app shell, above every view, shown while the store's `FreezeState` holds a fleet or repo hold. One line per hold: scope (fleet, or the repo's name), who, reason and time. It uses the danger token of `web/src/styles/tokens.css` with a glyph and words, never colour alone.
+  - Coverage: a pure selector counts, over the tasks a hold covers, the cards' observed control state. A task whose `enforcement.mode` is `advisory_only` counts as advisory, whatever it acknowledged. Any other task counts as acknowledged when the observed state in its `control` object matches the desired state and the acknowledgement is not older than the request; otherwise it counts as not answered yet. The banner then says that the stop takes effect at each agent's next tool call or prompt. It never says "immediately".
+  - Resume: a button per hold opens the M2-32 dialog in resume mode for that hold; after confirmation the release goes to `POST /api/v1/control/holds/{id}/release`. The line disappears only when the stream delivers a `FreezeState` without that hold.
+  - Not live: while the connection state of M1-35 is offline, the banner region reads "Freeze state unknown", with no counts and no enabled Resume.
+  - Repo switcher (M1-33): a repo under a hold carries a held marker, glyph plus word from `web/src/ui/status.ts`.
+  - Advisory notice: when a pause or hold of any scope covers a task whose driver is `advisory_only`, the top of that task's drawer shows the server-supplied sentence "Advisory pause only — runner does not support remote stop; halt local process manually.", and the card's paused strip (M1-36) shows the server-supplied label "held (advisory)". A single-task pause shows both with no repo or fleet hold in place. The freeze banner repeats the sentence when its advisory count is above zero. Sentence and label are read from the task's fields; the UI keeps no copy of either.
+  - Branch: `feat/web-freeze-banner`
+- **Out of scope:**
+  - The stop dialog and its rules: M2-32. Hold rows, precedence and `FreezeState`: M2-14. Acknowledgement and observed state: M2-16. The advisory wording and the drivers: M2-17.
+  - The connection state machine and the general offline banner: M1-35. The enforcement badge derived from hook evidence: M2-51.
+  - A banner for task-scope holds, budget holds included: not built; the card strip and the Inbox item show those.
+  - Browser cycle of stop and resume: M2-37. Go-level freeze acceptance: M2-38. Holding queued work: M3-14.
+- **Tests first:**
+  - `should_show_operator_reason_and_time_when_fleet_hold_exists` — unit (Vitest, Node environment), `freezeBanner.test.ts`: a golden `FreezeState` with one fleet hold gives one line with who, reason, time and scope.
+  - `should_show_acknowledged_and_advisory_counts_from_observed_state` — unit: five covered tasks give 2 acknowledged, 1 advisory and 2 not answered yet. An advisory task that acknowledged still counts as advisory, and an acknowledgement older than the request does not count.
+  - `should_show_freeze_state_unknown_when_connection_is_offline` — unit: no counts, and Resume disabled with a reason.
+  - `should_remove_banner_when_last_fleet_or_repo_hold_is_released` — unit: a fleet hold and a repo hold that overlap give two lines; releasing one leaves one line; releasing the last leaves no banner.
+  - `should_never_say_immediately_in_banner_text` — unit: no string the view model can produce for any fixture contains the word, in any letter case.
+  - `should_show_the_advisory_pause_only_sentence_in_the_drawer_when_a_paused_task_is_advisory_only` — unit, `advisoryNotice.test.ts`: the golden fixture gives the spec's sentence and the "held (advisory)" label. A second fixture with a sentinel text shows that text unchanged, which proves the UI holds no copy.
+  - `should_show_the_advisory_sentence_when_only_a_task_hold_exists` — unit.
+  - `should_not_show_the_advisory_sentence_when_the_paused_task_is_hook_enforced` — unit.
+  - `should_repeat_the_advisory_sentence_in_the_freeze_banner_when_the_advisory_count_is_above_zero` — unit.
+  - `should_show_banner_on_board_and_guardrails_when_fleet_is_frozen` — e2e (Playwright), `web/e2e/freeze-banner.spec.ts`: freeze the simulated fleet through the dialog; the banner is on `/board`, on `/guardrails` and above an open drawer, and is still there after a reload. The freeze reaches every simulated task, so the spec runs on its own instance of the binary, started through the launch helper of M0-40 as `acceptance-m1.spec.ts` does (M1-46).
+- **Acceptance:**
+  - With a fleet or repo hold, the banner is on every view with who, reason, time and scope, and survives a page reload (browser test).
+  - The banner shows acknowledged, advisory and not-answered counts that match the cards' observed state, and the sentence about the next tool call or prompt. "Immediately" appears nowhere.
+  - Resume asks for confirmation; the line goes only when the stream says the hold is gone.
+  - While offline the region reads "Freeze state unknown" and Resume cannot be sent.
+  - A repo under a hold is marked in the repo switcher.
+  - A paused or held `advisory_only` task shows the spec's sentence at the top of its drawer and "held (advisory)" on its card strip, also when only a task hold exists. A hook-enforced task shows neither. The banner repeats the sentence when its advisory count is above zero. The text is the server's, byte for byte.
+  - `make ci` passes. If the production code passed 400 lines, the advisory part was left out and reported.
+- **Verify:**
+  - From the repository root: `make web-test`, `make typecheck`, `make lint`, `make e2e`, then `make ci`.
+  - Red and green runs go in `tasks/M2-33/todo.md`, with the measured lines of production code and of tests.
+- **Covers:** RA-237, RB-042, RB-043, RB-210
+- **Resolves:** V1-24, V3-24, V1-04
+  - V1-24: Resume confirms; the banner states coverage, not a blanket "frozen".
+  - V3-24: "Freeze state unknown" while offline; counts that include advisory tasks still running.
+  - V1-04: desired versus observed: "not answered yet" until an acknowledgement exists, and "next tool call or prompt" in place of "immediately".
+- **Decisions:** D-12 (the stop meanings and their wording; the one stop dialog also serves Resume; advisory tasks are labelled, never claimed as paused).
+- **Size:** L — production code about 310 lines, tests about 450 lines. Split point: if the production code passes 400 lines, the advisory part (drawer notice, card strip label, banner repeat and their four tests) becomes its own task under the next free M2 id; the banner, coverage, Resume, offline text and switcher mark stay here.
+- **New dependencies:** none
+
+### M2-34 · Switch the landing route to the Inbox and add the badge counts
+
+- **Goal:** Opening Signalbox lands on the Inbox, and the header and the browser tab title always show how many decisions and how many blocked items wait, so pending work is visible from any view and from another tab.
+- **Risk:** routine — UI component: router, header and document title only. No server route, schema or dependency change.
+- **Depends on:** M1-31, M2-27, M2-25
+- **Unblocks:** M2-68, M3-01, M3-06
+- **Parallel:** M2-28, M2-32. No single-writer file. The header shell of M1-33 is also edited by M2-32 (stop control) and M2-33 (banner): keep this task's change to the badge and the link, and merge `develop` in before review.
+- **Scope:**
+  - Router (M1-33): `/` redirects to `/inbox` instead of `/board`. The M1 router test that expected `/board` changes with it. Existing browser tests that open `/` and expect board cards are pointed at `/board`, with their assertions unchanged. The task notes record both as an intended behaviour change.
+  - Header: a "Needs You" badge with the two counts in the spec's form, `3 Decisions · 2 Blocked`. One exported pure selector (suggested `needsYouCounts` in `web/src/inbox/`) applies the section function of M2-27 to the escalations the Inbox lists, those still waiting behind the "N new" pill included, so badge and list cannot disagree. M3-01 and M3-06 reuse this selector.
+  - Document title: a pure function puts the same two counts in front of the product name. With nothing open, the title is the plain product name. The stream is closed while the tab is hidden (M0-38). In that time the title count comes from one `GET /api/v1/escalations` every 30 to 60 s (one named constant), with no held connection. If a refresh fails, the number leaves the title. The answer feeds the title only; the store follows the stream again when the tab is visible.
+  - Navigation: an Inbox link in the header navigation, first in order, marked as the current page on `/inbox`.
+  - Deep link: `/inbox?escalation=<id>` selects that item by id through the keyboard manager (M2-24), moves focus to it through the list binding of M2-25 and keeps the id in the URL, so reload and back restore it. An unknown or already resolved id selects nothing and shows a notice that the item is no longer open.
+  - Branch: `feat/web-inbox-landing`
+- **Out of scope:**
+  - The Inbox list, its sections, order, "N new" pill and empty state: M2-27. The row: M2-28. The actions: M2-29.
+  - The `g` navigation chords: M2-25. The stop control (M2-32) and the freeze banner (M2-33), which share the header.
+  - Glance and its links into the Inbox: M3-06. The Project Folders sidebar: M3-01.
+- **Tests first:**
+  - `should_redirect_root_to_inbox_when_milestone_is_m2` — unit (Vitest, Node environment), the router test file of M1-33: `/` resolves to `/inbox`; `/board` and `/guardrails` resolve as before. The redirect is unconditional from this task on; the code has no milestone switch.
+  - `should_show_split_counts_when_decisions_and_blocked_items_exist` — unit, `needsYou.test.ts`: three decisions and two blocked give `3 Decisions · 2 Blocked` in the badge and the same counts in the title. An item not yet merged into the visible list is counted.
+  - `should_select_item_when_url_names_an_escalation` — unit: the route state for `/inbox?escalation=<id>` yields a selection of that id.
+  - `should_show_zero_state_when_nothing_is_open` — unit: zero counts give the badge's zero state (neutral token, no urgent styling) and the plain title.
+  - `should_refresh_title_count_when_tab_is_hidden` — unit, `needsYou.test.ts`, with a fake client and the injected clock: while hidden, one request goes out per interval and the title follows its answer; when the tab is visible again the requests stop.
+  - `should_drop_the_number_from_the_title_when_a_hidden_refresh_fails` — unit, same file.
+  - `should_show_not_open_notice_and_select_nothing_when_url_names_an_unknown_or_resolved_escalation` — unit.
+  - `should_keep_escalation_id_when_route_state_is_written_and_read_back` — unit: an id with characters that need escaping round-trips through the URL.
+  - `should_land_on_inbox_and_focus_named_item_when_deep_link_is_opened` — e2e (Playwright), `web/e2e/inbox-landing.spec.ts`: `/` ends on `/inbox`; a deep link to the simulated permission ask selects and focuses its row.
+  - `should_update_badge_and_title_when_a_new_escalation_arrives` — e2e: fire the new-critical-escalation trigger of M1-31; the badge and `document.title` change without a reload. The trigger changes simulator state, so the spec runs on its own instance of the binary, started through the launch helper of M0-40 as `acceptance-m1.spec.ts` does (M1-46).
+- **Acceptance:**
+  - Opening `/` in the built binary ends on `/inbox` (browser test). `/board` and `/guardrails` still open directly.
+  - The header badge and the document title show the same two counts and follow the stream without a reload while the tab is visible. They equal the Inbox section counts plus the items still behind the "N new" pill.
+  - While the tab is hidden the title count is at most one interval old, or the title shows no number.
+  - `/inbox?escalation=<id>` selects and focuses that item, and a reload keeps it.
+  - An unknown or resolved id shows the notice and selects nothing; there is no error page.
+  - The earlier browser tests (smoke, accessibility, AC-M1-1) pass with their assertions unchanged.
+  - `make ci` passes.
+- **Verify:**
+  - From the repository root: `make web-test`, `make typecheck`, `make lint`, `make e2e`, then `make ci`.
+  - Red and green runs go in `tasks/M2-34/todo.md`, with the list of earlier tests whose start address changed.
+- **Covers:** RB-036, RB-044, RB-146, RB-185, RB-219, RB-223
+- **Resolves:** V3-33 — the route table (`/` goes to `/inbox` from M2), view state in the URL, an explicit state for an unknown or resolved id, and the navigation link in the header.
+- **Decisions:** none
+- **Size:** M — production code about 190 lines, tests about 350 lines; keep the unit tests table-driven. Split point: the redirect, the badge and the title first, then the deep link with its notice.
+- **New dependencies:** none
+
+### M2-35 · Build the repo policy form
+
+- **Goal:** The operator can change a repo's task budget, protected globs, overlap ignore list, CI requirement and loop threshold from the Guardrails view, sees the server's validation errors beside the field, and sees a new value only after the server has stored and published it.
+- **Risk:** routine — UI component; the server validates and audits every change (M2-21: each glob must compile, money is non-negative micro-USD, every change writes an audit row with the old and new value). No route, schema or dependency change here.
+- **Depends on:** M2-21, M2-26, M1-43
+- **Unblocks:** M2-68
+- **Parallel:** M2-29, M2-32. No single-writer file. This is the only M2 task that edits the Guardrails view of M1-43.
+- **Scope:**
+  - Guardrails view (M1-43): an Edit control per repo turns the policy block into a form with five fields: task budget in dollars, protected globs in a text area with one glob per line, the overlap ignore list in the same form with one pattern per line, the `requireCiForMerge` toggle, and the loop threshold as a whole number. The overlap ignore list and the loop threshold are new to this view; M1-43 did not show them. The M1-43 browser test `should_show_policy_values_as_read_only_text_when_view_renders_in_m1` asserts that the policy block holds no form control. This task changes that assertion to "read-only text until Edit is used" and records it as an intended behaviour change.
+  - Pure module `policyForm.ts` (suggested name, in the folder M1-43 used, for example `web/src/guardrails/`): parse, validate and format. Dollars become micro-USD by decimal string arithmetic with no floating point (`12.34` gives 12,340,000). An empty budget field follows the frozen policy-change type: null, shown as "no cap", if the type allows it; otherwise a field message. Globs and ignore patterns are split on line ends and trimmed, blank lines are dropped and the order is kept. Globs are not compiled in the browser; the server is the validator.
+  - Save: `PATCH /api/v1/repos/{id}/policy` through `web/src/api/client.ts`, with one idempotency key per Save, reused on retry. The body follows the frozen policy-change type and carries the complete set. A field the operator did not touch is sent as the store holds it at the moment of Save, and the server keeps the source of an equal value (M2-21).
+  - Confirmation: a pure function compares the form with the stored values and lists each change that loosens a guard: a protected glob removed, required CI switched off, the task budget raised or removed. With such a change, Save opens a `<dialog>` that names each one, and nothing is sent before the operator confirms. Cancel keeps the typed input. A change that tightens a guard is sent at once.
+  - After Save the form reads "waiting for update" and keeps showing the stored values until the stream delivers the repo with the new ones. A validation answer puts each field problem beside its field and keeps the typed input. Any other error code shows a form-level message with the code.
+  - Read-only display: each value shows its source and its last change as the server reports them. The daily budget is shown read-only with the label "not enforced in V1" and is never part of the request.
+  - Branch: `feat/web-policy-form`
+- **Out of scope:**
+  - The routes, the glob and money validation and the audit rows: M2-21. The list of required checks and the operator logins: no V1 route changes them. Raising one task's cap: the "Raise to" option of a budget escalation is sent by the action bar (M2-29) and applied by the server (M2-21). This form never calls `POST /api/v1/tasks/{id}/budget`.
+  - Daily budget enforcement: M3-10. The audit and economics tables: M1-43.
+- **Tests first:**
+  - `should_show_server_field_error_inline_when_a_glob_is_rejected` — unit (Vitest, Node environment), `policyForm.test.ts`: a validation result naming the second glob puts the server's message beside the globs field with the line number, and the input is kept.
+  - `should_keep_daily_budget_read_only_with_not_enforced_label` — unit: the field is read-only with the label, and the built request has no daily budget key.
+  - `should_show_new_value_only_after_stream_delivers_it` — unit: after a success answer the shown value is still the old one and the status is "waiting for update"; after the store receives the repo event the new value shows.
+  - `should_convert_dollars_to_micro_usd_without_rounding_error_when_budget_is_saved` — unit: `0.1` gives 100,000; `0.07` gives 70,000; `1234567.89` gives 1,234,567,890,000; `0.000001` gives 1; each formats back to the same text.
+  - `should_show_source_and_last_change_for_each_value` — unit.
+  - `should_reject_budget_locally_when_text_is_negative_or_not_a_number` — unit: `-1`, `1e3`, `12,50`, `abc` and an amount with seven decimals give a field message, and nothing is sent.
+  - `should_send_globs_one_per_line_without_blank_lines_or_trailing_spaces` — unit: for the protected globs and the ignore list.
+  - `should_send_back_stored_values_when_only_one_field_is_edited` — unit: the request holds every policy value, and the untouched ones equal the store at the moment of Save.
+  - `should_ask_for_confirmation_when_a_change_loosens_a_guard` — unit: table over a glob removed, required CI switched off, the budget raised and the budget removed. Each is named, and nothing is sent before the confirmation; a glob added asks nothing.
+  - `should_reuse_idempotency_key_when_save_is_retried_and_use_a_new_one_after_an_edit` — unit, with a fake transport behind the API client.
+  - `should_keep_input_and_show_reason_when_connection_is_not_live` — unit.
+  - `should_save_task_budget_and_show_it_after_the_stream_updates` — e2e (Playwright), `web/e2e/policy-form.spec.ts`: in simulate mode, edit and save a budget; the new value appears without a reload; a glob the server rejects shows its inline error. The edit changes stored policy, so the spec runs on its own instance of the binary, started through the launch helper of M0-40 as `acceptance-m1.spec.ts` does (M1-46).
+- **Acceptance:**
+  - Each of the five values can be changed, and the new value shows only once the stream has delivered it (unit and browser test).
+  - A rejected glob shows the server's message beside the globs field with its line; the other fields and the typed input are kept.
+  - `0.1`, `0.07` and `1234567.89` dollars are sent as exactly 100,000, 70,000 and 1,234,567,890,000 micro-USD.
+  - A negative, non-numeric or over-precise amount is refused in the form and nothing is sent.
+  - A change that loosens a guard leaves the browser only after a confirmation that names it.
+  - The daily budget cannot be edited and reads "not enforced in V1". Each value shows its source and last change.
+  - Until Edit is used the policy block is read-only text, as the changed M1-43 browser test asserts.
+  - A retried Save reuses its idempotency key. `make ci` passes.
+- **Verify:**
+  - From the repository root: `make web-test`, `make typecheck`, `make lint`, `make e2e`, then `make ci`.
+  - Red and green runs go in `tasks/M2-35/todo.md`.
+- **Covers:** RB-127, RB-129, RB-130
+- **Resolves:** V4-16 — the edit form on the audited, validated route, with a confirmation when a guard is loosened; the values were read-only in M1-43 and become editable here.
+- **Decisions:** D-04 (a small policy form in M2; the daily budget is deferred and labelled "not enforced in V1").
+- **Size:** M — production code about 240 lines, tests about 420 lines (parse and format module, form component, one e2e file). Split point: the form with validation and Save first, then the confirmation.
+- **New dependencies:** none
+
+### M2-36 · Add the browser tests for triage, drift and gate expiry
+
+- **Goal:** The built binary in simulate mode proves in a real browser that an operator can triage by keyboard alone, that drift and expiry visibly block approval, and that agent-written text cannot inject markup. This is the first half of Milestone 2 exit criterion 2.
+- **Risk:** routine — tests only: Playwright specs under `web/e2e/`, rows in `docs/acceptance.md` and a manual checklist. No UI, API or simulator code changes. No new package (`@axe-core/playwright` came with M1-45) and no workflow change (the `e2e` job of M0-41 already runs the folder).
+- **Depends on:** M1-45, M2-31, M2-22, M2-69, M2-32, M2-33
+- **Unblocks:** M2-68
+- **Parallel:** M2-44, M2-47. Single-writer file: `docs/acceptance.md`. M2-36, M2-37 and M2-38 each add their own rows to it, so only one of the three is open at a time. `docs/manual/accessibility-checklist.md` is edited here and by no other open branch.
+- **Scope:**
+  - `web/e2e/triage.spec.ts`: keyboard-only triage of three Inbox items (`j`, `k`, Enter, `a` with the confirmation tier, `x`, `r` with a reply, a digit for an option), focus that follows the selection, and drawer tab switching.
+  - `web/e2e/drift-expiry.spec.ts`: the HEAD SHA drift trigger, "New commits since you reviewed" and the re-review through "Review new commits"; the gate expiry trigger and the lapsed state; the resolved-elsewhere trigger.
+  - `web/e2e/injection.spec.ts`, on the seeded escalation of M2-69 whose agent-written text tries to inject markup. The spec checks each hostile field the scenario has, and an option labelled "Reject" with the action approve. A field or an option that the seed lacks is a gap in the task notes; this task changes no seed data.
+  - `web/e2e/a11y-inbox.spec.ts`: axe scans with the scan helper of M1-45: the Inbox with a row selected and its action bar visible, the override dialog, the stop dialog, the `?` help overlay, and the Proof tab of the simulated merge review with one file's patch open (M1-45 could scan only its "patch unavailable" state). A serious or critical violation fails the run. The override dialog is reached by blocking the simulated merge review with the check-flip trigger of M1-31.
+  - Every spec runs on its own instance of the binary, started through the launch helper of M0-40 as `acceptance-m1.spec.ts` does (M1-46), so a trigger or a clock advance never reaches a spec that runs beside it. It drives time and events only through the simulate-only controls of M1-31 and M2-22 and waits on visible state, never on a fixed sleep. Each test first asserts the seed items it needs (an open permission ask, a merge review, an item with options); a missing one is recorded as a gap in the task notes, not worked around. Page errors and content-security-policy violations are collected the way the M0-40 smoke test collects them.
+  - `docs/manual/accessibility-checklist.md`: new sections for the Inbox, the action bar and the stop flow, each step with the expected announcement. The owner performs them at M2-68.
+  - `docs/acceptance.md`: one row for each part of exit criterion 2 that these specs prove (triage by keyboard, drawer tabs, SHA drift with re-review, gate expiry), in the table format of M0-41, each naming its test.
+  - Branch: `test/e2e-triage`
+- **Out of scope:**
+  - Stop, resume, kill, reconnect and the crashed-view case, with their acceptance rows: M2-37. Go-level acceptance tests and their rows: M2-38. The seed data for drift, the merge review and the hostile text: M2-69.
+  - Unit tests of the keyboard manager, the row and the action bar: M2-24, M2-28, M2-29. Server validation of agent text: M1-02 and M2-07.
+  - Anything that starts the `claude` CLI or a real `gh`: never in tests (plan section 6).
+- **Tests first:**
+  - `should_triage_three_items_with_keyboard_only` — e2e (Playwright, Chromium), `web/e2e/triage.spec.ts`: no pointer event is sent; three items are approved, rejected and replied to, one of the answers is given by a digit option, focus follows the selection, and each item leaves the list when the stream says so.
+  - `should_require_second_keypress_when_approving_a_merge_review` — e2e, same file: one `a` sends nothing; Escape clears the pending confirmation; then two presses of `a` send exactly one request.
+  - `should_show_new_commits_banner_and_block_approval_when_sha_drift_is_triggered` — e2e, `web/e2e/drift-expiry.spec.ts`: Approve is `aria-disabled`; after "Review new commits" the diff reloads and approval is possible again.
+  - `should_show_gate_lapsed_when_expiry_is_triggered` — e2e, same file: the row and the drawer read "Gate lapsed" with the outcome and offer no enabled action.
+  - `should_render_injected_markup_as_text_and_raise_no_csp_violation` — e2e, `web/e2e/injection.spec.ts`: the markup is visible as characters, no element or link is created from it, no script runs, and the option labelled "Reject" with the action approve reads "Approve: Reject".
+  - `should_report_no_serious_or_critical_violation_when_inbox_and_dialogs_are_scanned` — e2e, `web/e2e/a11y-inbox.spec.ts`: the scan of the Proof tab first asserts that patch lines are on screen; also, the override dialog's submit control is `aria-disabled` while the reason is blank, and Escape returns focus to the control that opened each dialog.
+  - `should_move_selection_and_run_no_shortcut_when_the_item_is_resolved_elsewhere_while_a_reply_is_typed` — e2e, `web/e2e/drift-expiry.spec.ts`: half of a word with a, x, p and r is typed in Reply, the resolved-elsewhere trigger fires for that item, and the rest is typed at once. The item leaves the list, selection and focus move to the next row and never to the page body, and no request is sent for any item. The rest of the word must land inside the 400 ms quiet period of M2-24; if the test cannot guarantee that without a race, it drops the last assertion and the notes say so.
+  - `should_approve_only_the_selected_item_when_the_approve_key_is_held_down` — e2e, `web/e2e/triage.spec.ts`: `a` is held on a low-risk item until repeat events fire; one request is sent, for that item, and the next item is untouched. How the test driver produces repeat events is unverified; record the method in the notes.
+  - `should_keep_selection_and_show_n_new_when_a_critical_item_arrives_during_triage` — e2e, same file, with the new-critical-escalation trigger: the selected row stays selected and in place, and the pill counts the new item.
+  - `should_switch_drawer_tabs_from_the_keyboard_and_keep_the_tab_in_the_url` — e2e, same file: the drawer is opened from an Inbox row with Enter.
+  - Check: the checklist has the three new sections, and each step names what the screen reader should announce.
+- **Acceptance:**
+  - `make e2e` passes with the new specs on Chromium against the built binary in simulate mode, three times in a row locally. A test that fails now and then is fixed or reported, never re-run until green.
+  - Keyboard triage, drawer tabs, the SHA drift banner with re-review and gate expiry each have a named passing test (exit criterion 2). `docs/acceptance.md` names each of them, and the `repocheck` test of M0-41 passes.
+  - The injection test reports no content-security-policy violation and no page error.
+  - The axe scans report no serious or critical violation on the Inbox, the dialogs, the help overlay and the Proof tab with a patch open.
+  - No test uses port 4310, `~/.signalbox`, a real `gh` or the `claude` CLI.
+  - The checklist has sections for the Inbox, the action bar and the stop flow. `make ci` passes.
+- **Verify:**
+  - From the repository root: `go test -race ./internal/tools/repocheck/...` (every test named in `docs/acceptance.md` exists), then `make e2e`, then `make ci`.
+  - These tests cover behaviour that already exists. For each one, `tasks/M2-36/todo.md` records one run that fails with the trigger step left out, then the passing run.
+- **Covers:** RB-207, RB-244, RB-245, RB-246
+- **Resolves:** V3-22, V3-23, V3-25, V4-03
+  - V3-22: the browser test with a deceptive fixture and the content-security-policy check.
+  - V3-23: the browser cases for typing in Reply, a held key and an item arriving mid-triage.
+  - V3-25: the browser test of the lapsed row. V4-03: the control milestone's share of the browser layer, without stop and resume.
+- **Decisions:** none
+- **Size:** M — the letter rates the effort: no production code, about 280 lines of test code, and Markdown for the checklist and the acceptance rows. Split point: the triage, drift and injection specs first, then the accessibility spec with the checklist.
+- **New dependencies:** none
+
+### M2-37 · Add the browser tests for stop, resume and reconnect
+
+- **Goal:** The built binary in simulate mode proves in a real browser that a fleet stop reaches every simulated task and can be resumed, that actions are disabled while the stream is down and return without a reload, and that the stop control survives a crashed view. This is the second half of Milestone 2 exit criterion 2.
+- **Risk:** routine — tests only: Playwright specs under `web/e2e/` and rows in `docs/acceptance.md`. No product code, package or workflow change.
+- **Depends on:** M2-33, M2-22, M2-24, M2-25
+- **Unblocks:** M2-68
+- **Parallel:** M2-44, M2-47. Single-writer file: `docs/acceptance.md`. M2-36, M2-37 and M2-38 each add their own rows to it, so only one of the three is open at a time. The accessibility checklist is not edited here.
+- **Scope:**
+  - `web/e2e/stop-resume.spec.ts`, fleet cycle: open the stop dialog from the header, choose the entire fleet, pick a preset reason, confirm. The banner shows operator, reason and time on every route. After the clock advances, simulated agents poll and acknowledge, the coverage counts move from not answered yet to acknowledged, and every simulated task shows the paused strip with spend no longer rising. Resume from the banner with its confirmation removes the banner and spend rises again.
+  - Same file, single task: `p` on a selected task opens the dialog with that task and a pause intent; after confirmation the card is paused, and `p` then offers resume.
+  - Same file, kill: Kill from the drawer names the task and the lock-out in its confirmation; the card then shows the stopped strip with the label "Locked out; process still running".
+  - `web/e2e/reconnect.spec.ts`: the stream-drop trigger of M1-31 puts the page in the reconnecting state; action buttons and the dialog's submit are `aria-disabled` with the reason; when the stream is back they are enabled again with no page reload. The client may reconnect before the disabled state can be asserted: hold the page in that state the way `tasks/M1-45/spec.md` settled it for the offline banner (the stream-drop control, or holding back the stream request in the test). The binary is not restarted in a browser test, because simulate mode's database is thrown away; restart behaviour is tested in Go (M2-38, M2-63).
+  - Crashed view, in `web/e2e/stop-resume.spec.ts`: force the main-view error the way M2-32 recorded; the header control still opens the dialog and a fleet pause still goes through.
+  - Every spec runs on its own instance of the binary, started through the launch helper of M0-40 as `acceptance-m1.spec.ts` does (M1-46), because a fleet freeze or a clock advance would reach every spec that shares an instance. It uses only the simulate-only controls for time and events and waits on visible state, never on a fixed sleep.
+  - `docs/acceptance.md`: one row for the stop and resume cycle of exit criterion 2 and one for the reconnect, in the table format of M0-41, each naming its test.
+  - Branch: `test/e2e-stop-resume`
+- **Out of scope:**
+  - Triage, drift, gate expiry, injection and the axe scans, with their acceptance rows: M2-36.
+  - The Go-level freeze test through poll, audit, restart and resume: M2-38. A hook that denies during a freeze: M2-49 and M2-60.
+  - The terminal `freeze` and `resume` commands: M2-23 has its own tests. The offline wording "Freeze state unknown": unit tests in M1-35 and M2-33.
+- **Tests first:**
+  - `should_pause_all_simulated_tasks_and_show_banner_when_fleet_is_frozen` — e2e (Playwright, Chromium), `web/e2e/stop-resume.spec.ts`: every simulated card shows the paused strip; the banner carries operator, reason and time; spend does not rise after a clock advance.
+  - `should_resume_all_tasks_and_remove_banner_when_fleet_is_resumed` — e2e, same file: after the confirmation the banner is gone, no card is paused and spend rises again.
+  - `should_disable_actions_while_reconnecting_and_enable_them_when_live` — e2e, `web/e2e/reconnect.spec.ts`.
+  - `should_open_stop_dialog_when_main_view_has_crashed` — e2e, `web/e2e/stop-resume.spec.ts`.
+  - `should_show_locked_out_label_when_task_is_killed` — e2e, same file.
+  - `should_pause_then_offer_resume_when_p_is_pressed_on_a_selected_task` — e2e.
+  - `should_send_nothing_when_fleet_reason_or_confirmation_is_missing` — e2e: the submit control stays `aria-disabled` and no request leaves the page.
+  - `should_move_coverage_from_not_answered_to_acknowledged_when_simulated_agents_poll` — e2e: the counts match the simulated fleet; the advisory count equals the number of `advisory_only` tasks in the seed, which may be zero.
+  - `should_keep_banner_when_page_is_reloaded_during_a_freeze` — e2e.
+- **Acceptance:**
+  - `make e2e` passes with the new specs on Chromium against the built binary in simulate mode, three times in a row locally. A test that fails now and then is fixed or reported, never re-run until green.
+  - The fleet stop and resume cycle has a named passing test that checks the banner, its counts, the paused cards and the spend (exit criterion 2). `docs/acceptance.md` names it, and the `repocheck` test of M0-41 passes.
+  - Actions are disabled with a reason while the stream is down and work again without a reload.
+  - With the main view crashed, a fleet pause can still be sent.
+  - A killed task reads "Locked out; process still running".
+  - No test uses port 4310, `~/.signalbox`, a real `gh` or the `claude` CLI. `make ci` passes.
+- **Verify:**
+  - From the repository root: `go test -race ./internal/tools/repocheck/...`, then `make e2e`, then `make ci`.
+  - These tests cover behaviour that already exists. For each one, `tasks/M2-37/todo.md` records one run that fails with the trigger step left out, then the passing run.
+- **Covers:** RB-210, RB-247
+- **Resolves:** V3-24, V4-03
+  - V3-24: the browser proof of disabled actions, recovery without a reload and a stop control that outlives a crashed view.
+  - V4-03: the control milestone's share of the browser layer for freeze and resume.
+- **Decisions:** none
+- **Size:** M — the letter rates the effort: no production code, about 230 lines of test code. Split point: the stop and resume spec first, then the reconnect spec.
+- **New dependencies:** none
+
+### M2-38 · Add the control-plane acceptance tests
+
+- **Goal:** Each rewritten Milestone 2 control-plane criterion has a named Go integration test that drives the HTTP API of an in-process daemon from end to end, and `docs/acceptance.md` lists them, so exit criterion 1 is checked by `make test-integration` and by CI.
+- **Risk:** routine — tests only: Go test files under the `integration` build tag and rows in `docs/acceptance.md`. No product code, route, schema or dependency change.
+- **Depends on:** M2-13, M2-17, M2-21, M2-22, M0-41, M1-46, M2-09
+- **Unblocks:** M2-68
+- **Parallel:** M2-44, M2-47. Single-writer file: `docs/acceptance.md`. M2-36, M2-37 and M2-38 each add their own rows to it, so only one of the three is open at a time; M2-60 comes later.
+- **Scope:**
+  - Test files in one package under the `integration` tag (suggested `internal/acceptance/m2_control_test.go`, beside the M1-46 file; use the package M1-46 chose if it has another name). Each test starts an in-process daemon on port 0 with a temporary data directory and the injected clock, builds repositories with `internal/testutil/gitfix`, replaces `gh` with `internal/testutil/fakegh`, and talks to the daemon only through its HTTP API, with the credential each route's class requires (M2-05). `docs/acceptance.md` gets one row per clause of exit criterion 1, in the table format M0-41 set and with ids in the style M1-46 used, each naming its test.
+  - Merge gate and override: with a required check failing, running or missing, approving the merge review answers 409 with the gate-blocked code and the blocker list, the escalation stays open and no approval is recorded. An override with a blank note answers 422. An override with a note resolves it and writes one audit row with the note and a server-set time.
+  - SHA pin and replay: a merge review pinned to commit A; a new commit moves HEAD to B; approving with A answers 409 `HEAD_SHA_MISMATCH` with `expected`, `actual` and the comparison that failed; the same idempotency key again returns the same status and body and writes no second audit row.
+  - Fleet freeze: `POST /api/v1/control/holds` with fleet scope and a reason; `GET /api/v1/control/poll` shows the hold for every task; attached waiters answer `paused`, and a wait that starts during the freeze answers `paused` at once; one audit row holds actor, reason and time. The daemon is stopped and a new one started on the same data directory: the hold is still served. The release removes it and writes a second audit row.
+  - Budget breaker: heartbeats with runner-reported spend through the ingest route raise a task's cost. At 80 percent of the cap there is exactly one `budget_warning` timeline event. At the cap the task is paused, flagged `budget_exceeded` and has exactly one `blocked` escalation, however many heartbeats follow. A null cap never triggers.
+  - Long poll: a goroutine waits on `GET /api/v1/escalations/{id}/wait`; the test resolves through `POST /api/v1/escalations/{id}/resolve`; the waiter returns `resolved` with action, note and actor without waiting for the server window. It runs under the race detector with `testing/synctest` or channels, and no sleep.
+  - Branch: `test/m2-control-acceptance`
+- **Out of scope:**
+  - Browser flows: M2-36 and M2-37. Replay of recorded Claude Code payloads, including the hook's deny during a freeze: M2-60.
+  - Killing the daemon process, crash and corruption: M2-63. The 200-waiter load test: M2-64.
+  - The unit and route tests of each rule stay with their tasks (M2-09 to M2-12, M2-15, M2-16, M2-20, M2-21). The terminal commands: M2-23.
+- **Tests first:**
+  - `should_block_merge_review_approval_with_blockers_unless_override_has_a_note` — integration (Go, `-tags=integration`), `internal/acceptance/m2_control_test.go`: covers the 409 with blockers, the 422 for a blank note and the audited override.
+  - `should_block_approval_when_required_check_is_running` — integration, same file: `running` is in the blocking set (D-14).
+  - `should_return_head_sha_mismatch_and_replay_it_when_same_key_is_retried` — integration: also asserts one audit row after the replay.
+  - `should_keep_fleet_frozen_across_restart_and_release_on_resume` — integration: poll, audit row, restart on the same data directory, release, second audit row.
+  - `should_warn_once_at_80_percent_and_pause_with_one_escalation_at_cap` — integration: five more heartbeats after the cap still leave one escalation.
+  - `should_release_waiter_at_once_when_resolve_action_arrives` — integration, under `-race`.
+  - `should_not_block_permission_or_decision_escalation_when_ci_is_missing` — integration.
+  - `should_never_trigger_breaker_when_cap_is_null` — integration: cost far above any repo default, no warning, no hold, no escalation.
+  - `should_answer_attached_waiters_with_paused_when_fleet_is_frozen` — integration.
+  - `should_answer_paused_at_once_when_wait_starts_while_a_hold_applies` — integration: no waiter was attached before the freeze, and the answer comes without waiting for the server window.
+  - `should_not_report_advisory_task_as_enforced_when_fleet_is_frozen` — integration: an `advisory_only` task reads "held (advisory)" with the advisory sentence and is not reported as enforced, even after it acknowledges.
+- **Acceptance:**
+  - `make test-integration` passes with the new tests under the race detector, with no real-clock sleep.
+  - Every clause of exit criterion 1 is asserted through an HTTP status, an error code and a body: 409 with blockers, 422 for a blank note, 409 `HEAD_SHA_MISMATCH` replayed under the same key, the freeze through poll, wait, audit, restart and resume, one warning at 80 percent, pause with one escalation at the cap, and no trigger on a null cap.
+  - `docs/acceptance.md` names each of these tests, and the `repocheck` test of M0-41 (every named test exists) passes.
+  - No test uses port 4310, `~/.signalbox`, a real `gh` or the `claude` CLI.
+  - `make ci` passes.
+- **Verify:**
+  - From the repository root: `go test -race -tags=integration ./internal/acceptance/...` (adjust the path to the package used), `go test -race ./internal/tools/repocheck/...`, then `make test-integration`, then `make ci`.
+  - These tests cover behaviour that already exists. The first red run is `repocheck` failing once the new rows name tests that do not exist yet. Then, for each test, `tasks/M2-38/todo.md` records one run that fails with the step under test left out (for example no resolve call), and the passing run.
+- **Covers:** RA-128, RB-158, RB-184, RB-205, RB-206, RB-208, RB-209, RB-212, RB-229, RB-230, RB-236, RB-237, RB-239, RB-241
+- **Resolves:** V4-05 — each rewritten criterion gets an oracle and a named test; the hook-payload half of the freeze and budget criteria is M2-60.
+- **Decisions:** D-14 (a failing, running, missing or unknown required check blocks; runner-reported checks do not satisfy the gate), D-15 (the cap is the task value, else the repo's task cap; the breaker may pause on an estimate and never on `none`).
+- **Size:** M — the letter rates the effort: no production code, about 330 lines of test code (eleven tests share one daemon helper). Split point: the merge gate, SHA pin and freeze tests first, then the budget and long-poll tests.
+- **New dependencies:** none
+
+### M2-39 · Draft the Claude Code hook area spec with the output contract table
+
+- **Goal:** The hook work has one specification ready for approval, written from the recorded spike results, whose per-event output table is the oracle for every hook test, so no hook code is designed from unverified claims about Claude Code.
+- **Risk:** routine — documentation; the high-risk work it describes waits for gate M2-41. No code, dependency, hook configuration or CI file changes here. This is the area spec for the high-risk tasks M2-42, M2-44, M2-45, M2-47 to M2-49, M2-51, M2-53, M2-54, M2-58, M2-59 and M2-70; each of them also gets a `tasks/<task-id>/spec.md` that links it. The standing approval can cover the approval at M2-41. It cannot cover the spike run of M0-42, which a person must have done before this task starts.
+- **Depends on:** M0-42, M2-02, M0-26
+- **Unblocks:** M2-40, M2-41
+- **Parallel:** M2-03, M2-24. No single-writer file. The index `docs/adr/README.md` is not edited: the numbers of ADR-0020 to ADR-0022 are reserved there (M0-02), and a status lives in its record only. Every file is new.
+- **Scope:**
+  - `docs/manual/claude-code-spike-results.md`: the results template of M0-07 as the person filled it in at M0-42, sanitised (no home path, user name, e-mail address, session id, prompt text or token-shaped string). It records the CLI version, the date and, for each of S1 to S5, the answer (yes, no or could not determine) and where the evidence is kept outside the repository. Raw recordings are not committed here (M2-42). A second input is `docs/measurements/m0-binary.md` (M0-26): the measured start-up time and any remedy it names.
+  - `tasks/claude-hook/spec.md` with scope, acceptance criteria and verification steps; it names each task from M2-42 to M2-54, M2-58 to M2-61 and M2-70 beside the section that governs it. Its core is two tables. M2-44, M2-46, M2-48, M2-49, M2-51, M2-55 and M2-61 cite them and repeat no number.
+  - The event table puts each installed event in exactly one class and gives its output shape, installed timeout, the hook's own deadline, whether it may be asynchronous, who reads the reason, and the minimum CLI version (PreSkillShellCommand needs 2.1.332). Gating (PreToolUse, PreSkillShellCommand): `hookSpecificOutput.permissionDecision`, timeout 300 s, hook deadline 270 s. Hold (UserPromptSubmit, PostToolBatch): a top-level `decision: "block"` with `reason`, limits of a few seconds; at UserPromptSubmit the person reads the reason, Claude does not. Observe (the rest): zero bytes, limits of a few seconds; SessionEnd gets no `timeout` key and a hook deadline under 1.5 s. Only PostToolUse, PostToolUseFailure, Notification and SubagentStop may be asynchronous, because an asynchronous hook cannot block and can be lost at exit. Closed mode sets `onFailure` on the gating class only. Sources: the hooks reference, sections "Decision control" and "Run hooks in the background".
+  - The output contract table is the test oracle: one row per installed event and case, with event, gated or not, exact stdout, what may go to stderr, and exit code. PreToolUse rows at least: not gated (zero bytes), hold applies, approved (`allow` with the note in `additionalContext`, for the exact approved call only), rejected (`deny` with the note in `permissionDecisionReason`), a reply or an override (never `allow`), gate lapsed (`deny`), and an internal error or panic. PreSkillShellCommand rows: approve gives zero bytes, reject and lapse give `deny`; the hooks reference says that a hook can block this command and cannot approve or change it, so a note cannot be delivered and the outcome reads "not reported". Every blocking answer is exactly one JSON object of its event's shape, printed with exit 0. Every other event prints zero bytes unless a row says otherwise. No row uses status 2.
+  - Failure rows for each fail mode and class: daemon down, daemon slow (no first answer in time), lost after a `pending`, malformed answer, an unknown event (exit 0, no output), an argument error, oversized or malformed stdin, and a hold that applied before the daemon went down (open mode enforces none). Open mode never prints `allow`. Its one warning is a JSON object with only `systemMessage`, at SessionStart and at the first PreToolUse after the daemon is lost, limited by a marker file; every other call prints zero bytes, because stderr of a hook that exits 0 reaches the debug log only. Closed mode prints on gating events one `deny` object that says how to start the daemon.
+  - Limits of an approval: the spec lists the cases in which `allow` is not the last word (a deny rule, an ask rule, plan mode, a tool that needs the person, a removal of a critical path; permissions pages). The outcome reads "Released by Signalbox; Claude Code may still ask" until a tool result arrives. The operator's note has a cap well below the 10,000 characters of `additionalContext`; a longer one is refused with the validation code. It is sent in a factual frame, for example "The operator approved this call in Signalbox and wrote: ...".
+  - In the same spec, the hook itself: the supported CLI range (minimum 2.1.295; tested on 2.1.358, or on the version the spike results record if that differs; warn and continue outside it) and where the CLI version comes from (`AI_AGENT`, undocumented and parsed with tolerance, if S1 found it in hook processes; else unknown); the thin hook (one entry point that dispatches on `hook_event_name`, the payload sent verbatim with the hook version to `POST /api/v1/hooks/claude/{event}` over the socket, no store or UI code linked); the failure policy and both fail modes, read from the handler's arguments and not from the daemon.
+  - The wait and its deadlines. The first request of a gated call is answered `pending` at once, and the hook repeats the same exchange until it has an answer. After one `pending`, a refused, cut or shutting-down connection is retried with a short back-off until the hook deadline; then the hook prints the lapse outcome, which is `deny` in both fail modes. The fail mode decides only when no `pending` arrived. Four numbers: the first-answer deadline (start at 2 s; under 1.5 s in total for SessionEnd), then the three nested ones, a server window near 55 s and a hook deadline near 270 s under the 300 s timeout (finding V1-01). The spec says how a test shortens them (M2-61).
+  - Residual risk, each case with what spike S2 recorded: the failures the hook process cannot turn into a chosen exit code (binary missing, killed at the timeout, a crash outside the recover wrapper, the exit status 2 that the Go runtime chooses for a fatal error or SIGQUIT, standard output closed at start; see "Limits of the exit-status rule" in `tasks/M0-01/todo.md`). In Code Mode a hook that times out refuses the call, also in open mode.
+  - Spike-dependent parts. Hold enforcement from S4: the hooks reference documents that `continue: false` stops Claude and that a block at PostToolBatch stops the agentic loop; only a PreToolUse deny together with `continue: false` is open. The fallback is stopping at PostToolBatch and blocking the next prompt at UserPromptSubmit. The spec also says whether S1 can tell a prompt that a person typed from one that a scheduled task or a background agent sent (M2-19, M2-49). Prompt relay from S3, with the fallback "not available in V1"; answering AskUserQuestion does not depend on S3 (M2-59). The cost source from S5: V1 ships the labelled transcript estimate behind `CostSource`, which is also the fallback if S5 is inconclusive; an OpenTelemetry receiver is left to M3-11.
+  - Also in the spec: the transcript tailer (daemon-owned, one per session, each assistant message id counted once, subagent files included, a re-read after Stop and SessionEnd, an unknown line shape downgrades provenance to `none`); the risk policy table, one row per tool family (file tools with the self-protection rows, shell tools, MCP tools, agent spawning, notebook edits, web tools) with the label enforced, heuristic or observed; a heuristic row for shell commands that use Signalbox itself (the `signalbox` binary except `status`, `doctor`, `version` and `hook`, its data directory, socket or port, `.claude/settings*`, or stopping the daemon); a row for the tool `REPL`; the rule that every part of a compound command is matched, because Code Mode can send `cd 'app' && git push`; the rule that a path which differs from a protected pattern only in case is gated too (M2-47); the badge rules (which card reads enforced, observed only, unverified or advisory, the window, and "Unknown" for an unknown CLI version); and the latency budget (p95 of 30 ms after a tool call, 50 ms for an ungated PreToolUse, 20 ms plus the 100 ms connect timeout with the daemon down) with the start-up share that M0-26 measured.
+  - ADR-0020 (hook architecture, transport and fail modes), ADR-0021 (Claude Code version support and fixture provenance, including the stamp a recorded fixture carries: CLI version, scenario and record date, which M2-42 applies) and ADR-0022 (cost sources and provenance) in `docs/adr/`, written from `docs/adr/template.md`. Their status is `Proposed` and their Deciders field names gate M2-41, by the rules of `docs/adr/README.md`; each has at most 80 lines.
+  - Branch: `docs/spec-claude-hook`
+- **Out of scope:**
+  - All hook code: M2-42 to M2-54, M2-59 to M2-61 and M2-70. The installer contract, its recovery plan and the checks of `doctor`: M2-40. The approvals and the answers to D-10, D-11, D-12 and D-15: gate M2-41.
+  - Running Claude Code or the recorder: a person did that at M0-42; no agent starts the `claude` CLI.
+  - Sanitising and committing raw recordings as fixtures: M2-42. Operator documentation of the fail modes and limits: M2-66.
+- **Tests first:**
+  - Check: every installed event has a contract row with exact stdout and exit code for each case (count the event table against the contract table).
+  - Check: every event is in exactly one class of the event table and has every column filled; no hold event and no turn-end event may be asynchronous.
+  - Check: every statement about Claude Code behaviour cites a finding of the verified review, a page and section of the official documentation or a section of the spike results file; anything else is marked "unverified" with the spike or task that settles it.
+  - Check: each spike answer of "no" or "could not determine" selects a named fallback in the spec.
+  - Check: the deadline numbers satisfy server window less than hook deadline less than Claude Code timeout, with the margin stated, and the first-answer deadline is the shortest.
+  - Check: the results file holds no home path, user name, e-mail address, session id or token-shaped string (a search plus a read-through).
+  - Check: every row of the risk policy table has exactly one of the three labels, the table says a call that is not gated returns no decision, and it has the rows for Signalbox's own commands and for `REPL`.
+  - Check: each acceptance criterion in the spec names the task and the test that proves it, and D-10, D-11, D-12 and D-15 each appear with the default assumed and the gate that answers it.
+  - Check: the three records have the seven template fields, the checks of `docs/adr/README.md` print nothing, and relative links in the spec and the records resolve.
+  - Check: no step asks an agent or CI to start the `claude` CLI or to touch a real `~/.claude` file.
+- **Acceptance:**
+  - Each contract row gives stdout as literal bytes or "zero bytes" and a numeric exit code, and every installed event has its rows. Each blocking row uses the output shape of its event.
+  - Nothing about Claude Code is uncited. Unknowns read "unverified" and name S1 to S5 or a later task.
+  - Each spike-dependent section states the recorded answer and the design or fallback it selects: payloads and settings facts (S1), failure behaviour (S2), relay (S3), hold enforcement (S4), cost source (S5). A default that a spike overturned is flagged at the top of the spec for M2-41.
+  - The deadlines are numbers: three in nested order, and one for the first answer.
+  - The spec states what happens when the daemon is lost before and after a `pending`, and when `allow` is not the last word.
+  - ADR-0020, ADR-0021 and ADR-0022 exist with all template fields and status `Proposed`, and `docs/adr/README.md` is unchanged. The results file is committed and sanitised; no raw recording is in the repository.
+  - Only files under `docs/` and `tasks/` changed, and `make ci` passes.
+  - If no person has run M0-42, the task does not start; a Needs decision note stays in `tasks/v1-plan/todo.md`.
+- **Verify:**
+  - From the repository root: `make ci`, then `git diff --stat develop...docs/spec-claude-hook`, which must list only files under `docs/` and `tasks/`.
+  - From the repository root: `grep -nE '/home/|/Users/' docs/manual/claude-code-spike-results.md tasks/claude-hook/spec.md` prints nothing. The ten checks are walked by hand and each result is recorded in `tasks/M2-39/todo.md`.
+- **Covers:** none
+- **Resolves:** V1-01, V1-02, V1-03, V1-08, V1-13, V1-14, V1-16, V1-17, V1-19, V3-11, V4-07, V4-10 — the specification part of each; the code follows in M2-42 to M2-61.
+  - V1-01 deadlines and the expiry output; V1-02 fail modes and residual risk; V1-03 the contract table; V1-14 exit codes with no status 2, and the runtime's own status 2 as residual risk.
+  - V1-13 the event set; V1-16 the thin hook and its endpoint; V1-17 the tailer; V1-19 the latency budget; V3-11 the labelled policy table.
+  - V1-08 cost sources and provenance; V4-07 spike results first, minimum and tested version; V4-10 an area spec before code (shared with M2-40).
+- **Decisions:** D-10 (thin hook; minimum 2.1.295, tested on 2.1.358; an approval prints `allow` for the exact call), D-11 (a lapsed gate denies, also when the daemon is lost after a `pending`; short server window with a hook loop; a 300 s timeout on gating events that is not configurable; open by default with one visible warning, closed explicit), D-12 (stop meanings depend on S4, with the fallback; relay only if S3 passes; AskUserQuestion as an opt-in per repo), D-15 (labelled transcript estimate behind `CostSource`; never pause on `none`).
+- **Size:** L — the letter rates the effort: no production code and no test code. About 420 lines of Markdown for the spec, about 100 for the results file and about 200 for the three records; Markdown does not count toward the limit (D-01). Split point: if one review cannot hold it, the three records follow on a branch of their own, and M2-41 then waits for that branch too. The results file and the spec stay together, because the spec cites the results.
+- **New dependencies:** none
+
+### M2-40 · Draft the installer area spec with its recovery plan
+
+- **Goal:** The installer has a written safety contract and a recovery plan that a person can confirm before any code that writes a Claude Code settings file exists, because that file also holds the person's own permission rules and hooks.
+- **Risk:** routine — documentation; installer code waits for gate M2-41. The work it specifies is high-risk, because it writes a person's settings file and can lose their settings. So the spec carries the data-loss section, and a person must confirm the recovery plan at M2-41; the standing approval cannot stand in for that confirmation. This is the area spec for M2-55 to M2-58; each of them also gets a `tasks/<task-id>/spec.md` that links it.
+- **Depends on:** M0-42, M2-39
+- **Unblocks:** M2-41
+- **Parallel:** M2-24, M2-27. No single-writer file. The index `docs/adr/README.md` is not edited: the number of ADR-0023 is reserved there (M0-02), and a status lives in its record only. Every file is new.
+- **Scope:**
+  - `tasks/init-claude/spec.md` with scope, acceptance criteria and verification steps, and ADR-0023 (installer safety contract) in `docs/adr/`. Command surface: `signalbox init-claude --repo` prints the resolved target file, the configuration and a summary, and changes nothing; `--write` applies; `--uninstall` removes; `--yes` skips only the confirmation; `--fail-mode=open` is the default, and `closed` is refused until M2-58 enables it; `--global` is rejected in V1 with a message (M3-13). There is no option for the timeout: the installer writes what the event table of the hook spec gives (D-11). Every refusal case has its message and its exit code, which is 1; status 2 is never returned.
+  - Target resolution the way Claude Code resolves it: the main checkout's `.claude/settings.local.json`, found through the git common directory when the command runs in a linked worktree, and `CLAUDE_CONFIG_DIR` for the user-level files, which V1 reads to detect other installs and never writes. That a linked-worktree session reads the file at the main checkout root is documented (settings page, "Where Claude Code keeps the local file in a git repository"); spike S1 confirms it. The same section lists the exceptions, in which the file stays beside `.claude/settings.json`: the repository root is the home directory, the system is Windows, or the repository root or its `.git` or `.claude` entry is not owned by the user. V1 refuses each of them with exit 1, names the reason and writes nothing, because Claude Code would not use the file. A bare-repository layout is refused too. The spec names the one file that is written and every other settings level that is only read, for the existing-hook check and the second-install report of M2-57. Git is called only through `internal/collectors/gitrun`.
+  - Merge and write rules: a structural merge that keeps unknown keys and other tools' hooks; refusal, with the file left byte-identical, on a parse error, a symlink, a read-only file or a bare-repository layout; a timestamped backup beside the file before the first change (name pattern, file mode and how many are kept stated); write through a temporary file in the same directory, sync and rename, keeping the file mode; idempotence by handler identity: an exec-form handler whose program is named `signalbox` and whose first argument is `hook`, wherever the binary lies. The path is a value that a new run updates, so a second run changes nothing and makes no backup, and a run after the binary moved replaces the old path and leaves no second handler. Uninstall removes only Signalbox's entries, those of a moved binary included, and the spec says what it does with a file that the install itself created.
+  - Generated configuration: exec-form handlers with the absolute path by which the binary was called (symlinks kept), the arguments (`hook` and the fail mode), no matcher, and the timeout and the asynchronous flag that the event table of the hook spec gives for each event; `onFailure` only for closed mode on gating events; only events the detected CLI version supports are written, and skipped ones are reported (the version is read with `claude --version`, which the CLI reference documents), and the spec says what is written when no `claude` command is found; the file is added to `.git/info/exclude`, never to a tracked ignore file; a warning and a confirmation when the target already has PreToolUse hooks; no native permission rules are written. The spec also says whether the registered handler needs anything against an exit status 2 that the Go runtime chooses (`tasks/M0-01/todo.md`, "Limits of the exit-status rule").
+  - The checks of `signalbox doctor` (M2-58), each with its pass, warn or fail condition and its fix line: the settings file parses, the installed events, a handler path that exists and is the current binary (the fix is `init-claude --repo --write`), the fail mode, the CLI version against the minimum, the daemon on the socket, the data directory modes, the registered repo, installs at other levels, a `disableAllHooks` switch it can read, an existing install in one of the refused cases above, and the note that `--bare` sessions skip hooks.
+  - Data-loss section: the affected file; how a bad write is detected; the exact restore steps as complete commands, for both routes (uninstall, and copying the backup over the file), each followed by a check that the file parses; and any step that cannot be undone.
+  - Hermetic test rules: every installer test runs in a temporary repository with `HOME`, `CLAUDE_CONFIG_DIR` and `XDG_CONFIG_HOME` pointing at temporary directories and `GIT_CONFIG_GLOBAL=/dev/null`; a guard fails the run if a target lies outside the temporary root; no test runs the installer against this checkout or a real home directory; no test starts the `claude` CLI (version detection uses a fake binary).
+  - Branch: `docs/spec-init-claude`
+- **Out of scope:**
+  - Installer code: M2-55 (print), M2-56 (write, backup, uninstall), M2-57 (register and confirm), M2-58 (`doctor` and closed mode).
+  - The hook output contract and what each fail mode prints: M2-39. The global scope: M3-13.
+  - The approval and the recovery-plan confirmation: gate M2-41. The person-run validation with a real CLI: M2-67 and M2-68.
+  - Running the installer anywhere. No agent runs it against this checkout or a real `~/.claude` directory.
+- **Tests first:**
+  - Check: every refusal case names its message and exit code.
+  - Check: the restore steps are complete commands that a person can run; an agent walks them once on a dummy file in a temporary directory and records the output.
+  - Check: the hermetic test rules name every environment variable that must point at a temporary directory.
+  - Check: each case in which Claude Code would not use the target file has a refusal and a test, with an injected owner lookup for the ownership cases.
+  - Check: every check of `doctor` has a condition and a fix line, and the fix for a moved binary clears its own failure.
+  - Check: the spec forbids running the installer against this checkout or a real home directory in any test.
+  - Check: every item of the contract has an acceptance criterion and a verification step that names its task (M2-55 to M2-58) and its test.
+  - Check: every statement about Claude Code or git behaviour cites a finding of the verified review (V1-07, V2-25, V2-26), a page and section of the official documentation or the spike results file; anything else is marked "unverified" with its fallback.
+  - Check: the data-loss section names the affected records, failure detection, recovery and any irreversible step, as `AGENTS.md` requires for data-loss risk.
+  - Check: ADR-0023 has the seven template fields, status `Proposed` and gate M2-41 in its Deciders field, the checks of `docs/adr/README.md` print nothing, and relative links in the spec and the record resolve.
+- **Acceptance:**
+  - Each refusal (parse error, symlink, read-only file, bare-repository layout, repository root equal to the home directory, Windows, a root, `.git` or `.claude` entry with another owner, `--global`, declined confirmation, an existing Signalbox install at another level, closed mode before M2-58 or on a CLI below 2.1.295) has a message and an exit code in the spec.
+  - The restore steps can be run as written, and the walk-through on a dummy file is recorded.
+  - The hermetic rules list `HOME`, `CLAUDE_CONFIG_DIR`, `XDG_CONFIG_HOME` and `GIT_CONFIG_GLOBAL`, and state the outside-the-root guard.
+  - The spec says in plain words that no test and no agent runs the installer against this checkout or a real home directory.
+  - Which settings file a linked-worktree session reads is stated with the settings page as its source and with what spike S1 saw. If S1 contradicts the page, the spec says so at its top for M2-41 and names the fallback.
+  - The handler identity does not depend on the path of the binary, and the spec states what install and uninstall do after the binary moved.
+  - `docs/adr/README.md` is unchanged.
+  - Only files under `docs/` and `tasks/` changed, and `make ci` passes. The recovery plan is marked as awaiting a person's confirmation at M2-41.
+- **Verify:**
+  - From the repository root: `make ci`, then `git diff --stat develop...docs/spec-init-claude`, which must list only files under `docs/` and `tasks/`.
+  - From the repository root: `grep -nE 'HOME|CLAUDE_CONFIG_DIR|XDG_CONFIG_HOME|GIT_CONFIG_GLOBAL' tasks/init-claude/spec.md` lists the hermetic rules. The ten checks are walked by hand and each result is recorded in `tasks/M2-40/todo.md`.
+- **Covers:** none
+- **Resolves:** V1-07, V2-25, V2-26, V4-10, V4-14
+  - V1-07: the safety contract and the recovery plan exist before installer code. V2-25: target resolution, merge rules, exclude handling, a second install at another level.
+  - V2-26: exec form with the absolute path the user called, and one handler shape. V4-10: an area spec before code (shared with M2-39).
+  - V4-14: never this checkout or a real home; warn and confirm on existing PreToolUse hooks; the product does not learn to recognise this repository's playbook hooks.
+- **Decisions:** D-16 (print by default; `--write --repo` only; `--global` deferred; the file goes into `.git/info/exclude`; no native permission rules; no agent or CI step starts the `claude` CLI).
+- **Size:** M — the letter rates the effort: no production code and no test code. About 300 lines of Markdown for the spec and about 70 for ADR-0023. Split point: the contract with its recovery plan first, then the checks of `doctor`.
+- **New dependencies:** none
+
+### M2-41 · Gate: approve the hook and installer specs and confirm the recovery plan
+
+- **Goal:** The owner approves the two Claude Code area specs and a person confirms the installer recovery plan, so that no hook or installer code starts on an unapproved design or without an agreed way back from a bad settings write.
+- **Risk:** high — the gate approves specs for a public interface (hook stdout and exit codes, `init-claude` flags), permissions (which tool calls are held) and a write to the user's Claude Code settings file (data loss).
+  - The repository rules require a person to confirm a data-loss recovery plan. No agent performs this gate and no agent message counts as an approval.
+  - The gate changes no code, so it needs no `tasks/M2-41/spec.md` of its own. The documents under approval are `tasks/claude-hook/spec.md` (M2-39) and `tasks/init-claude/spec.md` (M2-40).
+- **Depends on:** M2-39, M2-40
+- **Unblocks:** M2-42, M2-44, M2-47, M2-55
+- **Parallel:** no. Single-writer file: `tasks/v1-plan/todo.md`, where the gate adds its record on its own branch; merge `develop` in first.
+- **Scope:**
+  - Hook spec: the owner reads `tasks/claude-hook/spec.md` beside `docs/manual/claude-code-spike-results.md` and approves it or asks for changes. It covers M2-42 to M2-54, M2-58 to M2-61 and M2-70.
+  - Installer spec: the owner reads `tasks/init-claude/spec.md` and approves it or asks for changes. It covers M2-55 to M2-58.
+  - Recovery plan: a person (the owner, or someone the owner names) reads the data-loss section of `tasks/init-claude/spec.md`: the affected settings file, how a bad write is detected, the exact restore steps. They confirm it in their own words.
+  - Decisions: the owner answers D-10, D-11, D-12 and D-16 with the spike evidence in hand, and confirms the cost source choice in D-15. D-11 includes whether open mode prints its one warning (the default) or stays silent.
+  - If a spike answer overturned a default, the affected spec section is updated and shown to the owner before the tasks it covers start. That edit goes on its own `docs/` branch, because the gate branch holds only the record.
+  - Record: an agent writes the outcome into `tasks/v1-plan/todo.md` on the gate branch: the date, who spoke, each approval, the confirmation and each decision answer in the person's words. It marks the M2-41 line as Acceptance says and updates "Resuming From Here". The same branch sets the Status line of ADR-0020 to ADR-0023. It holds nothing else.
+  - Branch: `docs/gate-hook-installer-specs`
+- **Out of scope:**
+  - Writing or revising the two specs (M2-39, M2-40).
+  - The control-plane spec, D-13, D-14, and the parts of D-11, D-12 and D-15 answered at gate M2-02.
+  - Proving the restore steps on an install: the hermetic installer tests (M2-56) and the person-run validation (M2-68).
+  - Permission to push, to open a pull request or to merge into `main`. Each still needs the owner's word.
+- **Tests first:** checks, because a gate has no code
+  - Check that `tasks/v1-plan/todo.md` records both approvals and the recovery-plan confirmation, each with the date, the person and their words, or the confirmation as an open Needs decision note.
+  - Check that D-10, D-11, D-12, D-15 and D-16 each have a recorded answer.
+  - Check that every default a spike overturned has its spec change committed before the tasks it covers start.
+  - Check that no task from M2-42 to M2-61 has a commit dated before the record that opens it, and no task from M2-55 to M2-58 one dated before the confirmation.
+- **Acceptance:**
+  - Covered already by the standing approval of 2026-12-26 (plan section 1, as the receiving session reads it): the approval of both specs and the recommended defaults of D-10, D-11, D-12, D-15 and D-16. For these the record quotes the owner's sentence and its date.
+  - Still needs a person: the recovery-plan confirmation, which the standing approval does not give. Until it is recorded, `tasks/v1-plan/todo.md` keeps a Needs decision note and the installer tasks (M2-55 to M2-58) do not start, because finding V1-07 puts the confirmation before installer code. M2-59 waits with them, because it depends on M2-55.
+  - The M2-41 line is marked `[~]` when the record exists with that note. It then opens M2-42, M2-44 and M2-47 only, and the record names these three.
+  - A default that a spike overturned is covered only where the decision or the spec already names the fallback, as D-12 does. Otherwise the owner answers it, and the tasks that assume it wait.
+  - The line is ticked `[x]`, and opens M2-55 as well, when the four checks hold and a person has confirmed the recovery plan.
+- **Verify:** the agent, from the repository root, on the gate branch
+  - `grep -n "M2-41" tasks/v1-plan/todo.md` shows the dated record and the mark of the line.
+  - `git status --porcelain` and `git diff --stat develop...HEAD` list only `tasks/v1-plan/todo.md` and the records ADR-0020 to ADR-0023.
+- **Covers:** none
+- **Resolves:** V4-10 (the approval step for the two Claude Code area specs, ahead of the code they cover), V1-07 (a person confirms the installer recovery plan before installer code is written)
+- **Decisions:** D-10 (thin hook; Claude Code 2.1.295 minimum, tested on 2.1.358), D-11 (a lapsed gate denies; fail mode open, closed is explicit), D-12 (stop turn, or hold then stop, by the spike S4 result or its fallback; Kill is a lock-out), D-15 (labelled transcript estimate behind `CostSource`, checked against spike S5), D-16 (print by default, `--write --repo` only, a person runs the live checks)
+- **Size:** S (rates the effort: about 25 lines in `tasks/v1-plan/todo.md` and four Status lines; no code)
+- **New dependencies:** none
+
+### M2-42 · Sanitise and commit the recorded hook fixtures
+
+- **Goal:** The payloads a person recorded from real Claude Code sessions become committed fixtures that are sanitised and stamped with their CLI version, so the decoder, the hook and the replay are tested against real input and no secret or personal path enters git.
+- **Risk:** high — secrets handling: raw recordings may hold credentials, prompts, e-mail addresses and personal paths, and a commit is hard to take back once it is pushed.
+  - Write `tasks/M2-42/spec.md` first. It links `tasks/claude-hook/spec.md` (fixture provenance, ADR-0021), which is approved at gate M2-41.
+- **Depends on:** M0-42, M2-41
+- **Unblocks:** M2-43
+- **Parallel:** M2-27, M2-32. Touches no single-writer file: it adds no Makefile target, and the tool runs with `go run ./tools/fixturesan`.
+- **Scope:**
+  - `tools/fixturesan` (package main; standard library and `internal/redact` only). It reads the raw recordings of gate M0-42, the payload files and sidecars that `tools/hookrecorder` wrote and the transcript files the person copied beside them, from their directory outside the repository. It copies no raw file into the repository.
+  - Sanitising: every file passes through the `Redactor.JSON` walker of M0-27. Home paths, user names and session ids are then replaced with fixed, documented placeholders. One value gets one placeholder across a scenario, so the events of one session still match and the replay of M2-60 can put temporary paths in their place. Keys, nesting and value types stay identical; only string values change.
+  - Transcripts: the same rules apply line by line, and message text and tool content are replaced by a placeholder. Line order, line types, message ids, usage numbers and model names stay, because M2-53 and M2-60 count with them. Finding V1-08 names four kinds, and each is a required recording: a response with several blocks, a subagent file, a compaction boundary and a fork.
+  - Stamp: each fixture carries the CLI version and the scenario, plus the record date that finding V4-01 asks for, in the form `tasks/claude-hook/spec.md` defines. The payload file gains no field. The CLI version is an input taken from `docs/manual/claude-code-spike-results.md`, because the review found no payload field that carries it.
+  - Output: `internal/claude/testdata/recorded/<cli-version>/<scenario>/`. Every scenario of the spike checklist (`docs/manual/claude-code-spikes.md`) has a directory. A not-recorded list beside the fixtures names each scenario, each event and each transcript kind that is missing, with the reason; the replay of M2-60 reads it.
+  - Scan: a test in `internal/claude` reads every committed fixture and fails on a home path, an e-mail address or a secret of the redaction corpus, which is assembled at run time. The package gets a `doc.go`, because M2-43 adds its first code.
+  - Review: the owner reads the sanitised files before the commit is pushed. Fixtures are recorded, never written or edited by hand. They do not count toward the task size, and `tasks/M2-42/todo.md` lists them.
+  - Branch: `test/claude-recorded-fixtures`
+- **Out of scope:**
+  - Recording sessions or starting the `claude` CLI. A person did that at gate M0-42 with the recorder of M0-06.
+  - Typed decoding of the fixtures (M2-43) and the replay through the built hook (M2-60).
+  - The procedure for re-recording on a new CLI version (M2-67).
+- **Tests first:**
+  - unit, `tools/fixturesan`: `should_replace_home_path_and_user_name_with_placeholders_when_fixture_is_sanitised`
+  - unit, `tools/fixturesan`: `should_keep_json_structure_identical_when_fixture_is_sanitised`
+  - unit, `tools/fixturesan`: `should_give_the_same_placeholder_when_a_session_id_repeats_across_files_of_one_scenario`
+  - unit, `tools/fixturesan`: `should_remove_message_text_when_a_transcript_is_sanitised` (message ids, usage numbers and line order are equal before and after)
+  - integration, `tools/fixturesan` (temporary directories): `should_write_no_output_file_when_a_raw_file_is_not_valid_json`
+  - integration, `tools/fixturesan`: `should_change_nothing_when_a_sanitised_fixture_is_sanitised_again`
+  - unit, `internal/claude`: `should_fail_when_a_committed_fixture_contains_a_home_path_an_email_address_or_a_corpus_secret` (the scanner also runs on planted text built at run time, to prove that it fails)
+  - unit, `internal/claude`: `should_stamp_cli_version_and_scenario_on_every_fixture`
+  - unit, `internal/claude`: `should_cover_every_scenario_and_event_in_the_spike_checklist_or_list_it_as_not_recorded` (the four transcript kinds included)
+- **Acceptance:**
+  - Every file under `internal/claude/testdata/recorded/` passes the scan test and has its stamp. A fixture without a stamp fails the stamp test.
+  - Each checklist scenario is present or listed as not recorded with its reason: manual and automatic permission modes, headless mode, a subagent call, an MCP tool call, a parallel batch, a denied call, a failing shell command, an interrupt, compaction, resume, `/clear`, a worktree session, an API error, a skill with a shell command, an idle session, and any scenario the checklist added since.
+  - Each event of the checklist and each of the four transcript kinds is present or listed in the same way. No sanitised transcript holds message text.
+  - `git status --porcelain` shows no raw recording, and no new file outside `tools/fixturesan/`, `internal/claude/` and `tasks/`.
+  - Before any push the owner reads the sanitised files, and `tasks/M2-42/todo.md` records that review with the date and their words. Local commits do not wait for it; pushing needs the owner's word in any case (plan section 1).
+  - If the scan or the review finds a leak after the local commit: do not push, fix the rule in the tool, run it again on the raw files and commit the result. Removing the earlier commit rewrites history, which is a protected action: ask the owner first.
+- **Verify:** from the repository root
+  - `go test -race -tags=integration ./tools/fixturesan/... ./internal/claude/...`
+  - `make ci`
+- **Covers:** RB-232
+- **Resolves:** V1-03 (the fixture policy: captured by a person, sanitised, stored per CLI version), V4-01 (a recorded source, with CLI version and scenario on every fixture, and nothing committed before redaction)
+- **Decisions:** D-10 (supported range: Claude Code 2.1.295 minimum, tested on 2.1.358; each fixture names the version it was recorded on)
+- **Size:** M (rates the effort: the tool about 210 lines, tests about 400 lines; the fixture files are not counted). Split point: payloads first, transcripts second; M2-43 needs only the payloads.
+- **New dependencies:** none
+
+### M2-43 · Decode Claude Code payloads tolerantly
+
+- **Goal:** `internal/claude` gives each hook event a typed view that tolerates missing and unknown fields, so handlers read named fields and a Claude Code update that adds a field does not turn every hook call into an error.
+- **Risk:** routine — a pure decoder over recorded fixtures: no I/O, no route, no stored data and no dependency.
+- **Depends on:** M2-42, M1-04
+- **Unblocks:** M2-44, M2-45
+- **Parallel:** M2-27, M2-47. Touches no single-writer file: `internal/domain` and the golden fixtures stay unchanged.
+- **Scope:**
+  - `internal/claude`: one typed view per hook event of the event set in `tasks/claude-hook/spec.md`, built on the tolerant Claude decoder of `internal/api/decode` (M1-04), never on the strict one. Expected set: SessionStart, SessionEnd, UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure, PostToolBatch, Stop, StopFailure, Interrupt, SubagentStop and Notification, plus PermissionRequest and PreSkillShellCommand if the spec keeps them.
+  - Common fields on every view: session id (`session_id`), transcript path (`transcript_path`), working directory (`cwd`), permission mode (`permission_mode`, absent on some events) and event name (`hook_event_name`).
+  - Tool fields on tool events: tool name (`tool_name`), tool call id (`tool_use_id`), and the input and response (`tool_input`, `tool_response`) kept as raw JSON with their bytes unchanged, because their shape differs per tool.
+  - Optional fields, such as the model (`model`, sent from Claude Code 2.1.345), the subagent id and type (`agent_id`, `agent_type`), the SessionStart `source` and the `notification_type`. A missing optional field is the zero value, not an error. Unknown fields are kept. A payload without an event name returns a typed error that callers test with `errors.Is`.
+  - Field names come from the recorded fixtures of M2-42. The names above are the ones the review verified in the hooks reference. A field that appears in no fixture is marked unverified in a code comment, as is the view of an event on the not-recorded list of M2-42.
+  - Imports: this package and what it imports stay free of store, SQLite and UI packages, because the hook command (M2-44) imports it and has an import test. If `internal/api/decode` pulls in such a package, report it and move the tolerant decoder to a leaf package first; do not weaken the import test.
+  - Branch: `feat/claude-payload-decode`
+- **Out of scope:**
+  - Reading stdin, the size cap and dispatch in the hook command (M2-44).
+  - The HTTP endpoint, session creation and working-directory resolution (M2-45).
+  - What each event does (M2-46, M2-48, M2-49) and transcript lines (M2-53).
+  - The strict operator decoder and the runner ingest decoder (M1-04, already built).
+- **Tests first:** all unit, in `internal/claude`
+  - `should_decode_every_recorded_fixture_without_error` (walks every CLI version and scenario under `testdata/recorded/`)
+  - `should_keep_unknown_fields_when_payload_has_fields_the_type_does_not_name`
+  - `should_return_zero_value_when_optional_model_field_is_absent`
+  - `should_keep_tool_input_bytes_unchanged_when_decoded`
+  - `should_return_typed_error_when_event_name_is_missing`
+  - `should_return_typed_error_when_payload_is_not_a_json_object`
+  - `should_decode_common_fields_when_event_name_is_one_the_package_does_not_know`
+  - `should_decode_the_same_view_when_a_fixture_gains_extra_keys_and_loses_optional_ones`
+- **Acceptance:**
+  - Every fixture file of every recorded CLI version decodes into the view for its event. The test fails if a fixture directory is skipped.
+  - A field the type does not name survives a decode and re-encode. The `tool_input` and `tool_response` bytes are equal before and after.
+  - A payload without `model` decodes with an empty model. A payload without `hook_event_name`, and input that is not a JSON object, return typed errors and never panic.
+  - No test hand-writes a payload: each variation is derived in memory from a recorded fixture.
+- **Verify:** from the repository root
+  - `go test -race ./internal/claude/...`
+  - `make test-unit`
+  - `make ci`
+- **Covers:** RA-044, RA-053, RB-232
+- **Resolves:** V1-15 (tolerant decoding for everything that originates in Claude Code; the strict operator decoder was M1-04)
+- **Decisions:** D-10 (thin hook; supported from Claude Code 2.1.295, tested on 2.1.358, warn and continue outside that range, so decoding must not fail on a newer payload)
+- **Size:** M (production code about 160 lines, tests about 300 lines). Split point: the common and tool fields first, the optional fields per event second.
+- **New dependencies:** none
+
+### M2-44 · Build the hook command core with its failure policy
+
+- **Goal:** `signalbox hook` exists as one thin entry point whose stdout and exit code are defined for every outcome, so a fault in Signalbox never blocks a tool call by accident and never approves one.
+- **Risk:** high — public interface (hook stdout and exit codes, the `--fail-mode` flag) and the fail-open or fail-closed behaviour of the gate.
+  - Write `tasks/M2-44/spec.md` first. It links `tasks/claude-hook/spec.md` (contract table, failure policy, deadlines; ADR-0020), which is approved at gate M2-41.
+- **Depends on:** M2-43, M2-04, M2-41
+- **Unblocks:** M2-55, M2-60
+- **Parallel:** M2-45, M2-47. Single-writer file: the `internal/cli` command table (this task adds `hook`); merge `develop` in before review.
+- **Scope:**
+  - Command: `internal/cli` gains `hook` with `--fail-mode=open|closed` (default `open`), parsed with `flag.ContinueOnError`. The hook logic sits in a package of its own (suggested: `internal/claude/hookcmd`) so that its import graph can be tested. `cli.Run` passes a standard input to commands since M2-04.
+  - Entry point: one for every event. Read the payload from stdin up to the size cap, then dispatch on `hook_event_name`. The spec's positional names (`session-start`, `pre-tool-use`, `post-tool-use`, `post-tool-failure`, `notification`, `stop`) are still accepted. An event name the hook does not know ends with zero bytes and exit 0.
+  - Exchange: `internal/client` (M2-04), Unix socket only, found through the data directory resolution of M0-23, with a 100 ms connect timeout. Send the payload bytes unchanged with the hook version and the fail mode, as the hook exchange type of M1-02 defines, to `POST /api/v1/hooks/claude/{event}`. Print an answer only if it is empty or exactly one well-formed JSON object, within the size cap and of the shape that the event table of the hook spec gives for this event.
+  - Deadlines: the hook reads them from the same event table. The first answer has a short deadline of its own (the spec starts at 2 s), and a SessionEnd ends in under 1.5 s in total. While the answer is `pending`, the hook sends the same request again until the hook deadline of the event.
+  - Daemon lost after a `pending`: a refused dial, a cut connection or the shutting-down answer is retried with a short back-off until the hook deadline. Then the hook prints the contract row for a lapsed gate, which denies in both fail modes. Any other bad answer after a `pending` ends in the same row, never in the fail mode.
+  - Failure policy: the fail mode decides only when no `pending` was received for the call, that is, when the daemon is down, gives no first answer in time or gives a bad one. Open mode exits 0 with empty stdout, except for one warning where the contract table puts it: a JSON object that holds only `systemMessage`, which the hooks reference shows to the user, while stderr of a hook that exits 0 reaches only the debug log. A marker file limits how often it is printed, by the rule of the hook spec. Closed mode prints exactly one blocking object that says how to start the daemon, in the shape of the event, on the events the table names. Apart from the warning, a handler that does not gate always exits 0 with zero bytes. The hook never starts the daemon.
+  - Exit ownership: a recover wrapper and one exit point own the exit code, inside the general wrapper of `internal/cli`, which would exit 1. Handlers run on the goroutine the wrapper covers. An argument error on `hook` (an unknown flag, or an event name that does not match the payload) follows the fail mode, not the usage exit of M0-01. No path returns 2, which Claude Code reads from a hook as a block.
+  - Repository tests: a source scan that fails on `log.Fatal` on the hook path, and on `os.Exit` anywhere outside `cmd/signalbox/main.go` and `tools/` (a follow-up of M0-01), and an import test over the import graph of the hook package (finding V1-16 names `go list -deps`) that fails on a store, SQLite or UI package. The single binary still links the store through `serve`: if the hook spec adopts a start-up remedy from `docs/measurements/m0-binary.md` (M0-26), apply it here.
+  - Branch: `feat/hook-command`
+- **Out of scope:**
+  - The daemon endpoint and its handlers (M2-45, M2-46, M2-48, M2-49).
+  - Writing the handler entry, the fail mode and `onFailure` into a settings file (M2-55, M2-56), and offering closed mode to users (M2-58).
+  - The full failure matrix and the latency benchmark (M2-61); the replay of recorded payloads (M2-60).
+  - Failures outside the process: a missing binary, a kill at the Claude Code timeout, a fatal error of the Go runtime, which ends the process with status 2 and which `recover` cannot catch, a standard output that is closed at start. The hook spec lists them as residual risk, from "Limits of the exit-status rule" in `tasks/M0-01/todo.md`.
+- **Tests first:**
+  - integration, hook package against a fake daemon on a temporary socket: `should_print_zero_bytes_and_exit_zero_when_event_is_not_gated` (also for an unknown event name)
+  - integration, hook package: `should_exit_zero_with_only_the_warning_of_the_table_when_daemon_is_down_and_mode_is_open` (a second call inside the marker's limit prints zero bytes)
+  - integration, hook package: `should_print_one_deny_object_with_start_hint_when_daemon_is_down_and_mode_is_closed`, with one golden case per blocking row of the table: `permissionDecision` for PreToolUse and PreSkillShellCommand, a top-level `decision` and `reason` for UserPromptSubmit and PostToolBatch if the table blocks them in closed mode
+  - integration, hook package: `should_refuse_daemon_answer_when_it_is_not_a_single_json_object` (also for a status that is not a success, and for an object of another event's shape)
+  - integration, hook package: `should_repeat_while_answer_is_pending_and_print_the_final_answer`
+  - integration, hook package, manual clock: `should_print_lapse_row_when_hook_deadline_passes_while_pending`
+  - integration, hook package: `should_retry_and_print_the_stored_answer_when_daemon_restarts_after_pending`
+  - integration, hook package, manual clock: `should_deny_in_open_mode_when_daemon_stays_down_after_pending`
+  - integration, hook package, manual clock: `should_apply_fail_mode_when_first_answer_misses_its_deadline`
+  - integration, hook package: `should_finish_session_end_inside_its_budget_when_daemon_is_slow_or_down`
+  - integration, hook package: `should_send_payload_bytes_unchanged_with_the_hook_version`
+  - integration, built binary in `cmd/signalbox` beside the M0-01 binary tests: `should_exit_zero_with_contract_output_when_handler_panics` (the panic comes from a test-only build tag, not from a shipped flag or variable)
+  - integration, built binary in `cmd/signalbox`: `should_follow_fail_mode_when_flag_is_unknown_or_event_name_differs_from_payload`
+  - unit, hook package: `should_print_contract_row_when_stdin_is_over_the_size_cap_or_not_json`
+  - unit, repository scan beside the other scans in `internal/tools/repocheck`: `should_fail_when_hook_path_imports_store_or_ui_packages`
+  - unit, repository scan: `should_fail_when_hook_path_calls_log_fatal_or_os_exit`
+- **Acceptance:**
+  - For every contract row this task owns (event that does not gate, unknown event, daemon down or slow in each mode, daemon lost after a `pending`, malformed answer, panic, argument error, lapsed wait, oversized or malformed stdin), the stdout bytes and the exit code as a number equal the table in `tasks/claude-hook/spec.md`.
+  - A call that received one `pending` never ends in the fail mode: it prints the stored answer, or the deny of a lapsed gate in both modes.
+  - A daemon that accepts and does not answer delays no event past the first-answer deadline, and a SessionEnd not past 1.5 s.
+  - stdout is empty or exactly one JSON object on every path. No stack trace reaches stdout or stderr, and the Go runtime never picks the exit code.
+  - With no socket present and no earlier `pending`, the command starts no process and returns without waiting past the connect timeout.
+  - Both repository tests pass, and each fails when a forbidden import or call is planted in a temporary copy.
+- **Verify:** from the repository root
+  - `make build`
+  - `make test`
+  - `make ci`
+- **Covers:** RA-002, RA-028, RA-035, RA-040, RA-042, RA-043, RA-044, RA-045, RA-047, RA-051, RA-062, RA-150, RA-152, RA-153, RA-154, RA-158, RA-163, RA-165, RA-170, RA-172, RA-174, RA-186, RA-187, RA-188, RA-189, RB-184, RB-191, RB-233
+- **Resolves:** V1-02 (hook side: the fail mode is a flag the hook reads without the daemon, with exact daemon-down output; the installer side is M2-55 and M2-58), V1-03 (zero bytes for events that do not gate; one JSON object or nothing on stdout), V1-14 (recover wrapper, one exit owner, `flag.ContinueOnError`, source scan), V1-16 (thin hook: payload verbatim over the socket, no store or UI code on its path), V2-26 (dispatch on `hook_event_name`, so one exec-form handler serves every event)
+- **Decisions:** D-10 (thin hook that forwards the payload; start-up inside the latency budget), D-11 (fail mode defaults to open with one visible warning; closed is explicit and denies gated calls when the daemon is down; a lapsed gate, and a daemon lost after a `pending`, deny in both modes; the hook loops over short server windows)
+- **Size:** L (production code about 330 lines, tests about 650 lines). Split point: the command with its failure policy and the two scans first; the `pending` loop with its retry and deadlines second. The second part must land before the replay (M2-60).
+- **New dependencies:** none
+
+### M2-45 · Serve the Claude hook endpoint with session resolution
+
+- **Goal:** The daemon answers every Claude Code hook event at one endpoint on the local socket and attaches the session to the card of its worktree and branch, so the hook stays thin and one piece of work has one card whatever happens to the session id.
+- **Risk:** high — public interface (a new route and its answer format) and persisted sessions and cards created from hook payloads.
+  - Write `tasks/M2-45/spec.md` first. It links `tasks/claude-hook/spec.md` (endpoint, `pending` marker, version rule), which is approved at gate M2-41. The identity rules are in `tasks/wire-contract-v1/lifecycle.md`.
+- **Depends on:** M2-43, M2-04, M1-18, M2-05, M1-31
+- **Unblocks:** M2-46, M2-48
+- **Parallel:** M2-44, M2-47. Single-writer file: `internal/api/routes.go` (registers the row that M1-03 listed; one handler task at a time). No change to the `internal/ingest` methods is planned. A contract change needs an entry in `tasks/wire-contract-v1/CHANGELOG.md`; the one that may come is the CLI version member below.
+- **Scope:**
+  - Route: `internal/api` registers `POST /api/v1/hooks/claude/{event}` on the Unix socket listener only. The same path over TCP is refused with the code `docs/api/routes.md` gives. The principal is the hook channel on the socket, ingest class (M2-05). The body limit comes from the route row. `serve --simulate` refuses the route with the code of M1-31 and never answers an `allow`. The response path keeps `Unwrap`, so that the gate of M2-48 can clear its write deadline.
+  - Exchange: the request is the Claude Code payload verbatim plus the hook version and the fail mode (the hook exchange type of M1-02), decoded with the views of M2-43. The answer is the hook output, empty for observe-only events, or the `pending` marker. In this task every event answers empty; M2-46, M2-48 and M2-49 add the handlers.
+  - Session: created lazily on any event through `ingest.UpsertSession`, with harness `claude-code`, because the daemon may start after the session. A subagent session with its parent is created only from a tool event that carries an `agent_id`, or from a SubagentStop whose `agent_type` is set and differs from the session's own. The hooks reference says that SubagentStop also fires for internal agents of Claude Code; such an event creates no session, and its transcript path still reaches the tailer (M2-53).
+  - Evidence: the hook version, the fail mode and the CLI version are kept per session; this task adds no migration. No payload field carries the CLI version. If spike S1 finds the undocumented variable `AI_AGENT` in hook processes, the hook spec names it as the source: this task then adds the nullable member to the hook exchange type, unless M1-02 did, and the hook sends it. That edits the hook, so M2-44 is merged first. The value is parsed tolerantly. Without a source the version stays unknown.
+  - Identity: on every event, resolve `cwd` with the resolver of M1-18 to a registered repo, worktree and branch, and attach the session to that card. A default-branch worktree gets its card at this point, and a worktree the collector has not listed yet gets the card the collector would make. Cards are keyed by worktree and branch, so the card continues whatever `/clear` does to the session id. Attaching changes only the fields that the hook owns in the ownership table (M0-32, M1-48), so title, branch and HEAD from the collector stay. M2-17 derives the mode of the card, and the enforced claim comes from evidence in M2-51.
+  - Unregistered repo, or no repository: the event is ignored (empty answer, no session row, nothing gated), and one "unregistered activity" hint is written: an `internal/logx` warning with the redacted path and the command `signalbox repo add <path>`, once per path, remembered in memory. V1 shows it nowhere in the UI; `signalbox doctor` (M2-58) reports the missing registration for the repository it runs in.
+  - Placement: the daemon-side code goes in a package the hook command does not import (suggested: `internal/claude/hooksvc`), so the import test of M2-44 keeps passing.
+  - Branch: `feat/claude-hook-endpoint`
+- **Out of scope:**
+  - The hook client that calls this endpoint (M2-44).
+  - What each event does: observe-only events (M2-46), the PreToolUse gate (M2-48), holds (M2-49).
+  - Reading the transcript (M2-53), and deriving the enforcement badge from the evidence (M2-51).
+  - Registering a repository at install time (M2-57), and the generic runner routes (M2-06, M2-07).
+- **Tests first:** all integration, in `internal/api` and the hook service package, with an in-process daemon on a temporary data directory and socket and git fixtures from `internal/testutil/gitfix`
+  - `should_create_session_when_first_event_is_not_session_start`
+  - `should_attach_session_to_existing_worktree_card_when_cwd_is_inside_it`
+  - `should_create_default_branch_card_when_a_session_attaches_there`
+  - `should_ignore_event_and_send_one_hint_when_repo_is_not_registered` (the hint is the one log line; also for a directory that is not a repository)
+  - `should_keep_same_card_when_a_new_session_id_appears_in_the_same_worktree`
+  - `should_refuse_hook_endpoint_when_request_arrives_over_tcp`
+  - `should_refuse_hook_payload_when_daemon_runs_in_simulate_mode`
+  - `should_move_session_to_the_other_card_when_cwd_enters_a_different_worktree`
+  - `should_record_parent_session_when_event_carries_a_subagent_id`
+  - `should_not_create_a_session_when_subagent_stop_has_no_agent_type` (also when the type is the session's own)
+  - `should_keep_collector_fields_when_a_session_attaches`
+  - `should_record_cli_version_as_unknown_when_nothing_reports_it`
+  - `should_keep_one_card_when_the_session_arrives_before_the_collector_pass`
+  - `should_answer_empty_body_when_payload_has_unknown_fields_and_a_newer_hook_version`
+  - `should_answer_error_envelope_when_body_is_not_a_json_object`
+- **Acceptance:**
+  - One worktree and branch has exactly one card, whether the collector pass or the session saw it first.
+  - After a session attaches, and after the next collector pass, the card holds both the collector's fields and the session's.
+  - An event of an internal agent adds no session row.
+  - An event from an unregistered path writes no session and no card, and repeated events add no second hint.
+  - Every well-formed event answers with an empty body in this task. A body that is not a JSON object gets the JSON error envelope, never plain text.
+  - A session attached to the wrong card is corrected by its next event, because resolution runs on every event (the move test).
+  - The hook row in `internal/api/routes.go` is registered, `make gen` has rewritten `docs/api/routes.md`, and `make gen-check` reports no drift.
+- **Verify:** from the repository root
+  - `go test -race -tags=integration ./internal/api/... ./internal/claude/...`
+  - `make gen-check`
+  - `make ci`
+- **Covers:** RA-045, RA-062, RA-073, RA-150, RA-155, RA-156, RA-229, RB-202
+- **Resolves:** V1-16 (the daemon half: one endpoint that takes the payload verbatim and answers with hook output), V2-10 (lazy sessions, `cwd` resolved on every event, sessions attached to the worktree card), V2-13 (events from unregistered repositories are ignored with one hint)
+- **Decisions:** D-06 (one card per registered repo, worktree and branch; `/clear` continues the card; a default-branch card only with a session; unregistered repos ignored with one hint), D-10 (thin hook; the daemon does the resolving)
+- **Size:** M (production code about 230 lines, tests about 460 lines). Split point: the endpoint with the lazy session first; the rules for the default-branch card, the move and the unregistered hint second.
+- **New dependencies:** none
+
+### M2-46 · Handle the observe-only session and turn events
+
+- **Goal:** The daemon turns the hook events that only observe into turn state, activity and liveness on the card, so a card shows a running turn, an idle session or an ended session truthfully, and none of these handlers can change what Claude Code does.
+- **Risk:** routine — it maps decoded events to existing lifecycle, ingest and policy calls, and every handler answers with zero bytes. No new route, schema or dependency.
+- **Depends on:** M2-45, M1-12, M2-18, M1-48, M1-20, M2-19
+- **Unblocks:** M2-49, M2-51, M2-53
+- **Parallel:** M2-44, M2-47. Touches no single-writer file: it calls existing `internal/ingest` methods and adds none.
+- **Scope:**
+  - Handlers behind the endpoint of M2-45 for SessionStart, SessionEnd, UserPromptSubmit, Stop, StopFailure, Interrupt, SubagentStop, PostToolUse, PostToolUseFailure and Notification. Each answers with zero bytes, also when it fails inside.
+  - Lifecycle: send `ingest.ApplyLifecycle` (M1-48) the events session started, prompt submitted (turn started), tool activity, turn stopped, stop failure, interrupt and session ended; this task writes no stage itself. Each hook event produces the lifecycle event that `tasks/wire-contract-v1/lifecycle.md` names for it, or none. Stop ends a turn and changes no stage; pull request state comes from the poller. A new prompt or SessionEnd closes a turn whose end event never came. The Stop event carries whether its payload lists background tasks or scheduled wake-ups. SubagentStop is recorded under its parent session, where M2-45 made one, for attribution.
+  - Turns without a prompt event: a turn can go on after a usage limit, after another tool's Stop hook, or before the daemon started. So every tool event (PreToolUse, PostToolUse, PostToolUseFailure, PostToolBatch) sends tool activity, which sets the turn to running. A SessionStart with source `compact` comes in mid-turn and leaves the turn as it is.
+  - SessionEnd ends the session, which is then neither stale nor offline, and expires its open gates with the outcome "session ended" through `internal/escalation` (M2-08). The handler is a single hand-off, because SessionEnd hooks share a 1.5 s budget (finding V1-13).
+  - Activity: PostToolUse and PostToolUseFailure update the card's current step, last action and touched paths through ingest, and link the tool outcome to its tool call id (`tool_use_id`), so a gate opened for that call shows how the call ended. Every event marks liveness for the scheduler (M2-18) and sends the live-session signal of M1-20; a tool outcome and a Stop also ask it to refresh the repo. The git collector reads HEAD, not this task.
+  - Calls without an outcome: the hooks reference says that cancelling a running tool fires no PostToolUseFailure. On Stop, StopFailure, Interrupt or SessionEnd, a released call of that session with no linked result is closed with the outcome "not reported".
+  - Loop detection: PostToolUseFailure passes a failure fingerprint to `internal/policy/loop` (M2-19); the daemon builds the fingerprint. PostToolUse reports a success, which resets the count for the same fingerprint. A prompt resets nothing, because scheduled tasks and other agents send prompts too, unless the hook spec names a prompt that spike S1 shows a person typed.
+  - Notification is an attention signal only: it is recorded and opens no escalation. The awaiting-input item comes from the scheduler after about 60 s idle. An event that a CLI version does not send is simply absent, and no handler waits for one.
+  - Branch: `feat/claude-observe-events`
+- **Out of scope:**
+  - PreToolUse (M2-48). Blocking a prompt or stopping a turn while a hold applies (M2-49): UserPromptSubmit is a hold event in the event table, and this task adds only the part that observes.
+  - Relaying PermissionRequest and AskUserQuestion (M2-59).
+  - Token counts and the transcript read after Stop and SessionEnd (M2-53); the enforcement badge (M2-51).
+  - The installed timeout and the asynchronous flag of each event: the event table of the hook spec, written by M2-55. Only PostToolUse, PostToolUseFailure, Notification and SubagentStop may be asynchronous.
+- **Tests first:** all integration, in the hook service package of M2-45, with an in-process daemon and the manual clock; payloads come from the recorded fixtures; for an event on the not-recorded list of M2-42, the test changes the event name of a recorded payload in memory and says so
+  - `should_mark_turn_running_when_user_prompt_is_submitted_and_idle_when_stop_arrives`
+  - `should_not_change_stage_when_stop_fires_after_every_turn`
+  - `should_link_tool_outcome_to_its_tool_call_id`
+  - `should_pass_failure_fingerprint_to_loop_detector_when_post_tool_use_failure_arrives`
+  - `should_open_no_escalation_when_notification_arrives`
+  - `should_expire_open_gates_as_session_ended_when_session_end_arrives`
+  - `should_end_turn_with_reason_when_stop_failure_or_interrupt_arrives`
+  - `should_close_previous_turn_when_a_new_prompt_arrives_without_a_stop`
+  - `should_mark_turn_running_when_a_tool_event_arrives_without_a_prompt`
+  - `should_leave_turn_unchanged_when_session_start_reports_compaction`
+  - `should_close_released_call_as_not_reported_when_the_turn_is_interrupted`
+  - `should_ask_for_a_git_refresh_when_a_tool_call_ends`
+  - `should_not_reset_the_loop_count_when_a_prompt_arrives`
+  - `should_mark_session_ended_and_not_stale_when_session_end_arrives`
+  - `should_answer_zero_bytes_when_a_handler_fails_internally`
+  - `should_store_redacted_last_action_when_tool_input_holds_a_secret`
+- **Acceptance:**
+  - Each of the ten events answers with an empty body in every test, the failure test included.
+  - After a prompt, tool events and Stop, the card's stage is unchanged and its turn state went from running to idle. After StopFailure or Interrupt the turn has ended with a reason.
+  - A tool event with no prompt before it leaves the turn running. A compaction in mid-turn leaves it running too.
+  - After an interrupt, no released call of the session waits for a result: each reads as reported or "not reported".
+  - After SessionEnd the session is ended, its open gates are expired with the outcome "session ended", and the scheduler flags the task neither stale nor offline.
+  - A Notification adds no escalation and does not change `needs_you`.
+  - Card text written by these handlers goes through the ingest service and is stored redacted (named test).
+- **Verify:** from the repository root
+  - `make test`
+  - `make ci`
+- **Covers:** RA-043, RA-154, RA-165, RA-166, RA-170, RA-171, RA-172, RA-173, RA-174, RA-176, RA-177, RB-191
+- **Resolves:** V1-13 (SessionEnd, UserPromptSubmit, StopFailure, Interrupt and SubagentStop handled as observations), V3-01 (hooks report events and never set a stage; Stop ends a turn, not a task), V1-09 (Notification is a signal and opens nothing), V2-08 (a tool outcome is linked to its tool call id)
+- **Decisions:** D-07 (`needs_you` means an open escalation; an idle card shows at once and the awaiting-input item after about 60 s), D-12 (no reply to an idle session; prompts are relayed only if spike S3 passes, in M2-59)
+- **Size:** M (production code about 250 lines, tests about 500 lines). Split point: session and turn events first; activity, tool outcomes and loop signals second.
+- **New dependencies:** none
+
+### M2-47 · Encode the risk policy table and its evaluator
+
+- **Goal:** One table says which tool calls are held for the operator and how strong each rule is, so the gate and the UI never present a text match on a shell command as a guarantee.
+- **Risk:** high — permissions: it decides which tool calls are held for the operator and which pass.
+  - Write `tasks/M2-47/spec.md` first. It links the risk policy table in `tasks/claude-hook/spec.md`, which is approved at gate M2-41.
+- **Depends on:** M2-41, M0-04
+- **Unblocks:** M2-48, M2-52
+- **Parallel:** M2-43, M2-44. Touches no single-writer file.
+- **Scope:**
+  - `internal/policy/risk`: the table as data, one row per tool family, and a pure evaluator. Input: tool name, raw tool input, working directory, worktree root, the repo's `protectedGlobs`, the self-protection paths and the daemon's port. Result: gate or pass, the blast radius (`riskLevel`, `summary`, `sensitivePathsTouched`, `externalSideEffects`) and the row's label.
+  - File tools (`Write`, `Edit`): evaluated on the resolved path, with dot segments cleaned and symbolic links followed. Protected globs match its repo-relative form (`glob.CleanRel`, `internal/glob`). Label: enforced. The review verified that `tool_input.file_path` is absolute for these tools. Resolving is a separate step with an injected file lookup, so the evaluator itself does no I/O.
+  - Fail closed: a resolved path that cannot be made repo-relative counts as protected and is gated, because `Match` answers false for it.
+  - Case: a path that matches a protected glob or a self-protection row only when both are put in lower case is gated as well, on every volume. On a volume that ignores case, `.ENV` can name the protected `.env`, and the evaluator cannot know the volume. The price is an extra gate where two names differ only in case. The dialect of M0-04 has no classes or escapes, so a glob can be compiled a second time in lower case; `internal/glob` itself stays byte-exact. Unverified: how a real write behaves on such a volume. Linux CI cannot show it; the scheduled macOS job (M2-65) may. Unicode forms of one name are not folded; the notes record that as a gap.
+  - Self-protection row for file tools: the Signalbox binary, its data directory and socket, and `.claude/settings*`. It matches the absolute resolved path, because these files can lie outside the worktree. Label: enforced.
+  - Self-protection row for shell commands: a command that runs the `signalbox` binary (except `status`, `doctor`, `version` and `hook`), names the data directory, the socket, the port or `.claude/settings*`, or stops the daemon. Label: heuristic, because finding V1-05 calls this rule a heuristic, not a boundary.
+  - Shell tools (`Bash` and similar, `Monitor` included): matched by a documented pattern list for destructive commands, pushes, migrations, installs and network writes, with side-effect tags such as `git_push`, `db_migration` and `package_install`. Label: heuristic. Every part of a compound command is matched, not only its start: the Code Mode page of the Claude Code documentation shows a push that reaches the hook as `cd 'app' && git push`.
+  - Default rows for MCP tools, agent spawning (`Agent`), notebook edits (`NotebookEdit`) and web tools; what each decides is in the hook spec's table. The tool `REPL` of Code Mode has a row of its own, because its input is code (`tool_input.code`) and not a command line. An unknown tool family gets the default row, and read-only tools pass. "Locked by another worktree" is not a rule, because overlaps only warn in V1.
+  - Labels: each result carries its label (enforced, heuristic or observed), so the UI never presents a heuristic as a guarantee. Rows and labels are those of the risk policy table in `tasks/claude-hook/spec.md`.
+  - Branch: `feat/risk-policy`
+- **Out of scope:**
+  - Opening the escalation, waiting and printing the decision (M2-48); storing and showing the label (M2-70); the release of an approved merge command (M2-50).
+  - Detecting after the fact that a protected path changed outside the gate (M2-52).
+  - Editing `protectedGlobs` (M2-21) and showing the blast radius in the UI (M2-28, M2-31).
+  - Native Claude Code permission rules: Signalbox never writes them (D-16).
+- **Tests first:** unit, in `internal/policy/risk`, unless a line says otherwise
+  - `should_gate_write_when_resolved_path_matches_a_protected_glob`
+  - integration (temporary directory with a symbolic link): `should_gate_write_when_path_reaches_protected_file_through_a_symlink_or_dot_segments`
+  - `should_gate_write_when_path_differs_from_a_protected_glob_only_in_case` (`.ENV` against `.env`, and `.GitHub/workflows/ci.yml` against `.github/workflows/**`)
+  - `should_gate_write_when_path_cannot_be_made_repo_relative`
+  - `should_gate_edit_of_signalbox_settings_and_data_directory`
+  - `should_label_bash_match_as_heuristic`
+  - `should_gate_shell_command_when_it_runs_a_signalbox_operator_command` (`resume` and `init-claude --uninstall` among the cases)
+  - `should_gate_shell_command_when_it_names_the_socket_or_data_directory` (also the port and `.claude/settings*`)
+  - `should_pass_signalbox_status_without_a_gate` (also `doctor`, `version` and `hook`)
+  - `should_gate_compound_command_when_only_its_last_part_is_risky` (`cd 'app' && git push` among the cases)
+  - `should_pass_read_only_tool_call_without_a_gate`
+  - `should_return_default_row_when_tool_family_is_unknown`
+  - `should_tag_side_effects_when_command_is_a_push_a_migration_or_an_install`
+  - `should_pass_without_a_gate_when_a_push_is_hidden_inside_a_script` (an evasion shape the table lists as observed; finding V3-11 asks for one such test)
+  - `should_return_the_spec_result_and_not_panic_when_tool_input_is_malformed`
+  - golden: `should_match_golden_result_for_each_tool_family_row` (`REPL` included)
+  - fuzz: `FuzzEvaluate` never panics on arbitrary tool names and inputs
+- **Acceptance:**
+  - Every row has exactly one label and every result returns it. No code path returns a gate without a blast radius.
+  - A write that reaches a protected or self-protected file is gated under every path spelling the tests plant, also one that differs only in case. A read of the same file passes.
+  - A shell command that uses Signalbox itself, and a compound command with one risky part in any place, are gated with the label heuristic. `signalbox status` alone passes.
+  - The pattern list is data, with one golden result per tool family. The evasion shapes it does not cover are listed in the hook spec as observed only.
+  - Malformed tool input (a missing or relative `file_path`, input that is not an object) returns the result `tasks/M2-47/spec.md` names for it and never panics.
+- **Verify:** from the repository root
+  - `go test -race -tags=integration ./internal/policy/risk/...`
+  - `go test -run '^$' -fuzz '^FuzzEvaluate$' -fuzztime 30s ./internal/policy/risk/`
+  - `make ci`
+- **Covers:** RA-012, RA-093, RA-109, RA-110, RA-111, RA-161, RA-162, RB-204
+- **Resolves:** V3-11 (the policy table with a label per row and default rows; detection after the fact is M2-52), V1-05 (self-protection rows, for file tools and for shell commands, over the binary, the data directory, the socket, the port and the settings files; capability classes were M2-05)
+- **Decisions:** D-16 (hooks only: no native permission rules are written), D-09 (cooperative-agent model: the rows guard against mistakes and are not a security boundary)
+- **Size:** M (production code with the pattern data about 270 lines, tests about 520 lines). Split point: the file-tool rows with the path resolver first; the shell rows and the default rows second.
+- **New dependencies:** none
+
+### M2-48 · Gate risky tool calls at PreToolUse
+
+- **Goal:** A risky tool call waits for the operator and gets exactly the operator's answer, and every other call passes with no output, so the gate holds what it claims and never weakens Claude Code's own permission flow.
+- **Risk:** high — the enforcement path (permissions and a public interface): it holds an agent's tool call until the operator answers and prints the decision that Claude Code acts on.
+  - Write `tasks/M2-48/spec.md` first. It links `tasks/claude-hook/spec.md` (approved at gate M2-41) and `tasks/control-plane/spec.md` (approved at gate M2-02).
+- **Depends on:** M2-45, M2-47, M2-09, M2-11, M2-19
+- **Unblocks:** M2-49, M2-50, M2-52, M2-70, M2-59
+- **Parallel:** M2-53, M2-55. Touches no single-writer file: no new route and no new `internal/ingest` method.
+- **Scope:**
+  - PreToolUse handler behind the endpoint of M2-45: run the evaluator of `internal/policy/risk`. A call that passes answers zero bytes, never `allow`, so Claude Code's own permission flow is untouched.
+  - A gated call opens a `permission` escalation with `ingest.OpenEscalation`, idempotent on session id and tool call id (`tool_use_id`). It carries the request (tool name, redacted input, working directory), the blast radius, the pin (a hash of the full raw tool input, also when the stored copy is cut, with the session id and tool call id), the permission mode of the payload and the gate deadline. This task cuts the stored input at 65,536 bytes and sets `inputTruncated` (M1-01). HEAD is not part of the pin for a tool call, except where the pin table of M2-11 says a call publishes HEAD.
+  - Wait: the first request of a gated call opens the escalation and is answered `pending` at once, so the hook knows that the call is gated. The hook repeats the request (M2-44), and the idempotent open returns the same escalation. Each repeated request attaches as the escalation's one waiter in the registry of M2-08 for at most the server window, and detaches when it returns or the hook disconnects. An approval that arrives between two windows is stored, and the next request delivers it.
+  - Write deadline: while a request waits, the handler clears its write deadline through `http.NewResponseController` and sets a bounded one for the final write, as M2-09 does. The hook row of the route table states this exemption. At daemon shutdown the waiting request gets the shutting-down answer, which the hook retries.
+  - One mapper turns the outcome into the output. Approve prints `allow` with the operator's note in `additionalContext`, inside the factual sentence that the hook spec fixes, only when session id, tool call id and input hash equal the pin. Reject prints `deny` with the note in `permissionDecisionReason`. Expiry prints `deny` with the lapse reason: the operator did not answer and the call may be retried. A reply, an override and every other state print the row the contract table gives them, never `allow`.
+  - An `allow` is not the last word: a deny rule, an ask rule, plan mode, a tool that needs the user and a critical-path removal can still stop the call or ask in the terminal (the permissions pages of the Claude Code documentation; the hook spec lists the cases). So an approved call reads "Released by Signalbox; Claude Code may still ask" until PostToolUse or PostToolUseFailure reports it (M2-46).
+  - Loop signal: each call that this handler denies is reported to the detector of M2-19, because a denied call never reaches PostToolUseFailure.
+  - Every output is exactly one JSON object with `hookSpecificOutput.hookEventName`. The exact bytes are the rows of the contract table in `tasks/claude-hook/spec.md`.
+  - PreSkillShellCommand, where the CLI version sends it, goes through the same risk check and gate. The hooks reference says that this event can block a command and cannot approve or change one. So approve prints zero bytes, reject and lapse print `deny`, and the operator's note cannot be delivered. Its `tool_use_id` names no tool call, so the outcome reads "not reported" and nothing waits for a linked result. Without a recorded fixture the hook spec lists the event as not covered.
+  - Branch: `feat/pretooluse-gate`
+- **Out of scope:**
+  - The deny while a hold covers the session, including a hold that lands during a wait (M2-49).
+  - Letting an approved merge command pass (M2-50); relaying Claude Code's own permission prompts (M2-59); the policy label on the request (M2-70).
+  - The hook-side loop and deadline (M2-44); the wait route for other runners (M2-09); the resolve route and its audit row (M2-11).
+  - The Inbox row, the action bar and the request view (M2-28, M2-29, M2-31); the replay with recorded payloads (M2-60).
+- **Tests first:** integration, in the hook service package of M2-45, with an in-process daemon and the manual clock, unless a line says otherwise
+  - `should_print_zero_bytes_when_call_is_not_gated`
+  - `should_open_one_escalation_when_same_tool_call_is_reported_twice`
+  - `should_mark_input_truncated_and_pin_the_full_input_when_tool_input_is_over_the_cap` (two inputs that differ only after the cut have different pins)
+  - `should_answer_pending_at_once_when_a_gated_call_is_first_seen`
+  - `should_deliver_the_answer_when_a_gate_waits_longer_than_the_default_write_deadline` (a real listener on the socket and a server whose default write deadline is a few milliseconds)
+  - `should_deliver_an_approval_when_it_arrives_between_two_windows`
+  - `should_print_allow_with_note_in_additional_context_when_operator_approves`
+  - `should_print_deny_with_note_in_reason_when_operator_rejects`
+  - `should_print_deny_when_gate_deadline_passes`
+  - `should_report_denial_to_the_loop_detector_when_a_call_is_denied`
+  - `should_say_claude_code_may_still_ask_when_an_approved_call_has_no_outcome`
+  - `should_deliver_a_note_at_the_cap_and_refuse_a_longer_one` (the resolve route answers the longer one with the validation code)
+  - `should_not_allow_when_tool_input_hash_differs_from_the_approved_call`
+  - `should_attach_one_waiter_while_pending_and_detach_it_when_the_request_ends`
+  - `should_return_stored_resolution_when_daemon_restarts_during_the_wait`
+  - `should_resolve_two_gated_calls_of_one_task_independently`
+  - `should_allow_after_an_unrelated_commit_when_the_gate_is_a_tool_call`
+  - `should_store_redacted_input_and_pin_the_hash_of_the_raw_input`
+  - `should_gate_pre_skill_shell_command_through_the_same_risk_check` (only if a recorded fixture of that event exists)
+  - unit, golden: `should_print_exactly_one_json_object_with_hook_event_name_on_every_decision_path` (approve, reject, reply, override, each expiry outcome; the PreSkillShellCommand rows are cases of their own, and its approve prints zero bytes)
+- **Acceptance:**
+  - A call that passes answers an empty body. A gated call answers `pending`, the first time at once, until it is resolved, then the mapped output, byte-equal to its contract row.
+  - There is one escalation per session and tool call id however often the hook repeats, and two gated calls in one task resolve independently under `-race`.
+  - `allow` is printed only for the pinned call. An approval that meets a different input hash prints a contract row that is not `allow`.
+  - A lapsed gate prints `deny`, and the card shows the escalation as expired.
+  - A wait of the full server window still delivers its answer, whatever the server's default write deadline is.
+  - A tool input over the cap is stored cut and marked, and its pin still covers every byte.
+  - No text says that an approved call ran before a tool outcome is linked to it. The operator's note has the length limit of the contract (2,000 characters in its draft), far below the 10,000 characters at which the hooks reference replaces a longer text by a preview.
+  - The stored and displayed input is the redacted one. The pin hash is taken over the raw input before redaction.
+  - Recovery: escalations are rows. After a restart the repeated request returns the same escalation and its stored outcome (the restart test).
+- **Verify:** from the repository root
+  - `make test`
+  - `make ci`
+- **Covers:** RA-043, RA-046, RA-047, RA-078, RA-093, RA-118, RA-158, RA-161, RA-162, RA-163, RA-164, RA-197, RB-184, RB-191, RB-204, RB-233
+- **Resolves:** V1-01 (the gate never opens by itself: an explicit deny at expiry, an idempotent open and a tracked waiter; the wait contract was M2-08 and M2-09), V1-03 (the gated PreToolUse rows: nothing when ungated, `allow` with the note in `additionalContext`, `deny` with a reason), V2-08 (a tool-call approval is pinned to the session, the tool call id and the input hash, not to HEAD)
+- **Decisions:** D-10 (an approval prints `allow` with the note, for the exact approved call only), D-11 (a lapsed gate denies; short server window with a hook loop), D-13 (tool-call approvals are pinned to the call)
+- **Size:** L (production code about 330 lines, tests about 650 lines). Split point: the outcome-to-output mapper with its golden tests first; the handler with the wait second.
+- **New dependencies:** none
+
+### M2-49 · Enforce holds at tool, batch and prompt events
+
+- **Goal:** A pause, a freeze, a budget stop or a lock-out takes effect in a Claude Code session at its next tool call, batch boundary or prompt and is acknowledged, so the card's observed control state reports what the session actually did.
+- **Risk:** high — the emergency-stop path for Claude Code sessions (permissions and a public interface): a wrong output leaves a stopped agent running, or blocks one that was released.
+  - Write `tasks/M2-49/spec.md` first. It links `tasks/claude-hook/spec.md` (hold enforcement from spike S4; approved at gate M2-41) and `tasks/control-plane/spec.md` (holds, stop meanings, acknowledgement; approved at gate M2-02).
+- **Depends on:** M2-48, M2-17, M2-46
+- **Unblocks:** M2-51, M2-60
+- **Parallel:** M2-53, M2-55. Touches no single-writer file.
+- **Scope:**
+  - PreToolUse: when a hold covers the session (task, repo or fleet, read from `internal/holds`), answer `deny` with the operator's reason before any risk check, so no escalation opens. The reason is the hold's own text, not the spec's fixed string. A gate that is waiting when the hold lands gets the same output. PreSkillShellCommand is denied in the same way.
+  - Turn stop: build the one mechanism that `tasks/claude-hook/spec.md` selected from spike S4, and cite its result in `docs/manual/claude-code-spike-results.md`. It is either the proven output that ends the turn, or the fallback: stop at the batch boundary (PostToolBatch) and block the next prompt. The hooks reference documents that `continue: false` stops Claude and that a block at PostToolBatch stops the loop. Whether a PreToolUse deny together with `continue: false` ends the turn is open until S4 is recorded, so do not build that from the documentation alone. The review also notes that inside a subagent `continue: false` stops only that subagent; follow the hook spec's row for subagent events.
+  - UserPromptSubmit is blocked with a message while any hold covers the session: a pause, a freeze, a budget stop or a lock-out. A blocked prompt starts no turn. The hooks reference says that the reason is shown to the user and not to Claude, and that the event also fires for scheduled tasks, `/loop`, a background subagent that reports back and messages from another session. Such a prompt is blocked too and may be lost; the operator guide says so (M2-66).
+  - Output shape: `permissionDecision` for PreToolUse and PreSkillShellCommand, a top-level `decision` with `reason` for UserPromptSubmit and PostToolBatch, as the event table gives it. The wrong shape blocks nothing.
+  - Stop meaning by hold: a single-task pause holds first (the handler waits for release for the bounded time the hook spec sets) and stops the turn if the pause lasts. Repo and fleet freezes and `budget_task` holds stop the turn. A kill hold is a sticky lock-out: every tool call is denied and every prompt blocked, also after a daemon restart.
+  - Acknowledgement: each enforcement acknowledges the control command with the channel `hook` (M2-16). When a hold has no live command, for example because the command expired, the enforcement acknowledges the hold by its id. That sets the card's observed state and lets the `enforced_hook` driver report the command as enforced (M2-17).
+  - Release: after release the next event proceeds. A tool call goes on to the risk check and a prompt is accepted. A session stays held while another hold still covers it.
+  - Branch: `feat/hook-hold-enforcement`
+- **Out of scope:**
+  - Applying and releasing holds and answering attached waiters with `paused` (M2-14, M2-15); drivers and capabilities (M2-17); the budget breaker that creates `budget_task` holds (M2-20).
+  - The stop dialog, the freeze banner and the lock-out label in the UI (M2-32, M2-33).
+  - Ending a process and replying to an idle session: not in V1 (process signals are M3-14). Signalbox does not restart a stopped turn.
+  - The enforcement badge (M2-51) and the replay of a fleet freeze with recorded payloads (M2-60).
+- **Tests first:** integration, in the hook service package of M2-45, with an in-process daemon and the manual clock, unless a line says otherwise
+  - `should_deny_with_operator_reason_when_fleet_is_frozen`
+  - `should_block_prompt_with_message_when_session_is_locked_out`
+  - `should_block_prompt_when_only_a_task_pause_covers_the_session`
+  - `should_acknowledge_command_via_hook_when_hold_is_enforced` (the observed state stays unset until then)
+  - `should_acknowledge_by_hold_id_when_the_hold_has_no_live_command`
+  - `should_stop_turn_with_selected_output_when_budget_hold_applies`
+  - `should_allow_next_tool_call_when_hold_is_released`
+  - `should_keep_lock_out_when_daemon_restarts`
+  - `should_open_no_escalation_when_a_held_session_makes_a_risky_call`
+  - `should_keep_denying_when_one_of_two_overlapping_holds_is_released`
+  - `should_proceed_when_single_task_pause_is_released_inside_the_hold_window`
+  - `should_stop_turn_when_single_task_pause_outlasts_the_hold_window`
+  - `should_answer_waiting_gate_with_hold_output_when_a_hold_lands`
+  - `should_deny_pre_skill_shell_command_when_a_hold_applies` (only if a recorded fixture of that event exists)
+  - unit, golden: `should_print_one_contract_object_for_pause_freeze_budget_stop_and_lock_out_on_each_event`
+- **Acceptance:**
+  - Every hold output is exactly one JSON object in the shape of its event, and is byte-equal to its row in the contract table.
+  - The card shows the desired state as soon as the hold is applied, and the observed state only after an acknowledgement with channel `hook`. A session that made no call since the hold has no acknowledgement. A budget hold reads as enforced after the first refusal, like any other hold.
+  - A lock-out survives a restart: the first event after the restart is denied (named test).
+  - After the last covering hold is released, the next tool call reaches the risk check.
+  - The deny and block messages in the golden files carry the operator's reason and do not say the stop is immediate. A hold takes effect at the next tool call, batch boundary or prompt.
+- **Verify:** from the repository root
+  - `make test`
+  - `make ci`
+- **Covers:** RA-005, RA-046, RA-078, RA-159, RA-160, RA-226, RA-231, RA-246, RB-196, RB-201, RB-208, RB-234
+- **Resolves:** V1-04 (turn-ending and prompt-blocking for pause, freeze and budget stop, with the acknowledgement that separates requested from enforced), V1-10 (Kill for a hook-only session is a sticky lock-out)
+- **Decisions:** D-12 ("stop turn" for repo and fleet freezes and budget breaches, "hold, then stop" for a single-task pause, both by the mechanism spike S4 selects or its fallback; Kill is a lock-out)
+- **Size:** M (production code about 240 lines, tests about 480 lines). Split point: the deny at tool events, the waiting gate and the acknowledgement first; the turn stop, the prompt block and the pause that holds second.
+- **New dependencies:** none
+
+### M2-50 · Release approved merge commands for the pinned SHA
+
+- **Goal:** The agent's own merge command passes the gate only while its task has an approved merge review at the current HEAD, so approving a merge review has a defined effect and nothing else relaxes the gate.
+- **Risk:** high — permissions: it relaxes a gate on the strength of an approval, and a wrong match lets a merge command through without a review.
+  - Write `tasks/M2-50/spec.md` first. It links `tasks/control-plane/spec.md` (pin table and merge review; ADR-0018), which is approved at gate M2-02.
+- **Depends on:** M2-48, M2-13
+- **Unblocks:** M2-68
+- **Parallel:** M2-53, M2-56. Touches no single-writer file.
+- **Scope:**
+  - Recognise the agent's merge command by patterns in `internal/policy/risk`: `gh pr merge`, a merge into the default branch and a push to it, which are the shapes finding V3-14 names. The row is labelled heuristic. A compound command counts as the merge command only when every part is a `cd` or the approved merge command.
+  - Release rule in the PreToolUse handler of M2-48: the task has a `merge_review` escalation resolved with approve, and the server's fresh read of the worktree HEAD equals the SHA that review is pinned to, which is the pull request head when there is one (M2-11). Then the command passes with zero bytes, never `allow`, so Claude Code's own permission flow still applies. A hold still denies first (M2-49).
+  - Any other state gates the command as a risky call through the gate of M2-48: no approved review, HEAD moved after the approval, the review re-pinned or superseded, the approval on another task, or HEAD unreadable. Whether a review resolved by override releases the command is a rule of `tasks/control-plane/spec.md` (M2-01); without a rule there, gate.
+  - Each release is recorded as a timeline event labelled heuristic and worded as what happened: the command was let through at that SHA.
+  - Signalbox still does not merge: the daemon runs no merge and no push.
+  - Branch: `feat/merge-command-release`
+- **Out of scope:**
+  - Opening, re-pinning and ending merge reviews (M2-13); the merge gate and the override rules (M2-12); the SHA check on resolve (M2-11).
+  - Signalbox merging with `gh` itself (option C of D-13; not in V1).
+  - Real merge enforcement, which is GitHub branch protection; its audit is M3-09.
+  - The merge review flows in the UI (M2-30).
+- **Tests first:** integration, in the hook service package of M2-45, with an in-process daemon and git fixtures from `internal/testutil/gitfix`, unless a line says otherwise
+  - `should_pass_merge_command_when_merge_review_is_approved_at_current_head`
+  - `should_gate_merge_command_when_head_moved_after_approval`
+  - `should_gate_merge_command_when_no_merge_review_is_approved`
+  - `should_gate_compound_command_when_another_part_is_not_the_merge` (`gh pr merge 1 && rm x` is gated; `cd 'app' && gh pr merge 1` passes)
+  - `should_label_the_release_as_heuristic_in_the_timeline`
+  - `should_print_zero_bytes_and_not_allow_when_merge_command_is_released`
+  - `should_gate_merge_command_when_the_approved_review_belongs_to_another_task`
+  - `should_gate_merge_command_when_head_cannot_be_read`
+  - unit, `internal/policy/risk`: `should_recognise_merge_command_when_it_is_gh_pr_merge_or_a_merge_or_push_to_the_default_branch` (a command that only mentions merges, such as a log query, is not one)
+- **Acceptance:**
+  - With an approved merge review at the current HEAD, a recognised merge command answers an empty body and adds one timeline event labelled heuristic.
+  - The approved merge command joined with any other command is gated, whatever the order of the parts.
+  - In every other state the same command opens a `permission` escalation, as any risky call does.
+  - A new commit after the approval closes the release at once, because HEAD is read fresh on each call (named test).
+  - No code path in this task prints `allow`, and none runs `gh` or a git command that writes.
+- **Verify:** from the repository root
+  - `go test -race ./internal/policy/risk/...`
+  - `make test`
+  - `make ci`
+- **Covers:** none
+- **Resolves:** V3-14 (the effect of approving a merge review: the agent's own merge command passes at the reviewed SHA only; the opener was M2-13)
+- **Decisions:** D-13 (option A: Approve is a recorded verdict that also lets the agent's own merge command pass at that SHA; Signalbox does not merge)
+- **Size:** S (production code about 110 lines, tests about 220 lines)
+- **New dependencies:** none
+
+### M2-51 · Derive the enforcement badge from evidence
+
+- **Goal:** The daemon computes each card's enforcement badge from what the hook has actually done, so the UI never shows a gate as working when it is not.
+- **Risk:** high — permissions and public interface: the badge is the enforcement claim the operator acts on, and a wrong "Enforced" breaks the never-claim rule. Write `tasks/M2-51/spec.md` first; it links `tasks/claude-hook/spec.md`, which is approved at gate M2-41.
+- **Depends on:** M2-46, M2-49
+- **Unblocks:** M2-58
+- **Parallel:** M2-53, M2-56. Single-writer files: `internal/domain`, the golden fixtures, `web/src/types/api.ts` and `tasks/wire-contract-v1/CHANGELOG.md`, touched only if the hook spec gives the badge a value that the frozen contract lacks. The contract draft has the evidence fields and the values `enforced`, `observed_only`, `unverified`, `gate_offline` and `advisory`. One branch at a time changes these files; after merging `develop` in, write the digest again and run `make gen-check`.
+- **Scope:**
+  - Evidence per session, kept by the daemon and filled by the hook handlers of M2-45, M2-46, M2-48 and M2-49: time of the last hook event, time of the last gating event (PreToolUse, and PreSkillShellCommand only where the hook spec lists it as covered by M2-48), hook version, CLI version, fail mode as the hook reports it, and whether one gate round trip has completed. The evidence is kept in memory and needs no migration: after a restart the evidence is rebuilt from the next hook event.
+  - New pure package `internal/policy/enforcement`: `Derive(evidence, now, daemonStart, window)` returns the badge value, its text and the time of the last check. Time comes from `internal/clock`. The window is a setting; the hook spec names its default.
+  - Badge rules: "Enforced, last checked N s ago" only while a gating event is inside the window. "Observed only" for a card that only the collectors see. "Unverified" when activity is seen without a gating event inside the window, for example when only events after the tool call arrive. Which card reads "advisory", the contract's value for a runner session, is in the hook spec.
+  - CLI version: a CLI older than the minimum for the installed fail mode is never "Enforced"; it shows "Unverified" with the reason unless the hook spec names another value. An unknown CLI version reads "Unknown" and is never "Enforced". The contract draft has no badge value for that, so the hook spec says whether it is a new value, which is a contract change, or "Unverified" with that text.
+  - Visible gate-offline state: after a daemon start, every known hook session shows "Gate offline: tool calls are not being checked" until its next hook event. This value wins over the other rules. Add it to `web/src/ui/status.ts`, so the drawer header of M1-38 shows a glyph and a name.
+  - `internal/store/readmodel` puts the badge and the evidence on the task card. The badge is derived again on each hook event and on the scheduler tick of M2-18, and the card is published only when the value changes, through the publish path of M1-49 and never directly to the broker. Badge and evidence are never accepted from a request body.
+  - Branch: `feat/enforcement-badge`
+- **Out of scope:**
+  - `signalbox doctor` and closed mode (M2-58).
+  - The flag for protected-path changes outside the gate (M2-52).
+  - The operator page that explains the badges, and the never-claim scan (M2-66).
+  - Reacting to an event that reports a removed hook. Whether Claude Code sends one is unverified until spike S2 (gate M0-42).
+- **Tests first:**
+  - `should_show_observed_only_when_only_the_collectors_see_the_card` (unit, `internal/policy/enforcement`)
+  - `should_show_enforced_with_age_when_gate_event_is_recent` (unit)
+  - `should_drop_to_unverified_when_only_post_tool_events_arrive` (unit)
+  - `should_show_gate_offline_when_daemon_restarted_and_no_event_followed` (integration, `internal/api`; in-process daemon restarted on the same temporary data directory)
+  - `should_not_show_enforced_when_cli_version_is_below_minimum_for_closed_mode` (unit)
+  - `should_show_unknown_and_never_enforced_when_cli_version_is_not_known` (unit)
+  - `should_never_show_enforced_when_card_was_created_by_the_git_collector` (unit)
+  - `should_never_show_enforced_when_session_comes_from_a_runner` (unit)
+  - `should_stop_showing_enforced_when_window_passes_without_a_gating_event` (unit, manual clock)
+  - `should_publish_card_once_when_badge_value_changes_on_a_tick` (integration, manual clock, under `-race`)
+  - `should_map_gate_offline_badge_to_glyph_and_label` (web unit, `web/src/ui/status.test.ts`)
+- **Acceptance:**
+  - "Enforced, last checked N s ago" appears only when the newest gating event is inside the window, a hook event has arrived since the daemon started, and the CLI version is known and meets the minimum for the installed fail mode. One unit test covers each condition alone.
+  - A collector-made card and a runner session never show "Enforced". A runner that declares `enforced_hook` is already refused by M2-06.
+  - After a restart, `GET /api/v1/snapshot` and the stream both show the gate-offline value for each hook session until its next event.
+  - When the window passes with no gating event, the next scheduler tick publishes the card once with the lower badge.
+  - `make gen-check` passes. If the contract changed, the changelog has the entry and fixtures changed only with `-update`. The TypeScript exhaustiveness test of M1-05 passes with the new value.
+- **Verify:** from the repository root: `go test -race ./internal/policy/enforcement/...`, `make test-unit`, `make test-integration`, `make gen-check`, `make web-test`, `make ci`.
+- **Covers:** RA-012, RA-013, RA-155, RA-229, RB-087
+- **Resolves:** V1-11 (evidence per session and the server-derived badge; `doctor` is M2-58), V1-05 (the badge downgrades when hooks go quiet), V1-02 (the gate-offline state; never "Enforced" while the gate fails open)
+- **Decisions:** D-09 (cooperative-agent model; a badge never claims more than was observed), D-10 (minimum Claude Code 2.1.295, tested on 2.1.358)
+- **Size:** M (production code about 200 lines, tests about 400 lines; fixtures and generated types are not counted). Split point: the pure package with its evidence first; the card, the tick and the UI status entry second.
+- **New dependencies:** none
+
+### M2-52 · Flag protected-path changes that bypassed the gate
+
+- **Goal:** When a protected path changes in a hook-enforced task with no approved permission behind it, the card and the timeline say so, which gives the operator tamper evidence for a gate that is only heuristic for shell commands.
+- **Risk:** routine — a pure cross-check over data the collectors and the gate already store. It sets one flag and records one timeline event. It never pauses, blocks or opens an escalation. If the contract has to change, this task becomes high-risk: write `tasks/M2-52/spec.md`, link `tasks/wire-contract-v1/spec.md` in it, and get the independent review.
+- **Depends on:** M2-47, M1-21, M2-48, M2-17
+- **Unblocks:** M2-68
+- **Parallel:** M2-53, M2-55. Touches no single-writer file as planned: the contract draft has the flag (`changedOutsideGate`). It has no timeline type of its own for the event, so use an existing type if one fits. A new type changes `internal/domain`, the golden fixtures, `web/src/types/api.ts` and `tasks/wire-contract-v1/CHANGELOG.md`, which one branch at a time may do.
+- **Scope:**
+  - New pure package `internal/policy/bypass`: `Check` takes a task's changed paths, its protected-path matches and its approved permissions, and returns the protected paths that changed outside the gate.
+  - Inputs, all read-only: the changed-path set of the worktree (M1-19), `sensitivePathsTouched` from `internal/policy/overlap` (M1-21), the self-protection rows of `internal/policy/risk` (M2-47), and the task's approved `permission` escalations with their request path and blast radius (M2-48).
+  - Match rule: a changed path is covered when an approved permission of the same task names it (file tools) or includes it in its blast radius (shell rows). A rejected or expired permission covers nothing. The rule is written in the risk policy section of `tasks/claude-hook/spec.md`.
+  - Wiring: the git collector calls the check after each change pass, only for tasks whose mode is `enforced_hook`, as M2-17 derives it. An uncovered path records one timeline event through `internal/ingest` `RecordTimeline` and sets the observed flag "changed outside the gate" on the card, in the column that the store spec gives it (M0-31); this task adds no migration. One event per change of the flagged set, not per pass. The flag stays for the life of the card.
+  - Limit: only paths in the collector's changed set can be flagged. The binary, the data directory and the socket lie outside every worktree. M2-56 keeps `.claude/settings.local.json` out of git, so whether the change pass lists it is unverified; the git strategy of M1-15 settles it.
+  - Branch: `feat/bypass-detection`
+- **Out of scope:**
+  - Pausing, blocking or opening an escalation. Finding V3-11 proposed a `blocked` escalation; the plan keeps a flag.
+  - The enforcement badge and its evidence (M2-51).
+  - New UI: the card and the timeline show the flag and the event with the components they already have.
+  - Explicit path claims (M3-02).
+- **Tests first:**
+  - `should_flag_task_when_protected_path_changes_without_an_approved_permission` (unit, `internal/policy/bypass`)
+  - `should_not_flag_when_matching_permission_was_approved` (unit)
+  - `should_not_flag_when_task_is_advisory_only` (unit)
+  - `should_record_one_event_when_same_change_is_seen_on_several_passes` (integration, `internal/collectors`, repository from `gitfix`)
+  - `should_flag_when_permission_for_the_path_was_rejected_or_expired` (unit)
+  - `should_flag_tracked_claude_settings_file_as_self_protected` (unit)
+  - `should_place_no_hold_and_open_no_escalation_when_a_change_is_flagged` (integration)
+- **Acceptance:**
+  - In a `gitfix` repository with a protected glob, editing a matching file in a hook-enforced task with no approved permission sets the flag and adds exactly one timeline event that names the path.
+  - The same edit after an approved permission for that path sets nothing.
+  - A card with mode `advisory_only` is never flagged, whatever changes.
+  - Three collector passes over one unchanged edit leave one event.
+  - No hold row, control command or escalation is created on this code path.
+  - `make gen-check` passes, and a contract change has its changelog entry.
+- **Verify:** from the repository root: `go test -race ./internal/policy/bypass/...`, `make test-unit`, `make test-integration`, `make gen-check`, `make ci`.
+- **Covers:** none
+- **Resolves:** V3-11 (watcher-side detection of a protected-path change with no approved gate, delivered as a flag), V1-05 (tamper evidence next to the self-protection rows)
+- **Decisions:** D-09 (cooperative-agent model: the gate is not a boundary, so going around it is shown as evidence and not enforced)
+- **Size:** S (production code about 100 lines, tests about 210 lines)
+- **New dependencies:** none
+
+### M2-70 · Show the policy label on permission requests
+
+- **Goal:** An operator who answers a permission request sees whether the rule that stopped the call is enforced, a heuristic or only observed, so a pattern match is never read as a guarantee.
+- **Risk:** high — public interface: it adds a field to the escalation after the contract freeze. Before code, write `tasks/M2-70/spec.md`: it links `tasks/claude-hook/spec.md` and `tasks/wire-contract-v1/spec.md`, and repeats this card's scope, acceptance and verification. The hook spec is approved at gate M2-41, the wire contract at gate M0-18.
+- **Depends on:** M2-48, M2-28, M2-31
+- **Unblocks:** M2-68
+- **Parallel:** M2-55, M2-62.
+  - Single-writer: `internal/domain`, the golden fixtures, `web/src/types/api.ts` and `tasks/wire-contract-v1/CHANGELOG.md`. Only one open branch changes them. After merging `develop` in, write the digest again and run `make gen-check`.
+- **Scope:**
+  - `internal/domain`: an optional `policyLabel` on the escalation with the values `enforced`, `heuristic` and `observed`, null when there is none. Add the enum to the registry, a golden fixture per value, the generated TypeScript type and a changelog entry.
+  - The PreToolUse handler of M2-48 sets the label from the result of the evaluator (M2-47) when it opens the gate. It is stored with the request, in the place that the hook spec names. If that needs a column, add an additive migration with the next free number of `todo.md`, and test it on a copy of a database that has rows.
+  - The label is server-set: an ingest request that sends one is handled by the field-ownership rule of M2-07.
+  - `web/`: the Inbox row (M2-28) and the permission request view (M2-31) show the label as text, not by colour alone, with one line on what it means. The words come from one table and stay clear of the never-claim list of the security spec.
+  - A request without a label shows none. It is never shown as enforced by default.
+  - Branch: `feat/policy-label`
+- **Out of scope:**
+  - The policy rows and their labels (M2-47), and the enforcement badge of a session (M2-51).
+  - Labels on escalations of another kind.
+  - The scan for never-claim phrases (M2-66).
+- **Tests first:**
+  - integration, `internal/claude` with a temporary database: `should_store_policy_label_when_a_gate_opens`
+  - unit, `internal/domain`: `should_decode_escalation_when_policy_label_is_absent`
+  - unit, `web/` view model (Vitest): `should_show_heuristic_label_when_request_is_a_shell_match`
+  - unit, `web/` view model: `should_show_enforced_label_when_request_is_a_protected_file_edit`
+  - unit, `web/` view model: `should_show_no_label_when_request_has_none`
+  - integration: `should_ignore_policy_label_when_a_runner_sends_one`
+- **Acceptance:**
+  - A gated shell command that matched a pattern gives an escalation with `heuristic`, and a gated edit of a protected file gives one with `enforced`, in the API answer and on the stream.
+  - Both places in the UI show the same words for the same label.
+  - An escalation stored before this change is still served, with a null label.
+  - The changelog has the entry, and `make gen-check` finds no drift.
+  - The red and green runs and the independent review are in `tasks/M2-70/todo.md`.
+- **Verify:** from the repository root:
+  - `go test -race -tags=integration ./internal/domain/... ./internal/claude/... ./internal/api/...`
+  - `make gen-check`
+  - `make test`
+  - `make ci`
+- **Covers:** RA-012
+- **Resolves:** V3-11 (its plan action "UI test for the enforced, heuristic and observed labels").
+- **Decisions:** D-09: default (a), cooperative-agent threat model with a never-claim list.
+- **Size:** S (about 110 lines of production code, about 200 of tests; generated types and fixtures are not counted).
+- **New dependencies:** none
+
+### M2-53 · Tail transcripts in the daemon
+
+- **Goal:** The daemon reads each session's transcript itself and produces token totals counted once per message, so usage is not inflated and no hook process reads or parses files.
+- **Risk:** high — secrets handling and permissions: the daemon opens user files outside registered repositories, on a path that arrives in a hook payload. A transcript holds whatever passed through a tool, and an unconfined path is an arbitrary file read (finding V2-07). Write `tasks/M2-53/spec.md` first; it links `tasks/claude-hook/spec.md`, which is approved at gate M2-41.
+- **Depends on:** M2-46
+- **Unblocks:** M2-54, M3-08
+- **Parallel:** M2-48, M2-55. Touches no single-writer file: no migration and no new public method on `internal/ingest`.
+- **Scope:**
+  - New package `internal/claude/transcript`: one tailer per session, owned by the daemon. Reads for one session are serialised, so concurrent hook deliveries cannot advance one offset twice.
+  - Confinement: the `transcript_path` of the payload is opened only when it resolves inside the Claude Code configuration directory (`CLAUDE_CONFIG_DIR` from the daemon's environment, else `~/.claude`). Files are opened through `os.Root` rooted there, regular files only, with a size cap per read. A refused path is logged through `internal/logx` without content, and the session's cost source is `none`.
+  - File state: identity (path, device and inode) and a byte offset. Growth continues from the offset and consumes complete lines only: a last line without its line end waits for the next read. A changed identity or a shorter file restarts at zero; the set of counted message ids keeps the total from doubling.
+  - Counting: the usage of one assistant message id is counted once, in the four classes of `domain.TokenCounts`, however many lines repeat it. Files in the session's nested `subagents/` folder, and the `agent_transcript_path` sent on SubagentStop, are added to the session total, also for an internal agent that gets no session (M2-45). History that a compaction repeats is not counted again. Only usage fields, the message id and the model name (where an entry carries one) are read. No transcript text is stored or logged.
+  - Triggers: the hook events handled by M2-46, plus one delayed re-read shortly after Stop and SessionEnd on `internal/clock`. A forked or resumed session is seeded with the message ids already counted for the session it continues. How a payload identifies that earlier session is unverified until spike S1 (gate M0-42); the hook spec names the rule.
+  - Unknown line shape: counted per session, and the session's cost provenance drops to `none` with a warning. Totals and provenance are offered to the cost source of M2-54 through a small interface.
+  - Branch: `feat/transcript-tailer`
+- **Out of scope:**
+  - Cost in micro-USD, the price table and spend events (M2-54).
+  - Storing transcript chunks or showing transcript text (M3-08).
+  - Keeping offsets or counted ids across a daemon restart. They live in memory only, and no table is planned for them: after a restart the tailer reads from zero and reaches the same sums.
+  - The OpenTelemetry cost receiver (M3-11).
+  - Replay of whole recorded sessions with expected totals (M2-60).
+- **Tests first:** tests build their files at run time from recorded transcript lines in the fixture set of M2-42 (split, repeated or altered). The set has four required kinds: a response with several blocks, a subagent file, a compaction boundary and a fork. No transcript is written by hand; if a kind is on the not-recorded list, record a Needs decision note for the tests that need it.
+  - `should_count_tokens_once_when_one_message_id_spans_several_lines` (unit, `internal/claude/transcript`)
+  - `should_include_subagent_file_tokens_in_the_session_total` (unit)
+  - `should_continue_from_offset_when_file_grows` (unit)
+  - `should_wait_for_the_rest_when_the_last_line_is_half_written` (unit)
+  - `should_restart_from_zero_when_file_identity_changes` (unit)
+  - `should_refuse_path_when_it_is_outside_the_claude_configuration_directory` (unit)
+  - `should_downgrade_provenance_to_none_when_line_shape_is_unknown` (unit)
+  - `should_refuse_path_when_it_is_a_symlink_that_leaves_the_directory_or_not_a_regular_file` (unit)
+  - `should_stop_at_the_size_cap_and_report_none_when_file_is_too_large` (unit)
+  - `should_count_once_when_two_post_tool_use_events_arrive_together` (unit, under `-race`; the test joins its goroutines)
+  - `should_count_final_message_when_it_lands_after_stop` (unit, manual clock)
+  - `should_not_count_parent_history_again_when_session_is_a_fork` (unit)
+  - `should_not_count_history_again_when_transcript_has_a_compaction_boundary` (unit)
+  - `should_keep_no_message_text_when_a_line_is_read` (unit)
+- **Acceptance:**
+  - For the recorded multi-block transcript the totals equal the sums taken once per message id. The per-line sum is reported nowhere.
+  - The recorded compaction transcript gives the sum taken once per message id.
+  - A path outside the configuration directory, a symlink that leaves it, a file that is not regular and a file over the size cap are not read; the session shows cost source `none`.
+  - Two deliveries at once, a file that grows and a replaced file each give the same totals as one clean read of the final file. A line read in two halves is counted once. A fork adds only the messages written after the fork point.
+  - A message written after Stop is counted once the manual clock passes the re-read delay.
+  - The tailer's result holds counts, message ids, model names and file state only. The no-text test finds no prompt or content text in the result or in captured log output.
+  - A session started with another `CLAUDE_CONFIG_DIR` than the daemon's is refused and shows `none`. It is not read from the other location.
+- **Verify:** from the repository root: `go test -race ./internal/claude/transcript/...`, `make test-unit`, `make test-integration`, `make ci`.
+- **Covers:** RA-045, RA-053, RA-167, RA-168, RA-175, RB-193, RB-203, RB-235
+- **Resolves:** V1-17 (one daemon-owned reader per session, file identity, delayed re-read, fork seeding), V2-07 (the wire-supplied transcript path is confined through `os.Root` with size caps), V1-08 (once per message id, subagent files, unknown-shape downgrade; the price table is M2-54)
+- **Decisions:** D-15 (V1 ships a labelled transcript estimate behind `CostSource`; nothing acts on `none`)
+- **Size:** M (production code about 280 lines, tests about 560 lines). Split point: the confined reader with its file state first; counting, seeding and triggers second.
+- **New dependencies:** none
+
+### M2-54 · Estimate cost with provenance and a price table
+
+- **Goal:** Token totals from the tailer become labelled cost estimates in micro-USD, so the budget breaker, the cards and the metrics have a cost figure that states where it came from.
+- **Risk:** high — public interface: it serves the price-table date in `ServerMeta` after the contract freeze, and its figures drive the budget breaker of M2-20. No schema change and no new route.
+  - Write `tasks/M2-54/spec.md` first. It links `tasks/claude-hook/spec.md` (cost source, provenance; ADR-0022), which is approved at gate M2-41, and `tasks/wire-contract-v1/spec.md`, which is approved at gate M0-18. The independent review runs before the merge into `develop`.
+- **Depends on:** M2-53, M2-20, M1-29
+- **Unblocks:** M2-60, M3-11
+- **Parallel:** M2-49, M2-56. Single-writer files: the public methods of `internal/ingest` (this task is a listed writer), and `internal/domain`, the golden fixtures, `web/src/types/api.ts` and `tasks/wire-contract-v1/CHANGELOG.md` for the price-table date. One branch at a time changes them; after merging `develop` in, write the digest again and run `make gen-check`.
+- **Scope:**
+  - New package `internal/claude/cost` with the `transcript_estimate` source. It reads totals from `internal/claude/transcript` (M2-53) and writes spend events. The breaker reads the latest of them through the stored-spend `CostSource` of M2-20, so this task adds no second reader.
+  - Price table: one Go data file. Each model row has a price for each of the four classes of `domain.TokenCounts`, held as integer micro-USD per million tokens. The table carries the date of the vendor's list and its source. The task copies the values from the vendor's published price list on the day it runs, never from memory, and `tasks/M2-54/todo.md` names the page and the date. Tests use a fake table.
+  - Calculation: integer arithmetic only, result in `domain.MicroUSD`; a test fixes the rounding rule. The model name comes per message from the tailer, else from the session's model (the hook payload carries `model` only from Claude Code 2.1.345). A model that is not in the table gives "cost unknown", and the token counts are still reported.
+  - Output: cumulative spend events with provenance `transcript_estimate`, written through a spend method that this task adds to `internal/ingest` over the commit-and-publish function of M0-32, so the breaker of M2-20 and the UI state the source and say "estimated". A re-read never lowers the cumulative value. When the tailer reports `none`, no cost is written.
+  - `GET /api/v1/meta` returns the price-table date. The contract draft already has the nullable `priceTableDate` on `ServerMeta`; if the frozen contract has it too, this task only fills it, and otherwise it adds the field with a changelog entry. With a cost source present, `internal/metrics` computes cost per merged task in place of the unknown value from M1-29, labelled as an estimate.
+  - Branch: `feat/cost-estimate`
+- **Out of scope:**
+  - Reading transcripts (M2-53). The breaker's thresholds, holds and escalation (M2-20).
+  - The OpenTelemetry receiver and any other cost source (M3-11, after spike S5). The daily budget (M3-10).
+  - UI changes: the board, the strip and the drawer already label cost by provenance (M1-36, M1-42).
+  - A price-update mechanism. A new price list is a new dated table in a later task.
+- **Tests first:**
+  - `should_compute_micro_usd_from_four_token_classes_when_model_is_in_the_table` (unit, `internal/claude/cost`)
+  - `should_report_cost_per_merged_task_when_merged_tasks_have_a_cost_source` (unit, `internal/metrics`)
+  - `should_report_cost_unknown_and_keep_tokens_when_model_is_not_in_the_table` (unit)
+  - `should_label_spend_as_transcript_estimate` (integration, temporary database)
+  - `should_never_decrease_cumulative_spend_when_transcript_is_re_read` (integration)
+  - `should_expose_price_table_date_in_the_meta_endpoint` (contract, `internal/api`; golden fixture changed with `-update`)
+  - `should_write_no_cost_when_tailer_provenance_is_none` (unit)
+  - `should_neither_overflow_nor_lose_a_micro_usd_when_token_counts_are_large` (unit)
+  - `should_fail_when_price_table_has_no_date_or_a_model_row_lacks_a_class` (unit, run against the shipped table)
+- **Acceptance:**
+  - With the fake table, a known total in four classes gives the expected micro-USD value exactly, and counts near the integer limit neither overflow nor lose a micro-USD.
+  - A model missing from the table gives a spend event with token counts and no cost; the card shows tokens and "cost unknown".
+  - Every spend event from this source has provenance `transcript_estimate`. None is written when the tailer reports `none`, so the breaker of M2-20 does not act on this source.
+  - Re-reading a transcript, including a read from zero after a restart, never lowers the stored cumulative values.
+  - `GET /api/v1/meta` returns the price-table date; `make gen-check` passes, and the contract changelog has the entry if the field was added here.
+  - `GET /api/v1/metrics` returns cost per merged task as a number labelled estimated when merged tasks have a cost source, and as unknown with a reason when none has.
+- **Verify:** from the repository root: `go test -race ./internal/claude/cost/... ./internal/metrics/...`, `make test-unit`, `make test-integration`, `make gen`, `make gen-check`, `make ci`.
+- **Covers:** RA-053, RA-168, RA-175, RB-033, RB-125, RB-193, RB-201, RB-203, RB-235
+- **Resolves:** V1-08 (the estimator: a dated price table with an unknown-model state, provenance on every figure and "estimated" wording; counting is M2-53)
+- **Decisions:** D-15 (a labelled transcript estimate behind `CostSource`; the breaker may pause on an estimate and never on `none`)
+- **Size:** M (production code with the price table about 200 lines, tests about 400 lines; generated types are not counted). Split point: the calculation with the price table first; the spend method, the meta field and the metric second.
+- **New dependencies:** none
+
+### M2-55 · Generate and print the hook configuration
+
+- **Goal:** `signalbox init-claude --repo` shows exactly which hook configuration would be merged into which file and changes nothing, so a person can review the install before any write exists.
+- **Risk:** high — public interface: a new command with its flags and exit codes, and the hook configuration format that later tasks write into a person's settings file. This task writes no file. Write `tasks/M2-55/spec.md` first; it links `tasks/init-claude/spec.md`, which is approved at gate M2-41. No code starts before a person has confirmed the recovery plan at that gate.
+- **Depends on:** M2-41, M2-44
+- **Unblocks:** M2-56, M2-59
+- **Parallel:** M2-48, M2-53. Single-writer file: the `internal/cli` command table (this task is a listed writer); merge `develop` in before review.
+- **Scope:**
+  - `init-claude` entry in `commands()` of `internal/cli`, with flags `--repo`, `--global` and `--fail-mode`. `--global` exits 1 with a message that global scope is not in this version. `--fail-mode=open` is the default and the only accepted value; `closed` exits 1 with a message until M2-58. Exit codes are 0 or 1, never 2.
+  - New package `internal/claude/install`: generator, target resolution and report. The target is `.claude/settings.local.json` at the root of the main checkout, also when run inside a linked worktree; the settings page of the Claude Code documentation ("Where Claude Code keeps the local file in a git repository") says so. It is found through the git common directory with `internal/collectors/gitrun`, run in the CLI process for the one repository the person named, which plan section 5 lists as the exception to the rule on git.
+  - Refusals, each with exit 1 and one message that names the reason: the cases in the installer spec in which Claude Code would not use that file. The same page names them: the repository root is the home directory, or the root or its `.git` or `.claude` entry belongs to another user. It also names Windows, which V1 does not build for. The owner lookup is injected.
+  - Handler per event, in exec form: `command` is the absolute path by which the running binary was called, with symlinks kept, so that a stable link outlives an update. `args` holds `hook` and `--fail-mode=open`. No `matcher`, and no `onFailure` yet.
+  - Timeout and asynchronous flag: both come from the event table of the hook spec. The 300 s timeout goes on gating events only, the other events get the short values of the table, and SessionEnd gets no `timeout` key, because a timeout there raises the exit budget that all SessionEnd hooks share. Only PostToolUse, PostToolUseFailure, Notification and SubagentStop may be asynchronous. The timeouts are not configurable in V1 (D-11).
+  - Event set: the event table of `tasks/claude-hook/spec.md`. An event is written only when the detected CLI version supports it (`Interrupt` needs 2.1.335, `PreSkillShellCommand` 2.1.332), and each skipped event is listed with its reason. `PreSkillShellCommand` is also skipped when the hook spec lists it as not covered by M2-48. `PermissionRequest` is not written here (M2-59).
+  - CLI version: read by running `claude --version` through `internal/proc`. The CLI reference documents that flag, and spike S1 confirms it. When no `claude` command is found, the installer spec says what is written; its starting rule is to report the version as unknown and to skip the events that need a newer version. Tests use a fake binary on a temporary `PATH`.
+  - Output on stdout, byte-stable: the resolved target path, the configuration as JSON with a fixed event and key order, and one summary line per event (add, already present or skipped). The target is opened read-only for the summary, and no file is created.
+  - Branch: `feat/init-claude-print`
+- **Out of scope:**
+  - `--write`, `--uninstall`, the backup and `.git/info/exclude` (M2-56).
+  - Registering the repository and the question about existing PreToolUse hooks (M2-57).
+  - `signalbox doctor`, `--fail-mode=closed` and `onFailure` (M2-58).
+  - Global scope (M3-13). Native permission rules are never written (D-16).
+- **Tests first:** tests run under a temporary `HOME`, `CLAUDE_CONFIG_DIR` and `XDG_CONFIG_HOME`, in a `gitfix` repository; the target-path guard arrives with M2-56.
+  - `should_print_configuration_and_change_no_file_when_write_flag_is_absent` (integration, `internal/cli`; the temporary root is hashed before and after)
+  - `should_emit_exec_form_handler_with_absolute_binary_path_and_args` (unit, `internal/claude/install`)
+  - `should_keep_the_symlink_path_when_the_binary_is_called_through_a_link` (integration)
+  - `should_emit_identical_bytes_when_run_twice` (unit, golden file)
+  - `should_skip_and_report_event_when_cli_version_does_not_support_it` (unit; a fake version below 2.1.335 omits `Interrupt`)
+  - `should_exit_1_with_message_when_global_flag_is_given` (integration, built binary; exit code asserted as a number)
+  - `should_refuse_closed_fail_mode_until_doctor_and_uninstall_exist` (integration; M2-58 replaces it when it enables closed mode)
+  - `should_never_mark_a_hold_or_turn_end_event_asynchronous` (unit; also no gating event and no SessionStart)
+  - `should_write_the_long_timeout_only_on_gating_events` (unit; SessionEnd has no `timeout` key)
+  - `should_resolve_target_in_main_checkout_when_run_inside_a_linked_worktree` (integration)
+  - `should_refuse_when_claude_code_would_not_use_the_target_file` (integration; the repository root equal to `HOME`, and a root, a `.git` or a `.claude` entry with another owner)
+  - `should_report_version_unknown_and_skip_version_gated_events_when_cli_is_not_found` (integration)
+  - `should_exit_1_with_message_when_directory_is_not_a_git_repository` (integration)
+- **Acceptance:**
+  - In a temporary repository the command prints the target path, the JSON and the summary, exits 0, and leaves every file under the temporary root unchanged.
+  - Every handler in the JSON has `args`, an absolute `command` and no `matcher`. None is a shell string.
+  - Each handler's `timeout` and asynchronous flag equal the row of its event in the event table of the hook spec.
+  - In each case where Claude Code would not use the file, the command exits 1, names the reason and prints no configuration.
+  - Two runs print identical bytes. The golden file changes only with `-update`.
+  - With a fake CLI below 2.1.335 the output omits `Interrupt` and names it as skipped. With no CLI found, the version is reported as unknown and version-gated events are skipped.
+  - `--global`, `--fail-mode=closed`, an unknown flag and a directory that is not a repository each exit 1 with one message on stderr. No path returns 2.
+  - No test starts the real `claude` CLI or resolves a path in this checkout or a real home directory.
+- **Verify:** from the repository root: `go test -race ./internal/claude/install/...`, `make test-unit`, `make test-integration`, `make build`, `make ci`. Never run `signalbox init-claude` in this checkout.
+- **Covers:** RA-035, RA-048, RA-051, RA-152, RA-154, RA-158, RA-165, RA-170, RA-172, RA-174, RA-178, RA-180, RA-181, RA-182, RA-183, RA-184, RA-185, RA-189, RB-192
+- **Resolves:** V1-07 (print by default, with the resolved target), V2-26 (exec form, the absolute path the person called with symlinks kept, byte-stable output), V1-13 (version-aware event list with a skipped-events report), V1-02 (the fail mode is carried in the handler `args`; closed mode is held back)
+- **Decisions:** D-16 (prints by default; `--repo` only; `--global` deferred; no native permission rules), D-11 (fail mode defaults to open; closed ships only after uninstall and `doctor`)
+- **Size:** M (production code about 260 lines, tests about 500 lines; the golden file is not counted). Split point: the generator with the event table first; the target resolution, the refusals and the report second.
+- **New dependencies:** none
+
+### M2-56 · Write, back up and remove the hook configuration
+
+- **Goal:** `init-claude --repo --write` merges the hook configuration into the settings file without losing anything else in it, and `--uninstall` takes it out again, so installing Signalbox is safe to try and to undo.
+- **Risk:** high — data loss: it edits `.claude/settings.local.json`, a file that a person and Claude Code both write. A bad merge can drop permission rules or other tools' hooks. Write `tasks/M2-56/spec.md` first; it links `tasks/init-claude/spec.md`, which is approved at gate M2-41. At that gate a person also confirms the recovery plan. The standing approval does not cover that confirmation, so no code starts before it is recorded.
+- **Depends on:** M2-55
+- **Unblocks:** M2-57, M2-58
+- **Parallel:** M2-50, M2-54. Single-writer file: the `internal/cli` command table (this task is a listed writer: it adds flags to the `init-claude` entry and no new entry).
+- **Scope:**
+  - `--write`, with `--repo`, in `internal/claude/install`: parse the target strictly as JSON, then add or replace only Signalbox's own handlers. Every unknown key, permission rule and other tool's hook is kept. A missing file is created. A second run changes nothing and makes no backup.
+  - Handler identity, from the installer spec: an exec-form handler whose program is named `signalbox` and whose first argument is `hook`, wherever the binary lies. The path is a value and not part of the identity. So a run after the binary moved updates the path in place, with a backup, and adds no second handler; uninstall finds the handlers of the old path too.
+  - Refusals, each with exit 1, one message and the file untouched: the file does not parse, the target is a symlink, the file is read-only, the repository has a bare-repository layout, or the settings file is tracked by git. The refusals of M2-55, where Claude Code would not use the file, apply here as well.
+  - Write path: a timestamped backup next to the file before the first change (the installer spec says how many are kept), then a temporary file in the same directory, sync, and rename over the target with the original file mode. Afterwards the command says that running sessions reload the file, and: "In an interactive session, hooks start after you accept the workspace trust dialog. `claude -p` and SDK runs use them immediately." It warns when the CLI is older than 2.1.211.
+  - `--uninstall` removes only Signalbox's handlers. Run directly after an install it leaves the original bytes, taken from the backup when nothing else in the file changed. The installer spec says what happens to a file that the install created.
+  - `.git/info/exclude` under the git common directory gets the settings file name when `git check-ignore`, run through `gitrun`, says the file is not ignored. A tracked ignore file is never edited.
+  - Test harness: a helper sets a temporary `HOME`, `CLAUDE_CONFIG_DIR` and `XDG_CONFIG_HOME` with `GIT_CONFIG_GLOBAL=/dev/null` for every test, and a guard fails the run if a target resolves outside the temporary root.
+  - Branch: `feat/init-claude-write`
+- **Out of scope:**
+  - Registering the repository and the question about existing PreToolUse hooks (M2-57).
+  - `--fail-mode=closed`, `onFailure` and `signalbox doctor` (M2-58).
+  - Global scope and the user-level settings file (M3-13).
+  - Any run against this checkout or a real home directory. The person-run install is M2-67, in a fixture repository.
+- **Tests first:** all integration, package `internal/claude/install`, on `gitfix` repositories under the harness above.
+  - `should_keep_unknown_keys_and_other_hooks_when_merging` (golden merge files)
+  - `should_create_timestamped_backup_before_first_write` (manual clock)
+  - `should_change_nothing_and_make_no_backup_when_run_twice`
+  - `should_update_path_in_place_when_the_binary_moved`
+  - `should_refuse_and_leave_file_untouched_when_settings_file_does_not_parse`
+  - `should_restore_original_bytes_when_uninstall_follows_install`
+  - `should_fail_test_run_when_target_path_is_outside_temp_root`
+  - `should_refuse_and_leave_file_untouched_when_target_is_a_symlink_read_only_tracked_or_in_a_bare_layout`
+  - `should_leave_original_file_intact_when_write_stops_before_the_rename` (fault injected at the sync step)
+  - `should_restore_original_bytes_when_backup_is_copied_back`
+  - `should_keep_file_mode_when_file_is_replaced`
+  - `should_add_settings_file_to_info_exclude_only_when_not_already_ignored`
+  - `should_remove_only_signalbox_handlers_when_other_edits_followed_the_install`
+  - `should_remove_only_signalbox_handlers_when_uninstall_runs_after_the_binary_moved`
+  - `should_say_when_hooks_start_when_write_succeeds` (golden output: interactive sessions, then `claude -p` and SDK runs)
+- **Acceptance:**
+  - After `--write` the target holds every key and hook it had before, plus Signalbox's handlers. The golden files and a JSON comparison prove it.
+  - A second `--write` leaves the bytes unchanged and creates no new backup.
+  - After the binary moved, `--write` leaves one Signalbox handler per event, with the new path, and `--uninstall` leaves none.
+  - Each refusal exits 1 with its message from the installer spec, and the file's bytes and mode are unchanged.
+  - A write stopped before the rename leaves the original file in place, and the next run succeeds.
+  - Recovery: the backup is a byte-for-byte copy made before the first change. Copying it back, as the restore steps of `tasks/init-claude/spec.md` say, restores the original; the restore test runs those steps on a disposable copy. `--uninstall` straight after an install gives the same bytes.
+  - `.git/info/exclude` gains the line once. No tracked file of the fixture repository changes.
+  - The guard test fails when a target outside the temporary root is forced, and no test writes outside it.
+- **Verify:** from the repository root: `go test -race -tags=integration ./internal/claude/install/...`, `make test-unit`, `make test-integration`, `make build`, `make ci`. Never run `init-claude --write` in this checkout or against a real home directory.
+- **Covers:** RA-002, RA-048, RA-178, RB-184, RB-192, RB-202
+- **Resolves:** V1-07 (the safe write contract: backup, atomic replace, idempotent merge, uninstall, hermetic tests with a guard), V2-25 (merge rules for a file Claude Code also writes, the target at the main checkout, ignore handling)
+- **Decisions:** D-16 (`--write --repo` only; the file goes into `.git/info/exclude`; no native permission rules; hermetic installer tests)
+- **Size:** L (production code about 340 lines, tests about 680 lines). Split point: the write with its backup and refusals first; `--uninstall` and the `.git/info/exclude` handling second. M2-58 waits for the second part.
+- **New dependencies:** none
+
+### M2-57 · Register the repository and guard existing hooks on install
+
+- **Goal:** A successful install also registers the repository with the daemon, and a person is asked before Signalbox's gate is added beside PreToolUse hooks that already exist, so the first session creates a card and an existing hook setup does not change silently.
+- **Risk:** high — permissions: a second PreToolUse hook changes which tool calls an existing setup lets through, because the most restrictive decision of all hooks applies. Write `tasks/M2-57/spec.md` first; it links `tasks/init-claude/spec.md`, which is approved at gate M2-41.
+- **Depends on:** M2-56, M1-17
+- **Unblocks:** M2-66, M2-67
+- **Parallel:** M2-54, M2-60. Single-writer file: the `internal/cli` command table (this task is a listed writer: it adds `--yes` to the `init-claude` entry). M2-58 and M2-59 edit the same installer code, so it does not run beside them.
+- **Scope:**
+  - Registration, in `internal/claude/install`: after a successful `--write --repo`, call `POST /api/v1/repos` (M1-17) through `internal/client` over the local socket (M2-04). The call is idempotent for the same git common directory. When no daemon answers, print the exact `signalbox repo add <path>` command and exit 0.
+  - Check before writing: read the target file and the other settings levels for PreToolUse hooks. The levels are the project `.claude/settings.json`, the user settings file under `CLAUDE_CONFIG_DIR` or `~/.claude`, and managed settings where the installer spec names a readable path. The path list is injected, so tests read only inside the temporary root.
+  - If any PreToolUse hook exists: print where it is, explain that Claude Code applies the most restrictive decision of all hooks (deny over defer over ask over allow), and ask for confirmation on the terminal. `--yes` skips the question. A "no", an end of input or a stdin that is not a terminal writes nothing and exits 1.
+  - If another level already holds Signalbox handlers, by the handler identity of M2-56: name that file and write nothing, instead of adding a second install. The exit code is the one in the refusal table of `tasks/init-claude/spec.md`.
+  - Branch: `feat/init-claude-register`
+- **Out of scope:**
+  - The merge, the backup and the uninstall (M2-56).
+  - Writing to the user-level settings file (M3-13). Other levels are only read.
+  - The `doctor` report of installs at other levels (M2-58).
+  - Registering from hook events: an unregistered repository is ignored with one hint (M2-45).
+- **Tests first:** all integration, package `internal/claude/install`, under the hermetic harness of M2-56.
+  - `should_register_repo_when_daemon_is_running` (in-process daemon on a temporary data directory and socket)
+  - `should_print_register_command_when_daemon_is_down`
+  - `should_ask_for_confirmation_when_target_already_has_pre_tool_use_hooks` (scripted input)
+  - `should_not_write_when_confirmation_is_declined` (file bytes compared)
+  - `should_report_existing_install_when_another_level_has_signalbox_hooks`
+  - `should_write_without_asking_when_yes_flag_is_given`
+  - `should_refuse_without_writing_when_stdin_is_not_a_terminal_and_yes_is_absent`
+  - `should_ask_when_pre_tool_use_hook_exists_only_at_another_level`
+  - `should_keep_one_repo_row_when_install_runs_twice`
+- **Acceptance:**
+  - With a daemon running, `init-claude --repo --write` in a temporary repository leaves exactly one repo row whose identity is the git common directory, and the audit entry names the `cli` principal.
+  - With no daemon, the command exits 0 after the write and prints the `signalbox repo add` line with the absolute path.
+  - With a PreToolUse hook at any level and no `--yes`, nothing is written until the answer is yes. Any other answer leaves the file's bytes unchanged and exits 1.
+  - With Signalbox handlers at another level, the command names that file and the target's bytes are unchanged.
+  - The guard of M2-56 fails the run if any path read or written is outside the temporary root.
+- **Verify:** from the repository root: `go test -race -tags=integration ./internal/claude/install/...`, `make test-integration`, `make ci`. Never run the installer in this checkout, which has its own PreToolUse hooks.
+- **Covers:** RB-192, RB-202
+- **Resolves:** V1-07 (no silent change to an existing setup), V4-14 (warn and confirm when the target settings already define PreToolUse hooks), V2-13 (`init-claude --repo` registers the repository it runs in, by git common directory)
+- **Decisions:** D-16 (`--write --repo` only; no global scope; hermetic installer tests)
+- **Size:** S (production code about 120 lines, tests about 260 lines)
+- **New dependencies:** none
+
+### M2-58 · Add `signalbox doctor` and enable closed mode
+
+- **Goal:** `signalbox doctor` tells a person in one run whether the hook install can work, and with doctor and uninstall both in place the installer may write fail-closed handlers.
+- **Risk:** high — public interface (a new command, its output lines, its `--json` shape and its exit code) and permissions: fail-closed mode makes Claude Code block tool calls when the hook cannot run. Write `tasks/M2-58/spec.md` first; it links `tasks/init-claude/spec.md` and `tasks/claude-hook/spec.md`, both approved at gate M2-41.
+- **Depends on:** M2-56, M2-51
+- **Unblocks:** M2-66, M2-67, M3-13
+- **Parallel:** M2-54, M2-60. M2-57 and M2-59 edit the same `init-claude` code, so merge one before starting the next. Single-writer file: the `internal/cli` command table (this task is a listed writer); merge `develop` in before review.
+- **Scope:**
+  - `doctor` entry in `commands()` of `internal/cli`; the checks live in a new package `internal/doctor`. It runs without the daemon and never writes a file. Output is one line per check with `pass`, `warn` or `fail`, the check name and a detail. `--json` prints the same facts as one object. Exit 0 when no check fails, 1 when any fails, never 2.
+  - Settings checks, from the list in the installer spec: the resolved settings file parses; Claude Code would use it (the refusal cases of M2-55, checked on an existing install); no `disableAllHooks` switch is set in a settings file that `doctor` can read; which events are installed; the handler `command`, found by the handler identity of M2-56, is the current binary, exists and is executable; the fail mode in `args`; installs at other settings levels. The line for a wrong path names the fix, `signalbox init-claude --repo --write`.
+  - Environment checks: the CLI version against the supported range (`warn` below the minimum 2.1.295 or above the tested 2.1.358; `fail` when closed mode is installed below 2.1.295), with the same minimum rule as `internal/policy/enforcement` (M2-51); the data directory modes; the note that `--bare` sessions skip hooks.
+  - Daemon checks through `internal/client`: whether the daemon answers on the socket and whether the repository is registered, with the `signalbox repo add <path>` command when it is not (events from an unregistered repository are ignored, M2-45). A daemon that does not answer is one `warn` line; registration then reads "unknown" and no other check changes.
+  - Closed mode: `init-claude --repo --write --fail-mode=closed` is now accepted. The generator writes `--fail-mode=closed` in `args` and `"onFailure": "block"` on the events for which the event table of the hook spec asks it (the gating class). It exits 1 and writes nothing when the detected CLI is below 2.1.295 or its version is unknown.
+  - Test change: M2-55's `should_refuse_closed_fail_mode_until_doctor_and_uninstall_exist` ends here by design and is replaced by the two closed-mode tests below. `tasks/M2-58/todo.md` says so.
+  - Branch: `feat/doctor`
+- **Out of scope:**
+  - Operator pages for `doctor` and the two fail modes (M2-66).
+  - The hook's failure matrix in closed mode (M2-61).
+  - What Claude Code does with `onFailure` on a timeout, a crash or a missing binary. That is unverified until spike S2 and is checked by a person (M2-67, M2-68).
+  - Global scope; closed mode is never combined with it (M3-13).
+  - Repairs: `doctor` reports and names the command to run. It changes nothing.
+- **Tests first:** installer and doctor tests run under the hermetic harness of M2-56 with a fake CLI binary.
+  - `should_fail_check_when_handler_path_is_not_the_current_binary` (integration, `internal/doctor`)
+  - `should_clear_the_path_failure_when_the_named_fix_is_run` (integration)
+  - `should_fail_check_when_disable_all_hooks_is_set` (integration)
+  - `should_fail_check_when_claude_code_would_not_use_the_installed_file` (integration, injected owner lookup)
+  - `should_fail_check_when_handler_binary_is_missing_or_not_executable` (integration)
+  - `should_warn_when_cli_version_is_outside_the_tested_range` (unit)
+  - `should_report_daemon_unreachable_without_failing_other_checks` (integration)
+  - `should_exit_non_zero_when_any_check_fails` (integration, built binary; exit code asserted as 1)
+  - `should_write_on_failure_block_when_closed_mode_is_installed` (integration, `internal/claude/install`)
+  - `should_refuse_closed_mode_when_cli_version_is_below_2_1_295` (integration)
+  - `should_refuse_closed_mode_when_cli_version_is_unknown` (integration)
+  - `should_write_on_failure_only_on_gating_events` (unit)
+  - `should_print_same_facts_in_json_as_in_text` (unit)
+  - `should_fail_check_when_settings_file_does_not_parse` (integration)
+  - `should_report_install_at_another_level` (integration)
+  - `should_fail_check_when_data_directory_mode_is_wider_than_0700` (integration)
+- **Acceptance:**
+  - With a correct install and a running daemon in a temporary repository, `signalbox doctor` prints only `pass` lines and the `--bare` note, and exits 0.
+  - An unparsable file, a file that Claude Code would not use, a `disableAllHooks` switch, a handler path of another binary, a missing binary and a wide data directory mode each give one `fail` line that names the fix, and exit 1. Running the fix that is named for a wrong path clears that line. Warnings alone exit 0.
+  - With the daemon stopped the output has one `warn` for the socket and "unknown" for registration. Every other line is as before.
+  - `--json` output parses and holds every check of the text output with the same status.
+  - A closed-mode install with a fake CLI at 2.1.295 or later writes `"onFailure": "block"` on gating events only. Below that version, or with no CLI found, the command exits 1 and the file's bytes are unchanged.
+  - `doctor` writes nothing: the temporary root is hashed before and after.
+- **Verify:** from the repository root: `go test -race -tags=integration ./internal/doctor/... ./internal/claude/install/...`, `make test-unit`, `make test-integration`, `make build`, `make ci`. Never run a closed-mode install in this checkout.
+- **Covers:** RA-188, RA-190
+- **Resolves:** V1-11 (the `doctor` command: settings entry, binary path, disable switch, CLI version), V2-25 (doctor checks the settings file and detects an install at another level), V1-02 (closed mode as an install property with `onFailure`, refused below 2.1.295, shipped after uninstall and `doctor`)
+- **Decisions:** D-11 (closed mode is explicit, needs Claude Code 2.1.295 or later, and ships only after uninstall and `doctor`), D-16 (`--repo` only; `--global` deferred)
+- **Size:** M (production code about 280 lines, tests about 560 lines). Split point: `doctor` first; closed mode second, because it needs `doctor` and uninstall.
+- **New dependencies:** none
+
+### M2-59 · Relay permission prompts and questions if spike S3 allows it
+
+- **Goal:** Claude Code's questions can be answered from the Inbox in a repository that opted in. Its own permission prompts can be answered there too, or the plan records with evidence that V1 does not offer that. In every case the resolution matrix tells the truth.
+- **Risk:** high — public interface (new hook output rows and an escalation channel) and permissions: a second channel that can approve a tool call for the person. Write `tasks/M2-59/spec.md` first; it links `tasks/claude-hook/spec.md`, which is approved at gate M2-41, and states which outcome of part 2 applies.
+- **Depends on:** M2-48, M0-42, M2-55, M2-21
+- **Unblocks:** M2-68
+- **Parallel:** M2-54, M2-62. Single-writer files: `internal/domain`, the golden fixtures, `web/src/types/api.ts` and `tasks/wire-contract-v1/CHANGELOG.md`. M2-54 may write them too, so only one of the two branches does so at a time; after merging `develop` in, write the digest again and run `make gen-check`. Part 2 adds an event to the installer's event list (M2-55), so it does not run beside M2-56 to M2-58.
+- **Scope:**
+  - The task has two independent parts. Part 1 (questions) is built whatever spike S3 says. Part 2 (permission prompts) follows the S3 result in `docs/manual/claude-code-spike-results.md` (committed by M2-39). Record the outcome of part 2, the reason and the evidence path in `tasks/claude-hook/spec.md`. Whether the terminal dialog stays usable while a PermissionRequest hook waits is unverified until that result exists.
+  - Part 1, questions: only in a repository that opted in, a PreToolUse for AskUserQuestion opens a `decision` escalation and waits like the gate of M2-48. The operator's choice goes back as `permissionDecision: "allow"` with `updatedInput` that carries the answers; the hooks reference documents this under "Tools that require user interaction". Without the opt-in the call passes with zero bytes. A lapse prints its contract row.
+  - Part 1, opt-in: an additive repo policy value on the route of M2-21, off by default, with a changelog entry, golden fixtures and generated types. It is stored and audited like the other policy values, with an additive migration under the next free number only if the policy storage of M2-21 has no place for it. A request that leaves it out keeps the stored value, so the policy form of M2-35 still works.
+  - Part 2, S3 answered yes, relay: a PermissionRequest handler in the Claude hook endpoint opens a `permission` escalation from `tool_name` and `tool_input`. The payload has no tool call id, so opening is idempotent on session, tool name and input hash. The answer is `pending`; an operator answer prints the contract row for allow or deny. The installer's event list gains `PermissionRequest`.
+  - Part 2, first answer wins: when a matching PostToolUse, a later PreToolUse or Stop shows that the terminal answered, the escalation expires with the outcome `answered_in_terminal` (in the contract since M0-11), and the waiting hook is released with zero bytes. The Inbox shows "Answered in the terminal" (M2-29). "Resolved elsewhere" stays the wording for a second operator. A call that the PreToolUse gate of M2-48 already approved is not relayed.
+  - Fixtures: recorded AskUserQuestion payloads for part 1 and PermissionRequest payloads for part 2, both from the spikes of M0-42 and sanitised by M2-42. If they do not exist, a person records them first; none is written by hand.
+  - Part 2, S3 answered no or could not determine: build no relay. Record the reason in the hook spec, leave the resolution matrix cell in `tasks/control-plane/spec.md` as "not available in V1", and add the one test marked "2, no". Part 1 with either outcome of part 2 completes the task.
+  - Branch: `feat/permission-relay`
+- **Out of scope:**
+  - Replies to an idle session: none in V1 (D-12). Notification stays an attention signal (M2-46).
+  - New Inbox UI: the action bar of M2-29 shows the outcome and disables actions on an escalation that is not resolvable. A control for the opt-in in the policy form (M2-35): until that form has one, the value is set through the route.
+  - The person-run confirmation in a live session (M2-67, M2-68).
+- **Tests first:** each test names its part; "2, yes" and "2, no" are the outcomes of part 2.
+  - `should_resolve_escalation_as_resolved_elsewhere_when_terminal_answers_first` (2, yes; integration, hook endpoint on an in-process daemon; the stored outcome is `answered_in_terminal`)
+  - `should_print_contract_output_when_operator_answers_first` (2, yes; integration; stdout bytes compared with the contract table)
+  - `should_not_intercept_ask_user_question_when_repo_has_not_opted_in` (1; integration)
+  - `should_show_not_available_with_reason_when_relay_is_not_built` (2, no; integration, `internal/api`: the awaiting-input item of a hook session is not resolvable and carries the matrix reason)
+  - Check, both outcomes: the hook spec records which outcome of part 2 was taken and the S3 evidence path.
+  - `should_open_one_escalation_when_same_permission_request_is_reported_twice` (2, yes; integration)
+  - `should_not_relay_call_that_the_pre_tool_use_gate_already_approved` (2, yes; integration)
+  - `should_answer_ask_user_question_through_updated_input_when_repo_has_opted_in` (1; integration; the chosen option is in the answer)
+  - `should_keep_the_opt_in_when_a_policy_request_leaves_it_out` (1; integration, `internal/api`; a repo that never set it reads as off)
+- **Acceptance:**
+  - `tasks/claude-hook/spec.md` names the outcome of part 2, the reason and the path of the S3 evidence. The resolution matrix cell for Claude Code's own prompts holds either the channel or "not available in V1".
+  - Part 2, S3 yes: for a recorded PermissionRequest payload the hook prints exactly the contract row after an operator answer, and zero bytes when the terminal answered first; the escalation is then expired with the outcome `answered_in_terminal`.
+  - Part 2, S3 yes: the same prompt reported twice opens one escalation, and a call approved at the PreToolUse gate opens none.
+  - Part 1: AskUserQuestion is intercepted only with the opt-in set, whatever S3 answered, and the audit row records who answered and through which channel.
+  - Part 2, S3 no: no PermissionRequest handler or installer entry exists, and the awaiting-input item says the prompt is answered in the terminal, with the reason from the matrix.
+- **Verify:** from the repository root: `make test-unit`, `make test-integration`, `make gen-check`, `make ci`. When S3 answered no, also `git grep -n PermissionRequest -- internal/claude/install`, which prints nothing.
+- **Covers:** RA-094, RA-173
+- **Resolves:** V1-09 (the AskUserQuestion channel, and the PermissionRequest channel or its recorded absence in the resolution matrix)
+- **Decisions:** D-12 (answering AskUserQuestion is an opt-in per repo; prompt relay only if spike S3 passes; no reply to an idle session; a reply only on a pending gate)
+- **Size:** M (production code about 260 lines when both parts are built and about 130 lines without the relay, tests about 500 lines). Split point: part 1 first, part 2 second.
+- **New dependencies:** none
+
+### M2-60 · Replay recorded payloads through the built hook
+
+- **Goal:** One automated suite pipes every recorded Claude Code payload through the real `signalbox hook` binary into a real daemon and compares the result with the contract table. It stands in for the live-session criterion that CI cannot run.
+- **Risk:** routine — tests and a test harness only. No product code changes, no `claude` CLI is started, and every file is in a temporary directory.
+- **Depends on:** M2-49, M2-54, M2-44, M0-41
+- **Unblocks:** M2-61, M2-67
+- **Parallel:** M2-56, M2-62. Single-writer file: `docs/acceptance.md` (this task is a listed writer); merge `develop` in before review.
+- **Scope:**
+  - Harness in a new test-only package `internal/claude/replay`, build tag `integration`: build the binary once per run with cgo off, start `signalbox serve` as a real process on a temporary data directory and socket with port 0, and stop it at the end. Processes are started through a test helper, which the `os/exec` scan of M1-14 allows.
+  - For each payload under `internal/claude/testdata/recorded/<cli-version>/<scenario>/` (M2-42): replace the sanitiser's placeholders with paths in the temporary root (a registered `gitfix` repository as the working directory, the transcript copied under a temporary `CLAUDE_CONFIG_DIR`), pipe the payload into `signalbox hook`, and compare stdout bytes and the exit code with the matching row of the contract table in `tasks/claude-hook/spec.md`.
+  - Gated flows, driven as an operator through `POST /api/v1/escalations/{id}/resolve` (M2-11) and `POST /api/v1/control/holds` (M2-15): approve, reject, expiry and a fleet freeze. Expiry uses a gate deadline shortened in the way the hook spec gives for tests (M2-39); the test waits for the hook process and does not sleep. This task adds no product code.
+  - Scenarios: manual and automatic permission modes, headless mode, a subagent, an MCP tool, a parallel batch, a denied call, a failing shell command, an interrupt, compaction, resume, `/clear` and a worktree session, and the scenarios the spike checklist added since. A scenario with no recording is reported by name. So is a contract row whose event is on the not-recorded list of M2-42, and it does not fail the run.
+  - Transcript replay: tail each recorded transcript and compare token totals and estimated cost with an expectations file stored beside it. The file changes only with `-update`. The set covers the four transcript kinds of M2-42, compaction and fork included. A kind on the not-recorded list is reported by name; none is written by hand.
+  - List the replay tests in `docs/acceptance.md`, in the table format of M0-41, under the Milestone 2 criteria they prove.
+  - Branch: `test/hook-replay`
+- **Out of scope:**
+  - The failure matrix (daemon down, slow, restarted, malformed answers) and the latency benchmark (M2-61).
+  - Recording or sanitising fixtures (M0-42, M2-42). No fixture is written by hand.
+  - Any live Claude Code session: the checklist is M2-67 and a person runs it at gate M2-68.
+  - Installer behaviour (M2-55 to M2-58).
+- **Tests first:** all integration tier, package `internal/claude/replay`.
+  - `should_match_contract_table_output_when_each_recorded_payload_is_replayed`
+  - `should_print_deny_when_recorded_pre_tool_use_is_replayed_during_a_fleet_freeze`
+  - `should_create_one_card_and_one_session_when_recorded_session_is_replayed`
+  - `should_report_expected_token_totals_when_recorded_transcript_is_tailed`
+  - `should_print_allow_when_gated_recorded_call_is_approved_through_the_api`
+  - `should_fail_when_a_contract_row_has_no_replayed_fixture_and_is_not_listed_as_not_recorded`
+  - `should_print_deny_with_note_when_gated_recorded_call_is_rejected_through_the_api`
+  - `should_print_deny_when_gate_deadline_passes_during_replay`
+  - `should_match_contract_output_when_recorded_payload_gains_unknown_fields` (fields added at run time)
+  - `should_fail_when_the_replay_run_starts_the_claude_cli` (a stub named `claude` first on `PATH` fails the run if executed)
+- **Acceptance:**
+  - `make test-integration` runs the replay. Every contract row that the hook can produce with a live daemon has at least one replayed fixture, or its event is on the not-recorded list and the run prints its name. Otherwise the coverage test fails and names the row. Rows that need a stopped daemon are listed as owned by M2-61.
+  - Stdout is compared byte for byte and the exit code as a number, for every recorded CLI version directory.
+  - One replayed session gives one card and one session row. A fleet freeze gives `deny` with the operator's reason, approve gives `allow`, and reject and expiry give `deny`.
+  - Token totals equal the expectations file. Estimated cost equals the stored value for the price-table date that `GET /api/v1/meta` reports.
+  - The run uses port 0 and a temporary data directory, socket and `CLAUDE_CONFIG_DIR`, and it fails if a `claude` process is started.
+  - `docs/acceptance.md` names each replay test, and the repository check that every named test exists passes.
+- **Verify:** from the repository root: `go test -race -tags=integration ./internal/claude/replay/...`, `make test-integration`, `make ci`.
+- **Covers:** RA-047, RB-202, RB-203, RB-204, RB-208, RB-232, RB-233, RB-234, RB-235
+- **Resolves:** V1-03 (byte-exact golden replay of the contract rows), V1-18 (criterion B: automated replay against the built binary and a real daemon, with no `claude` CLI), V4-01 (recorded, version-stamped fixtures as the only input; transcript totals asserted)
+- **Decisions:** D-10 (thin hook; supported range from 2.1.295, tested on 2.1.358), D-16 (the live-session criterion is split into installer tests, this replay and a person-run checklist)
+- **Size:** L (rates the effort: no production code, test code about 450 lines; recorded fixtures are not counted). Split point: the payload replay with the gated flows first; the transcript replay with its expectations files second.
+- **New dependencies:** none
+
+### M2-61 · Test the hook failure matrix and the latency budget
+
+- **Goal:** Tests on the built binary prove that `signalbox hook` prints the contract table's output under every daemon failure, and a benchmark replaces "~5ms" with a measured p95 budget.
+- **Risk:** routine. Tests and measurements only: no product code, schema, interface, workflow, or dependency changes.
+  - A cell that fails because the hook is wrong is not fixed here. Stop, record the cell in `tasks/M2-61/todo.md`, and open a `fix/` task under `tasks/claude-hook/spec.md`, because the hook core is high-risk (M2-44).
+- **Depends on:** M2-60
+- **Unblocks:** M2-68
+- **Parallel:** M2-62, M2-66. Touches no single-writer file: no `Makefile`, no `.github/workflows/`, no `docs/acceptance.md`.
+- **Scope:**
+  - Failure matrix: one table-driven test in the replay harness package of M2-60. Reuse its build, daemon, and pipe helpers. It crosses daemon state, fail mode (`open`, `closed`), and the three event classes of the hook spec: gating, hold and observe (M2-39).
+  - Daemon states. Down: no socket, and a stale socket file. Slow: a scripted test-only Unix socket server accepts and holds its answer past the first-answer deadline. Lost mid-wait: the real daemon is killed after a gate has received `pending`; in one cell it starts again on the same data directory, in the other it stays down. Malformed: the scripted server answers 5xx, non-JSON bytes, two JSON objects, and a body over the size cap.
+  - Two cells beside the cross product. A SessionEnd while the daemon is slow, and one while it is down: each ends inside the SessionEnd budget of the hook spec. A fleet hold that applied before the daemon was killed: open mode enforces nothing and prints what the table gives for a stopped daemon; closed mode prints one deny.
+  - Deadlines: the slow cell ends at the first-answer deadline, and the cell in which the daemon stays down after `pending` ends at the hook deadline. The hook spec says how a test shortens them (M2-39), so no cell waits minutes. Do not add a flag in this task.
+  - Oracle: each cell's stdout bytes and exit code come from the daemon-failure rows of the contract table in `tasks/claude-hook/spec.md`. Read the rows through the M2-60 harness, which already loads them for `should_fail_when_a_contract_row_has_no_replayed_fixture_and_is_not_listed_as_not_recorded`. Write no second copy. A cell the table lacks is a spec gap to report. A blocking answer is one object in the shape the event table gives for that event: a `permissionDecision` for PreToolUse and PreSkillShellCommand, a top-level `decision` with its reason for UserPromptSubmit and PostToolBatch.
+  - Benchmark: time `signalbox hook` as a child process, on a binary built with the flags of `make build` (cgo off). The payloads are a recorded PostToolUse and a recorded PreToolUse that the risk policy does not gate. They point at a fixture repository of about 1,000 tracked files, built with `internal/testutil/gitfix` and registered with the daemon.
+  - Budgets at p95, over at least 200 timed runs per case after a warm-up: 30 ms post-tool, 50 ms ungated pre-tool, and 20 ms with the daemon down. With the daemon down no single run may pass 120 ms, which is the 100 ms connect timeout plus the budget. The test passes `SIGNALBOX_HOME` to each child, so no run reads `~/.signalbox`. A run over budget fails by default and only reports when the environment variable `CI` is set. GitHub sets `CI` to `true` in every run (GitHub Actions variables reference). Write the numbers to `docs/measurements/m2-hook-latency.md`.
+  - Branch: `test/hook-failure-latency`
+- **Out of scope:**
+  - Fixing the hook or adding a flag: a `fix/` task under `tasks/claude-hook/spec.md` (hook core: M2-44).
+  - Replay of recorded payloads against a healthy daemon: M2-60.
+  - Failures the hook process cannot control, such as a missing binary or a kill at the Claude Code timeout: spike S2 covers them (M0-42). The hook spec lists them as residual risk (M2-39).
+  - The live-session check: M2-67 writes it, and a person runs it at M2-68.
+  - Wiring the benchmark into a workflow or a make target: `Makefile` and `.github/workflows/` belong to M2-65 and need an explicit owner request.
+- **Tests first:** integration tier (`-tags=integration`), in the M2-60 harness package, as subtests of `TestHookFailureMatrix` and `TestHookLatency`. The scenario runner starts as a compiling stub that returns exit code -1 and no output, so each red run fails on its assertion.
+  - `should_match_contract_output_for_every_cell_of_the_failure_matrix`
+  - `should_print_deny_when_daemon_dies_while_a_gate_is_waiting_in_either_mode` (the daemon stays down until the hook deadline)
+  - `should_exit_within_connect_timeout_when_daemon_is_down`
+  - `should_meet_p95_budget_for_post_tool_and_ungated_pre_tool_events`
+  - `should_never_exit_non_zero_when_event_is_not_gated`
+  - Added: `should_never_exit_with_status_2_when_any_failure_is_injected` (V1-14).
+  - Added: `should_print_nothing_or_exactly_one_json_object_when_daemon_answer_is_malformed`.
+  - Added: `should_print_the_stored_answer_when_daemon_restarts_while_a_gate_is_waiting` (both fail modes).
+  - Added: `should_print_one_blocking_object_in_the_shape_of_the_event_when_a_blocking_event_is_blocked` (one subtest per event of the gating and hold classes).
+  - Added: `should_print_only_the_warning_of_the_table_when_daemon_is_down_in_open_mode` (the exact bytes at SessionStart and at the first PreToolUse, then zero bytes).
+  - Added: `should_end_at_the_first_answer_deadline_when_daemon_is_slow` and `should_end_session_end_inside_its_budget_when_daemon_is_slow_or_down`.
+  - Added: `should_enforce_no_hold_in_open_mode_and_deny_in_closed_mode_when_daemon_is_killed_under_a_fleet_hold`.
+  - Added: `should_fail_when_a_daemon_failure_row_of_the_contract_table_has_no_matrix_cell`.
+  - Added, unit tier, on the budget helper with synthetic samples: `should_fail_when_p95_is_over_budget_and_ci_is_unset` and `should_report_without_failing_when_p95_is_over_budget_and_ci_is_set`.
+- **Acceptance:**
+  - Every daemon-failure row of the contract table has a matrix cell. Each cell matches the table's stdout bytes and exit code in both fail modes.
+  - No cell exits with status 2. An event of the observe class exits 0 in every cell, with zero bytes or with the one warning that the table gives for open mode.
+  - After one `pending`, a daemon that comes back yields the stored answer, and a daemon that stays down yields exactly one deny object. Both hold in both fail modes.
+  - Every blocking cell yields exactly one object in the shape of its event. In open mode no cell that starts with a stopped daemon holds a decision.
+  - With a slow daemon, a cell ends at the first-answer deadline, and SessionEnd ends inside its own budget with the daemon slow or down.
+  - With the daemon killed under a fleet hold, open mode enforces nothing and closed mode denies.
+  - With the daemon down, p95 is at most 20 ms and every run ends within 120 ms.
+  - On the developer machine, p95 is at most 30 ms for post-tool events and 50 ms for an ungated pre-tool event. A run over budget fails locally and only reports when `CI` is set.
+  - `docs/measurements/m2-hook-latency.md` records the machine, operating system, Go version, commit, run count, p50, p95, and maximum per case, with the command.
+  - `git diff --stat` against the base branch lists test files and the measurements file only.
+- **Verify:** from the repository root.
+  - `go test -race -tags=integration -run 'TestHookFailureMatrix|TestHookLatency' ./...`
+  - `CI=1 go test -race -tags=integration -run 'TestHookLatency' ./...` prints the numbers and cannot fail on budget.
+  - `make test-unit` and `make ci`
+- **Covers:** RA-041, RA-153, RA-186, RA-188
+- **Resolves:**
+  - V1-02: this task's part is the test matrix of daemon state by fail mode, on exact stdout bytes and exit code. The fail-mode design is M2-44, M2-55, and M2-58.
+  - V1-19: this task's part is the benchmark that holds the built binary to the budget. The early measurement was M0-26.
+- **Decisions:**
+  - D-10: thin hook; a budget of 30 ms and 50 ms at p95, and 20 ms when the daemon is down.
+  - D-11: fail mode defaults to open, with one visible warning where the event allows it; closed mode denies gated calls when the daemon is down; a daemon lost after `pending` ends in deny in both modes.
+- **Size:** M, rated by effort: no production code, about 380 lines of tests, plus the measurements file. Split point: the matrix first, the benchmark with its file second.
+- **New dependencies:** none
+
+### M2-62 · Add retention, backup and purge
+
+- **Goal:** The daemon trims timeline rows after 90 days, and `signalbox backup` and `signalbox purge` give the operator a consistent copy and a confirmed, audited way to remove one repository's data.
+- **Risk:** high. Data loss: the retention job and purge remove persisted rows, and backup writes copies of the database.
+  - Write `tasks/M2-62/spec.md` before code. It links `tasks/store-schema-v1/spec.md` (retention and data-loss sections) and repeats this card's scope, acceptance, and verification steps.
+  - Approval is the area spec's approval at gate M0-18. The standing approval does not confirm the store recovery plan: a person does, and until then it is an open Needs decision note. An independent review (`/qcheck` or the `code-reviewer` subagent) runs before the merge into `develop`.
+  - The task spec names the affected records, how a failure is detected, and the recovery. Purge and retention are irreversible without a backup, and the spec says so. If the area spec's recovery plan does not cover them, add that to the area spec first. A person confirms the plan before a merge into `main` is suggested.
+- **Depends on:** M1-08, M1-10, M2-04, M2-18
+- **Unblocks:** M2-63, M2-66
+- **Parallel:** M2-27, M2-28. Single-writer files: the `internal/cli` command table and `internal/api/routes.go`. No other open branch may change them; merge `develop` in before review.
+- **Scope:**
+  - Retention job on the scheduler of M2-18. It removes `timeline_events` rows whose server time is more than 90 days old and `control_commands` rows whose expiry has passed. The period is a constant, and the cadence comes from the retention section of the store spec. The job never touches `audit_log`.
+  - The job and purge write through the commit-and-publish function of M0-32, like every other writer (plan section 3).
+  - `signalbox backup <path>`: the CLI resolves an absolute path and asks the daemon over the local socket (`internal/client`). The daemon reuses the backup code of M0-25: create the target empty with `O_CREATE|O_EXCL` and mode 0600, run `VACUUM INTO` on it, and remove it if the copy fails. No chmod follows. SQLite creates a missing target itself, with mode 0644 in a trial run, so other local users could read the copy; finding V2-19 asks to prevent that. It refuses a relative path and a target that already exists.
+  - `signalbox purge --repo <id>`: the CLI prints the repository's id and display name and what purge removes, then reads a typed confirmation from the standard input of M2-04. No flag skips it. The daemon compares the text and refuses a mismatch.
+  - The text before the confirmation also says what purge does not do. The pre-migration backups `backups/<utc>-v<N>.db` still hold the data, and it lists the ones that exist. Copies made with `signalbox backup` hold it too. The repository stays registered, so it gets new cards at the next collection pass (M1-18). A person who purges to remove a leaked secret must know this. The operator page repeats it.
+  - Purge removes that repository's operational data: its rows in every repo-scoped table the store spec lists, except `audit_log`. It appends one audit row in the same immediate transaction, and the server sets actor `cli` and channel `local_socket`. The registration and its policy stay. Purge refuses while the repository has an active hold or an open escalation. The confirmation text is the display name, a default for the task spec to confirm.
+  - Two operator routes for these commands, served on the local socket only. Use the rows and the codes of `tasks/wire-contract-v1/routes.md` (M0-11; M1-03 adds what is missing). A wrong confirmation text, an active hold, an open escalation and an existing backup target get the "precondition refused" code (409) with a reason. A relative path gets the validation code. If a row or a code is still missing after the freeze, add it with a changelog entry and run `make gen`.
+  - `docs/operator/backup-and-restore.md`: restore from a `signalbox backup` file, using the restore steps of the store spec's recovery section. It says that a copy of the live database file alone is not a backup, because a WAL database is three files (V2-17).
+  - Branch: `feat/retention-backup-purge`
+- **Out of scope:**
+  - Transcript chunk retention (seven days): M3-08. Idempotency-key clean-up after 24 hours: M2-18.
+  - Pre-migration backups and the refusal of a newer database: M0-25.
+  - The operator guide around these commands: M2-66, which links the restore page written here.
+  - Restart, crash, and damaged-file tests: M2-63.
+  - A retention setting, scheduled backups, a restore command, and removing a registration: no task in this plan.
+  - Live removal events on the stream: only if `tasks/wire-contract-v1/stream.md` already defines them. Otherwise clients catch up at their next snapshot, and the task notes record the gap.
+- **Tests first:** integration tier (`-tags=integration`) on temporary SQLite files with the manual clock, as subtests of `TestRetention`, `TestBackup`, and `TestPurge`. Store and job tests sit beside their code, command tests in `internal/cli`, and route tests in `internal/api`. Stubs compile first, so each red run fails on its assertion.
+  - `should_remove_timeline_rows_older_than_90_days_and_keep_newer_ones` (also asserts that a row exactly 90 days old stays)
+  - `should_never_remove_audit_rows_when_retention_or_purge_runs`
+  - `should_write_restorable_backup_with_mode_0600` (permissive umask; the copy opens with `store.Open` and passes `quick_check`)
+  - `should_remove_only_the_named_repo_data_when_purge_runs` (two repositories seeded)
+  - `should_refuse_purge_when_confirmation_text_does_not_match` (exit 1; nothing removed)
+  - `should_write_audit_row_when_purge_completes`
+  - `should_refuse_purge_when_repo_has_an_active_hold_or_open_escalation`
+  - Added: `should_remove_expired_control_commands_and_keep_live_ones_when_retention_runs`.
+  - Added: `should_name_remaining_backups_when_purge_asks_for_confirmation` (also asserts the line about new cards).
+  - Added: `should_never_expose_backup_to_other_users_while_it_is_written` (a seam reads the mode before the copy starts).
+  - Added: `should_leave_no_file_when_the_backup_copy_fails`.
+  - Added: `should_leave_every_row_in_place_when_purge_fails_midway`.
+  - Added: `should_refuse_backup_when_target_exists_or_path_is_relative`.
+  - Added: `should_refuse_backup_and_purge_when_request_arrives_over_tcp`.
+  - Added, recovery: `should_bring_back_purged_rows_when_a_backup_taken_before_the_purge_is_restored`.
+- **Acceptance:**
+  - After the job runs at clock time T, no `timeline_events` row older than T minus 90 days and no expired control command remains, and the other rows are unchanged.
+  - Retention and purge leave every existing `audit_log` row unchanged. A completed purge adds exactly one row, with the server-set actor and channel.
+  - `signalbox backup` exits 0 and writes one file that holds the same rows. The file has mode 0600 from the moment it exists. For an existing target or a relative path it exits 1 and writes nothing, and a copy that fails leaves no file.
+  - `signalbox purge` with the right text removes the named repository's rows and no row of any other repository. With the wrong text, an active hold or an open escalation it exits 1, names the reason and removes nothing.
+  - Before it asks for the confirmation, `signalbox purge` names the pre-migration backups that still hold the data and says that a registered repository gets new cards.
+  - A purge that fails midway leaves every row in place.
+  - Recovery, tested on a disposable copy: a backup taken before a purge, restored by the documented steps into a new temporary data directory, brings back every purged row.
+  - Both commands exit 0 or 1, never 2. No test or manual run opens `~/.signalbox`.
+- **Verify:** from the repository root.
+  - `go test -race -tags=integration -run 'TestRetention|TestBackup|TestPurge' ./...`
+  - `make gen-check` and `make ci`
+  - Manual, on a disposable copy: `make build`, `export SIGNALBOX_HOME="$(mktemp -d)"`, then `./signalbox serve --port 0`. Run `backup` and `purge` from a second shell with the same variable, and follow the restore page once.
+- **Covers:** none
+- **Resolves:**
+  - V2-17: this task's part is the retention job with its defaults (timeline 90 days, audit never) and the backup command. Migrations and start-up checks are M0-24 and M0-25.
+  - V2-19: this task's part is the purge command, the retention default, and backup files with mode 0600. Directory and database modes are M0-23 and M0-24.
+- **Decisions:**
+  - D-05: every test uses a throwaway database; nothing touches the default data directory.
+- **Size:** M (production code about 280 lines, with the helpers of M0-25 and M1-10 reused; tests about 550 lines). Split point: retention and backup first, purge with its command, route and tests second.
+- **New dependencies:** none
+
+### M2-63 · Add the restart, crash and corruption tests
+
+- **Goal:** Integration tests prove the documented outcome after a kill during a write, a restart with open gates and holds, an older or newer database, and a damaged file.
+- **Risk:** routine. Tests only: no product code, schema, or interface changes.
+  - A test that fails because the product is wrong is not fixed here. Record it and open a `fix/` task under the area spec that owns the code: `tasks/store-schema-v1/spec.md` or `tasks/control-plane/spec.md`.
+  - Every database in these tests is a temporary file, and damaging one is the point of the test. Nothing opens `~/.signalbox`.
+- **Depends on:** M2-17, M2-62
+- **Unblocks:** M2-68
+- **Parallel:** M2-60, M2-65. Touches no single-writer file. M2-60 runs at the same time, so this task brings its own process helper and shares none with the replay harness.
+- **Scope:**
+  - Process helper: build the binary once per test run, start `signalbox serve --port 0 --data-dir <temp>` as a child process, read the printed port, and kill the process without a clean shutdown. The built-binary test of M0-01 in `cmd/signalbox/binary_integration_test.go` shows the pattern. Drive the daemon as real clients do: the local socket through `internal/client` for operator commands, and the ingest routes for heartbeats, escalations, and waiters.
+  - Kill during writes: a loop sends heartbeats for a task in a registered `gitfix` repository while the helper kills the process. The reopened database passes `quick_check`, and the daemon starts again over the stale socket and runtime file.
+  - Restart with state: before the kill there are open escalations, attached waiters, and active holds. After the restart the holds and escalations read back unchanged. A waiter that reattaches receives the resolution, or `paused` under a fleet hold.
+  - Earlier schema versions: for each version below the current one, build a database at that version from the embedded migration files. The runner of M0-25 takes its migrations from a file system, so a test can pass a subset. Seed rows from SQL files in `testdata/`, written with the file tools, then start the current binary.
+  - Newer database: raise `PRAGMA user_version` above the binary's latest in a temporary copy. Damaged file: overwrite pages of a populated temporary database with the recipe of the M0-24 corruption test, after a migration has left a backup under `backups/`.
+  - Messages: compare each refusal with the start-up failure section of `tasks/store-schema-v1/spec.md`, including the path to the pre-migration backup, which the store spec puts into the refusal of a damaged file (M0-13). Where the product and the spec disagree, record a finding. Do not loosen the assertion.
+  - Branch: `test/restart-crash`
+- **Out of scope:**
+  - Product fixes that a test exposes: a `fix/` task under the owning area spec (store: M0-24 and M0-25; holds and waiters: M2-08, M2-09, and M2-14).
+  - The fleet freeze across an in-process restart: M2-38. Hold persistence inside `internal/holds`: M2-14.
+  - The 200-waiter load test: M2-64.
+  - Half-written, truncated, or rotated transcript files, which V2-17 lists beside the crash tests: M2-53 tests them (`should_wait_for_the_rest_when_the_last_line_is_half_written`, `should_restart_from_zero_when_file_identity_changes`).
+  - Power loss and a full disk: no task in this plan simulates them. A process kill is the only crash these tests produce.
+  - Checked-in database files: none. The review suggested them for released versions (V2-17), and V1 has released none.
+- **Tests first:** integration tier (`-tags=integration`), against the built binary, as subtests of `TestRestartCrash`. Put the file where ADR-0012 (test architecture) puts cross-package integration tests, or beside the built-binary test in `cmd/signalbox` if it names no place. The process helper starts as a stub that reports "not started", so each red run fails on its assertion.
+  - `should_pass_quick_check_when_daemon_is_killed_during_a_write`
+  - `should_keep_holds_and_open_escalations_when_daemon_restarts`
+  - `should_let_waiter_reattach_and_receive_resolution_after_restart`
+  - `should_migrate_database_from_each_earlier_version_without_losing_rows`
+  - `should_refuse_and_name_backup_path_when_database_is_damaged`
+  - `should_refuse_when_database_is_newer_than_binary`
+  - Added: `should_answer_paused_when_waiter_reattaches_under_a_fleet_hold_after_restart` (V1-04).
+  - Added: `should_write_pre_migration_backup_with_mode_0600_when_older_database_is_opened`.
+  - Added: `should_start_again_when_a_kill_leaves_a_stale_socket_and_runtime_file`.
+  - Added: `should_replay_the_stored_answer_when_an_idempotency_key_is_retried_after_restart` (V2-17 names idempotency keys).
+- **Acceptance:**
+  - After a kill during writes, the reopened database passes `quick_check` and the daemon starts on the same data directory.
+  - After a restart, holds and open escalations match their state before the kill. A reattached waiter gets the resolution, or `paused` under a fleet hold. A retried idempotency key gets its stored answer.
+  - For each earlier schema version, every seeded row is present after migration, and a backup `backups/<utc>-v<N>.db` with mode 0600 exists.
+  - A newer database and a damaged database each make `serve` exit 1, never 2, with the documented message. The damaged-file message names the backup path.
+  - A refused database stays at its path. The newer one keeps its `PRAGMA user_version`, so the refusal migrated nothing.
+  - Every path is under the test's temporary directory, and a guard fails the run if one resolves outside it.
+- **Verify:** from the repository root.
+  - `go test -race -tags=integration -run 'TestRestartCrash' ./...`
+  - `make test-integration` and `make ci`
+- **Covers:** none
+- **Resolves:**
+  - V2-17: this task's part is the restart and crash tests, migration from each earlier version, refusal of a newer version, and the `quick_check` failure path. The plan refuses a damaged file (M0-24) and does not move it aside.
+  - V1-04: this task's part is the proof that holds are rows that outlive a kill, so they apply again after a restart. While the daemon is down, open mode enforces none of them (M2-61 tests that cell, M2-66 documents it). Hold semantics are M2-14 to M2-17.
+- **Decisions:**
+  - D-05: throwaway databases only; the default data directory is never touched.
+- **Size:** M, rated by effort: no production code, about 350 lines of tests, plus small SQL seed files. Split point: the kill and restart cases first, the three database-file cases (older, newer, damaged) second.
+- **New dependencies:** none
+
+### M2-64 · Add the waiter load test
+
+- **Goal:** One integration test proves the emergency stop under load: a fleet freeze answers 200 waiters within one second and leaves no goroutine or registry entry behind.
+- **Risk:** routine. Tests only: no product code changes.
+  - If the freeze misses the bound or something leaks, record the numbers and open a `fix/` task under `tasks/control-plane/spec.md`. Do not raise the bound or lower the count to pass.
+- **Depends on:** M2-15, M2-09
+- **Unblocks:** M2-68
+- **Parallel:** M2-27, M2-44. Touches no single-writer file.
+- **Scope:**
+  - One integration test file: an in-process daemon on port 0 with a temporary data directory and the manual clock, real HTTP connections, run under `-race`. Reuse the server helper of the M2-09 wait-endpoint tests if it fits.
+  - The `testing/synctest` documentation says to avoid the network (V4-02). So this test uses real sockets, and the one-second bound is wall time. The manual clock keeps the server window and the gate deadline from elapsing during the test.
+  - Setup: one registered `gitfix` repository and 200 open escalations, opened through `POST /api/v1/escalations` with a client key each (M2-07). Use as many tasks as the ingest credential rules need (M2-06). Attach one waiter per escalation on `GET /api/v1/escalations/{id}/wait`, because the endpoint allows one (M2-09). Start timing only after all 200 are attached: every escalation reads `waiterAttached: true` (wire contract, M0-10). Do not use `resolvable`. For an escalation that a runner opened it is true from the start.
+  - Freeze: one `POST /api/v1/control/holds` with fleet scope, intent pause, and a reason (M2-15). Measure from sending that request to the last waiter's answer. Every answer must be `paused`.
+  - Clean-up, in two cases: after the freeze has answered every waiter, and after 200 pending waiters cancel from the client side. In the second case advance the manual clock past the grace period of M2-08 first. Then the registry holds no entry and no goroutine stack is inside the wait handler. Wait for the server side on a signal with a deadline, not on a fixed sleep.
+  - Reads under load: while the 200 waiters are attached, the snapshot and one task read still answer with HTTP 200.
+  - Branch: `test/waiter-load`
+- **Out of scope:**
+  - Product fixes for a missed bound or a leak: a `fix/` task under `tasks/control-plane/spec.md` (the code is M2-08, M2-09, and M2-15).
+  - Slow stream readers, which the review named beside the waiters (V2-23): M0-30 already tests that the broker closes a slow subscriber.
+  - Restart with attached waiters: M2-63. One waiter released by a resolve action: M2-38.
+  - What the hook prints for `paused`: M2-49, replayed in M2-60.
+  - Larger counts and soak runs: no task in this plan.
+- **Tests first:** integration tier (`-tags=integration`), as subtests of `TestWaiterLoad`, beside the wait-endpoint tests of M2-09. The waiter-pool helper starts as a stub that attaches no waiter, so each red run fails on its count assertion.
+  - `should_answer_200_waiters_within_one_second_when_fleet_is_frozen`
+  - `should_leave_no_goroutine_when_all_waiters_disconnect`
+  - `should_keep_serving_reads_while_200_waiters_are_attached`
+  - Added: `should_leave_no_registry_entry_when_all_waiters_disconnect`.
+- **Acceptance:**
+  - All 200 waiters receive `paused`. The time from sending the freeze request to the last answer is under one second under `-race`, and the test prints it.
+  - After the freeze has answered every waiter, and again after 200 pending waiters cancel, the registry is empty and no goroutine is inside the wait handler.
+  - With 200 waiters attached, the snapshot read and one task read return HTTP 200.
+  - The test passes 10 times in a row. A single failure is a finding to record, not a reason to re-run until green.
+  - The test uses port 0 and a temporary data directory, and never port 4310 or `~/.signalbox`.
+- **Verify:** from the repository root.
+  - `go test -race -tags=integration -run 'TestWaiterLoad' -count=10 ./...`
+  - `make test-integration` and `make ci`
+- **Covers:** RA-230
+- **Resolves:**
+  - V2-23: this task's part is the load test at modest scale, 200 idle waiters with a freeze that completes within one second. The wait handler's timeout exemption and its one-waiter rule are M2-09.
+- **Decisions:** none
+- **Size:** S, rated by effort: no production code, about 150 lines of tests.
+- **New dependencies:** none
+
+### M2-65 · Add the cross-builds and the release checks
+
+- **Goal:** A `cross` CI job and `make release-check` prove the four cgo-off builds (static linux binary, embedded UI, stamped version), and ADR-0026 records the platform matrix.
+- **Risk:** high. CI change: a new workflow job, a scheduled job, and a `Makefile` target.
+  - Workflow edits need an explicit owner request. The owner gives it at gate M2-02, and the standing approval of 2026-12-26 covers it (plan section 1). Quote the request in `tasks/M2-65/todo.md` before editing.
+  - Write `tasks/M2-65/spec.md` first. It links `tasks/foundation-ci/spec.md`, which names each job's commands and trigger and was approved at gate M0-18. An independent review runs before the merge into `develop`.
+  - No approval covers pushing, tagging, publishing, or changing branch protection.
+- **Depends on:** M0-41, M2-02
+- **Unblocks:** M2-66, M2-68
+- **Parallel:** M2-03, M2-24. Single-writer files: `Makefile` and `.github/workflows/`. M0-41 was their last writer, and no other open branch may change them.
+- **Scope:**
+  - Job `cross` in `.github/workflows/ci.yml`: build the UI, then build `./cmd/signalbox` with `CGO_ENABLED=0` for darwin and linux on amd64 and arm64. Stamp the version at link time as `make build` does. The job follows the rules of the existing jobs: `ubuntu-24.04`, actions pinned to the SHAs in the dependency sheet, `permissions: contents: read`, and no secrets.
+  - Go version in both jobs: `go-version: '1.27'` with `check-latest: true`, as in M0-19. The `go 1.27.0` line of `go.mod` would install exactly 1.27.0, which lacks later security fixes to packages the product uses. `release-check` fails when `go version -m` shows a patch release below the lowest one that `tasks/foundation-ci/spec.md` names (M0-09).
+  - Checks on the four files: each reports `CGO_ENABLED=0` through `go version -m`, as the M0-45 check does. Each linux binary is statically linked. The binary that matches the runner serves the real UI and prints the stamped version. The other three are built and inspected, not run.
+  - Static-link check in Go with `debug/elf`: no interpreter segment and no needed library. The negative test below proves the check. The review saw `file` tell the two builds apart on linux/amd64 (V4-02). Whether `file` is on the hosted runner is unverified, so `file` stays a local cross-check.
+  - Scheduled job `macos`: `make test` on a macOS runner. The runner label and the schedule come from `tasks/foundation-ci/spec.md`. Which labels exist is unverified until the first hosted run. That run is also the first of this `Makefile` on macOS, with GNU Make 3.81.
+  - Release version: pass it on the make command line (`VERSION=<version>`), because the `Makefile` does not read the environment. If it comes from a tag, check the tag name before it reaches make: make expands a command-line value before any recipe runs. The `Makefile` refuses characters outside letters, digits and `. _ + -`.
+  - `make release-check`: the same builds and checks locally, with output under the ignored `/bin/` directory as `bin/release/<os>-<arch>/signalbox`. `make ci` calls it, so M2 exit criterion 7 includes the cross-builds.
+  - ADR-0026 (release, platform matrix and licence) as `docs/adr/0026-<short-title>.md`, from `docs/adr/template.md`. Matrix rows: macOS and Linux on amd64 and arm64 are the build targets. WSL2 runs the linux build and has no target of its own. A headless remote host runs one of the four builds behind an SSH port-forward (M2-66). Native Windows is not a target. Each row names its evidence: the `cross` job, the `macos` job, or the platform table of M2-66. Per D-03 the product is unlicensed and built from source, and nothing is published.
+  - Branch: `ci/cross-builds`
+- **Out of scope:**
+  - Tagging, publishing, uploading build files, and signing: outside this plan. Each needs the owner's separate word.
+  - Making `cross` a required check: the owner's branch-protection setting, as at M0-43. No agent calls the GitHub settings API.
+  - The platform table with tested and "not verified" rows, and the WSL2 and SSH guidance: M2-66. The person-run WSL2 and SSH checks: M2-68.
+  - Native Windows and access by a LAN or tailnet address: not in V1 (remote access: M3-05).
+  - Editing `AGENTS.md` for the new command: report `make release-check` and propose the line in the task notes. The edit needs the owner's explicit request.
+- **Tests first:** the mechanism comes from `tasks/foundation-ci/spec.md`. If the spec leaves it open, use Go tests in `internal/tools/releasecheck` (standard library only) behind the build tag `release`, run only by `make release-check`, so `make test` stays fast. Write each test failing first.
+  - `should_build_all_four_targets_with_cgo_off`: four files exist, and each reports `CGO_ENABLED=0`.
+  - `should_fail_when_linux_binary_is_dynamically_linked`: the check rejects a default cgo-on build of a small `net/http` program, the case the review observed. This case needs a linux host with a C compiler. On another host it reports itself as not run, by name.
+  - `should_fail_when_built_binary_serves_the_ui_not_built_page`: the check rejects the M0-37 static handler over a placeholder-only file system. It accepts the runner's own binary started with `serve --simulate --port 0` and a temporary data directory.
+  - `should_print_stamped_version_when_cross_built_binary_reports_its_version`: `signalbox version` on the runner's own binary prints the stamp passed at link time.
+  - Added: `should_fail_when_a_binary_was_built_with_a_go_patch_release_below_the_lowest_allowed`: the check rejects a build record that names an older patch release and accepts the four files.
+  - Check: the scheduled macOS run is green, confirmed by the owner. It needs a push first, and a push needs the owner's word.
+  - Check: ADR-0026 has a matrix row for macOS, Linux, WSL2, and a headless remote host. Each row names the build it runs and where its evidence is recorded.
+- **Acceptance:**
+  - `make release-check` exits 0 on a tree with the UI built, and its verbose output lists the five tests as passed.
+  - The three negative cases show the failure path: a dynamically linked binary, a placeholder-only UI and a Go patch release that is too old each fail their check by name.
+  - `make ci` runs `release-check` and passes. Afterwards `git status --porcelain` prints nothing.
+  - The `repocheck` workflow tests of M0-19 pass on the edited file: 40-hex pins that match the dependency sheet, read-only permissions, and no secret.
+  - The `cross` and `macos` jobs each have a green hosted run that the owner confirms. A hosted run needs a push, which the standing approval does not give. When the local checks pass, the line in `tasks/v1-plan/todo.md` is marked `[~]`: M2-66 and M2-68 may start, and a Needs decision note names the two hosted runs as the open part. The line becomes `[x]` when the owner confirms them.
+  - ADR-0026 has the fields Date, Status, Deciders, Context, Decision, Consequences, and Alternatives, and the matrix rows above.
+  - No tag, release, or upload exists after the task: `git tag --list` is unchanged.
+- **Verify:** from the repository root.
+  - `make release-check`
+  - `file bin/release/linux-amd64/signalbox` (expect "statically linked"; a local cross-check)
+  - `go test -race ./internal/tools/repocheck/...`
+  - `make ci`, then `git status --porcelain` and `git tag --list`
+- **Covers:** RA-017, RA-025
+- **Resolves:**
+  - V2-29: this task's part is the cgo-off cross-builds for darwin and linux on amd64 and arm64, and the macOS job. The Go floor and the libc pin are M0-01 and M0-24.
+  - V4-02: this task's part is the build check that the shipped binary is statically linked. The `test-nocgo` target and the `nocgo` job are M0-45 and M0-19.
+- **Decisions:**
+  - D-03: Go 1.27, cgo-off builds, `gofmt` and `go vet` only; unlicensed and built from source.
+- **Size:** S (workflow and Makefile about 90 lines, tests about 170 lines). ADR-0026 is Markdown and is not counted.
+- **New dependencies:** none
+  - The jobs reuse the pinned `actions/checkout`, `actions/setup-go`, and `actions/setup-node` from the dependency sheet. A new action would need the owner's approval first.
+
+### M2-66 · Write the operator documentation and the never-claim check
+
+- **Goal:** `docs/operator/` tells an operator how to run Signalbox and what it cannot promise, and a repository test keeps UI strings and documents off the never-claim list.
+- **Risk:** routine. Documentation and one repository check: no product code, schema, interface, or workflow changes.
+  - Every statement about Claude Code, WSL2, SSH, or SQLite cites the verified review, a spike result, or a recorded run. Anything else is written as "not verified".
+- **Depends on:** M2-58, M2-57, M2-62, M2-65
+- **Unblocks:** M2-68
+- **Parallel:** M2-61, M2-67. Single-writer file: `README.md` (plan section 8), only if a line there must point to the guide.
+- **Scope:**
+  - Pages in `docs/operator/`: what must be installed first (git 2.45.0 or later, because the daemon refuses an older one, M1-16), installing and removing hooks (`init-claude --repo`, `--write`, `--uninstall`, and the confirmation and `--yes` of M2-57), the two fail modes, and what "Enforced", "Observed only", and "Unverified" mean. Then `doctor`, the data directory, and what "estimated" cost means. The manual checks V1-11 names (`/hooks`, `claude --debug-file`) are written as steps for a person, outside the run check.
+  - Backup, restore, and purge: describe the commands and link `docs/operator/backup-and-restore.md` from M2-62. Do not copy the restore steps.
+  - Limits page: the cooperative threat model, with the plain statement that a process running as the same user can bypass the gate. Also `--bare` sessions, which skip hooks, heuristic rows of the risk policy, and managed settings as the route to a real boundary. Every limit listed in `tasks/security-baseline/spec.md` appears.
+  - Four more limits on that page. While the daemon is down, open mode enforces no freeze, pause, budget stop or Kill; they apply again when it is back. An approval releases Signalbox's gate and does not guarantee that the call runs: a deny rule still blocks it, and an ask rule, plan mode, a tool that needs the person, or the removal of a critical path can still ask or refuse (Claude Code documentation, pages on permissions and permission modes). The loop detector does not see an agent that repeats a call with invalid input, because such a call fires no hook (hooks reference). Under a hold a prompt that no person typed (a scheduled task, `/loop`, a background subagent that reports back, a message from another session) is blocked too and may be lost (M2-49).
+  - `docs/never-claim.md`: the phrases from the never-claim list of the security spec (M0-14), one per line in a section the test reads. One `repocheck` test in `internal/tools/repocheck` scans UI strings (`web/src/` and the Go packages that hold operator-facing text), the Markdown under `docs/`, and a root `README.md` if one exists. A file that quotes a phrase to forbid it (the list, a test file, a decision record) goes in an allow-list in the test, with its reason.
+  - `docs/operator/platforms-and-remote-access.md`: a platform table with a row for macOS, Linux, WSL2, and a headless remote host. Each row says what was tested and where, or "not verified". WSL2 and a real SSH port-forward start as "not verified", and M2-68 records the runs. WSL2 text: run the linux build inside the distribution and keep the data directory on the Linux filesystem, because WAL on a Windows mount is unverified (V2-16).
+  - Remote host text on the same page: run `serve` on the host, forward the same port (`ssh -L 4310:127.0.0.1:4310 <host>`), and open the one-time URL of M2-03 in the local browser. The Host allow-list refuses a forward to a different local port (test in M0-29), so the page says to change `--port` on the host and forward that port. The CLI and the hook run on the host over the socket, so nothing else is forwarded. LAN and tailnet access are not in V1 (M3-05), and the page says so.
+  - Branch: `docs/operator-guide`
+- **Out of scope:**
+  - The person-run validation checklist: M2-67. Filling the WSL2 and SSH rows with real runs: M2-68.
+  - The restore steps and their test: M2-62.
+  - `--lan`, `--bind`, and access over Tailscale: M3-05. `init-claude --global`: M3-13.
+  - Rewording a product string that the new scan flags: a `fix/` task under the area spec of the task that wrote it (for example M2-17, M2-33, or M2-51). This branch does not ship with the test failing, and a product string never goes in the allow-list.
+  - Editing `AGENTS.md` for the data-loss paths: M2-68, only on the owner's request.
+- **Tests first:** one named test with two companions, and seven document checks. Record each check's command or inspection and its result in `tasks/M2-66/todo.md`.
+  - `should_fail_when_a_ui_string_or_document_contains_a_never_claim_phrase` (unit tier, `internal/tools/repocheck`). Red run: a temporary tree with one planted phrase in a UI file and one in a document. Green run: the real tree.
+  - Added: `should_pass_when_the_only_match_is_in_an_allow_listed_file` and `should_fail_when_the_never_claim_list_is_missing_or_empty`.
+  - Check: every command in the guide runs against a temporary data directory (`SIGNALBOX_HOME`), a temporary `HOME`, and a fixture repository outside this checkout. Put the fake CLI binary of the installer tests (M2-55) first on `PATH`, so no step starts the real `claude`.
+  - Check: each limit in the security spec's list appears in the guide.
+  - Check: the limits page has the sentence about open mode with a stopped daemon, the sentence about what an approval does not guarantee, and the one about calls with invalid input. The guide names git 2.45.0 or later.
+  - Check: every relative link resolves. Inspect them; no link tool is added.
+  - Check: the platform table has a row for macOS, Linux, WSL2, and a headless remote host. Each row cites a CI job, a named test, or a recorded manual run, or says "not verified".
+  - Check: the SSH example forwards the default port to the same port number. It is marked as the one command the run check cannot execute, because it needs a remote host.
+  - Check: the page states that Tailscale and LAN access are not in V1.
+- **Acceptance:**
+  - `go test -race ./internal/tools/repocheck/...` passes on the tree. The recorded red run shows it failing on a planted phrase in a UI file and in a document.
+  - `tasks/M2-66/todo.md` holds a result for each of the seven checks. The run check lists every command with its exit code and names the SSH line as not run.
+  - The limits page says in plain words that a process running as the same user can bypass the gate (V1-05), and that in open mode a stopped daemon enforces no hold (V1-02). Each limit of the security spec's list has a line in `tasks/M2-66/todo.md` that names the page where it appears.
+  - The WSL2 and SSH rows of the platform table read "not verified", and no other row claims a run that is not recorded.
+  - No command in the run check touched `~/.signalbox`, a real `~/.claude` file, or this checkout's settings files.
+  - The Go code of the check is within the size limit (D-01). If the guide was too long for one review, the platforms page is a task of its own.
+- **Verify:** from the repository root.
+  - `go test -race ./internal/tools/repocheck/...`
+  - Run check: each guide command in order, from a fixture repository outside this checkout, with `SIGNALBOX_HOME`, `HOME`, `CLAUDE_CONFIG_DIR`, and `XDG_CONFIG_HOME` set to fresh `mktemp -d` directories.
+  - `git diff --stat` against the base branch, to report the lines of Markdown and tests.
+  - `make ci`
+- **Covers:** RA-013, RA-017
+- **Resolves:**
+  - V1-05: this task's part is the never-claim list as a checked file, and the documented limit with managed settings as the route to a real boundary. Capability classes are M2-05.
+  - V1-11: this task's part is the documentation of the three badge meanings, the `--bare` warning, `doctor`, and the manual checks. Badge derivation is M2-51.
+  - V1-20: this task's part is remote access documented as an SSH port-forward on top of the operator session. LAN and tailnet access wait for M3-05.
+- **Decisions:**
+  - D-04: `--lan`, `--bind`, access over Tailscale, and `init-claude --global` are deferred to M3, and the guide says so.
+  - D-09: cooperative-agent threat model with a never-claim list; an operator session on every bind.
+- **Size:** L, rated by effort: no production code, about 330 lines of Markdown and about 90 of tests. Split point: if the guide is too long for one review, `docs/operator/platforms-and-remote-access.md` and its three checks become a task of their own under the next free id.
+- **New dependencies:** none
+
+### M2-67 · Write the Claude Code validation checklist
+
+- **Goal:** `docs/manual/claude-code-validation.md` gives a person exact, safe steps to prove the first Milestone 2 criterion against a real Claude Code session, which no test and no agent may run.
+- **Risk:** routine. Documentation only. No agent runs the `claude` CLI, in this task or to try the steps.
+  - Statements about Claude Code cite the verified review or `docs/manual/claude-code-spike-results.md`. Anything else is written as a question the person answers.
+- **Depends on:** M2-60, M2-58, M2-57
+- **Unblocks:** M2-68
+- **Parallel:** M2-61, M2-66. Touches no single-writer file.
+- **Scope:**
+  - One file for a person, `docs/manual/claude-code-validation.md`. Follow the layout of `docs/manual/claude-code-spikes.md` (M0-07): numbered steps, each with an expected observation and what to record.
+  - Preparation: a fixture repository outside this checkout and outside any directory that holds `CLAUDE.md` or `.claude/`, with no playbook hooks. Before install, the person creates the target file that `init-claude --repo` prints, with one harmless key, so uninstall has bytes to restore. The person uses their normal login, a spend cap that the owner sets, and a cheap prompt. The daemon gets a temporary data directory and a port other than 4310.
+  - Pre-run guard, as step 1 (V4-14): `git -C <fixture> rev-parse --show-toplevel` is not this repository, and this checkout's settings files hold no `signalbox hook` entry. The file says to stop if the guard fails.
+  - Start the daemon, then install with `init-claude --repo --write` inside the fixture only. With the daemon up, the install also registers the fixture (M2-57); without that step its events are ignored and no card appears. The shell that starts `serve` and `claude` exports `SIGNALBOX_HOME`, so the hook finds the temporary data directory: a hook process inherits the parent environment (Claude Code hooks reference, "Environment variables a hook inherits"). The person starts an interactive session, accepts the workspace trust dialog and does not use `--bare`: hooks are held back until trust is accepted, and `--bare` skips them (V1-11, V1-18).
+  - Items: a card appears. Tokens and estimated cost update. A risky call waits for Approve or Deny in the Inbox, with one run of each. A fleet freeze stops the next tool call, and resume works. `doctor` passes. Uninstall restores the settings file byte for byte, shown by a checksum taken before install and after uninstall. Expected observations for freeze and resume quote `tasks/claude-hook/spec.md`, because spike S4 chose the stop mechanism.
+  - Results template: date, person, operating system, CLI version, Signalbox version, one line per item (pass, fail, or not run, with the evidence path), and clean-up. The filled-in copy becomes `docs/manual/claude-code-validation-results.md` at M2-68. Last section, the opt-in live contract check: re-record fixtures on a new CLI version with `make recorder` (M0-06), clean them with `tools/fixturesan` (M2-42), and run the replay of M2-60. A person runs it on each CLI upgrade, and it never runs in CI.
+  - Branch: `docs/claude-validation-checklist`
+- **Out of scope:**
+  - Running the checklist: a person does that at gate M2-68.
+  - New spikes or new claims about Claude Code: M0-42 ran S1 to S5. An open question goes to the hook spec (M2-39), not into this file as fact.
+  - Committing newly recorded fixtures: a new task under `tasks/claude-hook/spec.md`, with the owner's review of the cleaned files as in M2-42.
+  - The screen-reader checklist: `docs/manual/accessibility-checklist.md` (M1-45, extended by M2-36).
+  - WSL2 and SSH steps: `docs/operator/platforms-and-remote-access.md` (M2-66).
+  - `init-claude --global`: M3-13. The checklist never uses it.
+- **Tests first:** three document checks and two added. Record each result in `tasks/M2-67/todo.md`.
+  - Check: each step names its expected observation and what to record.
+  - Check: no step targets this checkout, a real `~/.claude` file, or the default data directory. Read every hit of the grep under Verify: a warning may name them, an instruction may not.
+  - Check: a table in the file maps every clause of the spec's first Milestone 2 acceptance criterion (spec line 490) to an item. The clauses are install and card creation, token and cost updates from the transcript, and a risky call held until Approve or Deny.
+  - Added check: every `signalbox` command and flag in the file exists in the `internal/cli` command table.
+  - Added check: the file holds no secret, token, email address, or personal path, and every relative link resolves.
+- **Acceptance:**
+  - The file exists, and every step has an expected observation and a record line.
+  - Step 1 is the pre-run guard, and the file says to stop when it fails.
+  - The clause table covers all three clauses of spec line 490, and each row points to a numbered item.
+  - The uninstall item compares a checksum taken before install with one taken after uninstall.
+  - The results template records the CLI version. A failed item asks for a note and the evidence path.
+  - The last section says that the live contract check is opt-in, is run by a person, and never runs in CI.
+  - The five checks have recorded results, and `make ci` passes. The diff holds this file and the task notes only.
+- **Verify:** from the repository root.
+  - `grep -n -E '~/\.claude|~/\.signalbox|4310|--global|--bare' docs/manual/claude-code-validation.md`
+  - `make ci`
+- **Covers:** RB-202, RB-203
+- **Resolves:**
+  - V1-18: this task's part is criterion C, the person-run checklist in a fixture repository with evidence and clean-up. Criteria A and B are the installer tests (M2-55 to M2-57) and the replay (M2-60).
+  - V4-01: this task's part is the opt-in live contract check, run by a person on each CLI upgrade and never in CI.
+  - V4-14: this task's part is the pre-run guard, and the rule that the daemon uses a non-default port and a temporary data directory.
+- **Decisions:**
+  - D-16: `init-claude` writes only with `--write --repo`; a person runs the live check; no agent or CI step starts the `claude` CLI.
+- **Size:** S, rated by effort: no production code and no tests, about 150 lines of Markdown.
+- **New dependencies:** none
+
+### M2-68 · Gate: run the Claude Code validation and the release review
+
+- **Goal:** A person proves Signalbox against a real Claude Code session, and the owner decides whether V1 is done; the standing approval covers neither step.
+- **Risk:** routine. A person runs the product in a fixture repository and reviews evidence. No code or data changes.
+  - The optional `AGENTS.md` edit is agent policy. It happens only on the owner's explicit request, which the standing approval does not give.
+- **Depends on:** M0-43, M1-47, M2-23, M2-34, M2-35, M2-36, M2-37, M2-38, M2-50, M2-52, M2-59, M2-61, M2-63, M2-64, M2-65, M2-66, M2-67, M2-70, M2-71
+- **Unblocks:** M3-01, M3-02, M3-05, M3-07, M3-08, M3-09, M3-10, M3-11, M3-12, M3-13, M3-14
+- **Parallel:** no. If the owner requests the edit, it touches a single-writer file: `AGENTS.md` (writers: M0-16, then M0-43 or M2-68 on request only).
+- **Scope:**
+  - Step 1, a person with an authenticated Claude Code CLI (the owner, or someone the owner names): run `docs/manual/claude-code-validation.md` in a fixture repository outside this checkout. Fill in its results template with the CLI version. The filled-in file is `docs/manual/claude-code-validation-results.md`.
+  - Step 2, the owner: repeat the screen-reader checklist in `docs/manual/accessibility-checklist.md` on the Inbox, the action bar, and the stop dialog.
+  - Step 3, the owner: review the evidence for each of the eight M2 exit criteria (plan section 7), with the list of events that could not be recorded (M2-42) and the lines still marked `[~]`, such as the hosted runs of M2-65. Review the deferred list (plan section 9) and the never-claim check of M2-66. Then decide whether V1 is done, and say whether the standing approval reaches the splits and specs of M3.
+  - Step 4, the owner: close the two manual rows of the platform table of M2-66, WSL2 and a real SSH port-forward to a headless host. The owner, or a person the owner names who has such a machine, follows the page, and the dated result is recorded. If nobody has one, the row stays "not verified" and the guide keeps that wording.
+  - Step 5, the owner: request explicitly, or decline, the `AGENTS.md` update for the data-loss paths that now exist (database location, backup and restore, `init-claude`). If requested, an agent applies exactly the requested text on the branch below, in a commit of its own, and changes nothing else in the file.
+  - The agent's part: before the gate, list one evidence link per exit criterion in `tasks/M2-68/todo.md`. After each step, record the outcome in `tasks/v1-plan/todo.md` with the date and the person's words, and update the two platform rows. No agent performs a step, and no agent message counts as an approval.
+  - Branch: `docs/gate-v1-review`. It holds the record, the filled-in results, the two platform rows, and the `AGENTS.md` edit only if the owner requests it.
+- **Out of scope:**
+  - Tagging or publishing a release: outside this plan. It needs the owner's separate word.
+  - Pushing, opening a pull request, and merging into `main`: each needs the owner's word, which the standing approval does not give.
+  - Fixing a failed item: each one gets a follow-up task under the next free id before V1 is called done. This gate holds no code.
+  - Re-recording fixtures on a new CLI version: the opt-in section of M2-67, as its own task.
+  - Branch protection for the `cross` check: the owner's setting, as at M0-43.
+  - M3 epics: each is split and approved before it starts, and none starts before the V1 decision is recorded, unless the owner names the epic.
+- **Tests first:** five checks and three added. An agent runs them after the person's steps and records each result.
+  - Check: every checklist item has a recorded result and the CLI version.
+  - Check: each M2 exit criterion has a link to its evidence.
+  - Check: the `AGENTS.md` decision is recorded in the owner's words.
+  - Check: any failed item has a follow-up task before V1 is called done.
+  - Check: the WSL2 row and the SSH port-forward row of the platform table each hold a dated result with the name of who ran it, or the words "not verified".
+  - Added check (V4-14): the checklist's pre-run guard passed before the session started. The fixture was not this checkout, and this checkout's settings files held no Signalbox product hook.
+  - Added check: the record holds the owner's answer on whether the standing approval reaches M3.
+  - Added check: after the run, `git status --porcelain` in this checkout shows no settings change, and the person confirms that no real `~/.claude` file was a target.
+- **Acceptance:**
+  - What the standing approval covers: the agent's local commit of the record, and none of the five steps. The validation run needs a person at the keyboard with their own credentials. The V1 decision and the `AGENTS.md` request need the owner's own words. `tasks/v1-plan/todo.md` keeps a Needs decision note until the gate is done.
+  - `tasks/v1-plan/todo.md` holds, with dates: who ran the validation, the CLI version, and a result per checklist item. It also holds the screen-reader result and, in the owner's words, the V1 decision, the `AGENTS.md` decision and the answer on M3.
+  - `tasks/M2-68/todo.md` lists eight evidence links, one per M2 exit criterion. Criteria 1 to 6 link test names or the measurements file, criterion 7 the last green `make ci` run, and criterion 8 the gate record.
+  - Every failed item has a follow-up task id in the checklist of `tasks/v1-plan/todo.md`. A not-run item has one too, or the owner's recorded acceptance of the gap.
+  - The WSL2 and SSH rows hold a dated result and a name, or "not verified".
+  - If the edit was requested, the diff of `AGENTS.md` on `docs/gate-v1-review` holds exactly the requested text, and each command or path it names exists. If it was declined, `AGENTS.md` is unchanged.
+  - The line for M2-68 in `tasks/v1-plan/todo.md` is ticked only after the owner's V1 decision is recorded.
+- **Verify:** a person performs the gate. An agent then runs, from the repository root:
+  - `grep -n "M2-68" tasks/v1-plan/todo.md`
+  - `grep -n -i "not verified" docs/operator/platforms-and-remote-access.md`
+  - `git diff --stat develop -- AGENTS.md CLAUDE.md .claude` (the requested lines only, or nothing)
+  - `make ci` on the commit the owner reviewed
+- **Covers:** RA-017, RB-184, RB-202, RB-203, RB-204
+- **Resolves:**
+  - V1-18: this gate's part is that a person runs criterion C and the evidence is recorded. Agents never start the session.
+  - V4-12: this gate's part is the later `AGENTS.md` Project-section update for the data-loss paths, as an explicit, owner-requested task.
+- **Decisions:**
+  - D-01: gated milestones; the owner merges and decides when a milestone is done.
+  - D-16: a person runs the live Claude Code check; no agent or CI step starts the `claude` CLI.
+- **Size:** M, rated by effort, with no production code and no tests. The effort is the person's: one validation run, one screen-reader pass, the evidence review, and up to two platform runs. The agent's diff is small: the record, the results file, two table rows, and the requested `AGENTS.md` lines.
+- **New dependencies:** none
