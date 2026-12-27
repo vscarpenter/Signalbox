@@ -125,8 +125,10 @@ func TestShellStrings(t *testing.T) {
 			behind = `\' bc'\''d ` + command + `' x`
 			checkText(t, front+`a`+behind, front+`a`+behind, nil)
 		}
-		// Without a command the apostrophe is a part of the value.
+		// Without a command the apostrophe is a part of the value, and the last
+		// one ends it if no closing quote stands behind it.
 		checkText(t, front+`a\' bc'\''d' x`, front+Marker+`' x`, one)
+		checkText(t, front+`a\'bcdefg\'\'' x`, front+Marker+`'\'' x`, one)
 	})
 }
 
