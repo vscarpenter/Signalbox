@@ -38,6 +38,7 @@ func TestProbeAnswer(t *testing.T) {
 			hosts(accountJSON("success", false, "somebody")): KindUnreadable,
 			hosts("null"):  KindUnreadable,
 			`{"hosts":[]}`: KindUnreadable, `{"hosts":null}`: KindUnreadable,
+			`{"hosts":{"github.com":null}}`:                                                               KindUnreadable,
 			`{"hosts":{"github.com":{"state":"success"}}}`:                                                KindUnreadable,
 			`{"hosts":{"github.com":[{"state":"success","active":true,"login":7}]}}`:                      KindUnreadable,
 			`{"hosts":{"github.com":[],"github.com":[` + accountJSON("success", true, "somebody") + `]}}`: KindUnreadable,
@@ -48,6 +49,14 @@ func TestProbeAnswer(t *testing.T) {
 			if errors.Is(err, context.DeadlineExceeded) != (want == KindFailed) {
 				t.Errorf("%s: error = %v; only a timeout has context.DeadlineExceeded in its chain", output, err)
 			}
+		}
+	})
+	t.Run("should_report_absent_when_there_is_no_gh_and_no_identity", func(t *testing.T) {
+		r := stubRunner(nil)
+		r.find = func() (string, error) { return "", &proc.Error{Method: "gh", Kind: proc.KindToolMissing} }
+		got, err := r.Probe(t.Context(), Identity{})
+		if want := (Status{State: StateAbsent}); got != want || err != nil {
+			t.Errorf("probe = %+v, %v; want %+v", got, err, want)
 		}
 	})
 	t.Run("should_report_absent_when_gh_goes_away_before_it_starts", func(t *testing.T) {

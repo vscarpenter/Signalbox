@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -196,6 +197,22 @@ func TestSpec(t *testing.T) {
 	})
 }
 
+func TestExitCodeOfAnswer(t *testing.T) {
+	t.Run("should_give_the_exit_code_to_the_reader_when_gh_has_ended", func(t *testing.T) {
+		for _, want := range []int{0, 1, -1} {
+			got := 7
+			err := printing(fakegh.Answer{Stdout: "{}", ExitCode: want}).call(t.Context(), "api", identity(t), nil,
+				func(answer []byte, exitCode int) error {
+					got = exitCode
+					return nil
+				})
+			if got != want || err != nil {
+				t.Errorf("exit code = %d, %v; want %d", got, err, want)
+			}
+		}
+	})
+}
+
 func TestAnswer(t *testing.T) {
 	eachMethod(t, "should_return_typed_error_when_output_is_truncated_or_not_json", func(t *testing.T, m method) {
 		for _, output := range []string{
@@ -219,6 +236,24 @@ func TestAnswer(t *testing.T) {
 				t.Errorf("error = %v, want one with the kind %q in its chain", err, kind)
 			}
 		}
+	})
+	eachMethod(t, "should_read_the_answer_when_a_signal_ended_gh", func(t *testing.T, m method) {
+		endedBySignal := func(output string) *Runner {
+			return stubRunner(func(spec proc.Spec) (proc.Result, error) {
+				return proc.Result{ExitCode: -1, Stdout: []byte(output)},
+					&proc.Error{Method: spec.Method, Kind: proc.KindExitCode, ExitCode: -1, Signal: syscall.SIGTERM}
+			})
+		}
+		want, err := m.call(t.Context(), printing(fakegh.Answer{Stdout: m.healthy}), identity(t))
+		if err != nil {
+			t.Fatalf("read the good answer: %v", err)
+		}
+		if got, err := m.call(t.Context(), endedBySignal(m.healthy), identity(t)); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("answer = %+v, %v; want %+v", got, err, want)
+		}
+		got, err := m.call(t.Context(), endedBySignal(m.healthy[:len(m.healthy)/2]), identity(t))
+		checkKind(t, err, KindFailed)
+		checkZero(t, got)
 	})
 	eachMethod(t, "should_return_an_error_when_a_member_is_missing", func(t *testing.T, m method) {
 		for _, member := range m.members {

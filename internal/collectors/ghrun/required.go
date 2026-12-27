@@ -64,7 +64,7 @@ func (r *Runner) RequiredChecks(ctx context.Context, repo Identity, numbers []in
 	}
 
 	var answer RequiredAnswer
-	err := r.call(ctx, method, repo, args, func(output []byte) error {
+	err := r.call(ctx, method, repo, args, func(output []byte, _ int) error {
 		header, body, err := splitHeader(output)
 		if err != nil {
 			return err

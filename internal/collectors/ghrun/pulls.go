@@ -62,6 +62,8 @@ type Account struct {
 // OpenPullRequest is an entry of the open list.
 type OpenPullRequest struct {
 	PullRequest
+	// Checks has at most 100 entries, because gh asks GitHub for no more. A list
+	// of 100 can be a cut one, and nothing else says so.
 	Checks []Check `json:"statusCheckRollup"`
 }
 
@@ -87,7 +89,8 @@ type PullRequestDetail struct {
 	MergedAt time.Time        `json:"mergedAt"` // zero unless it was merged
 	MergedBy Account          `json:"mergedBy"`
 	ClosedAt time.Time        `json:"closedAt"` // zero while it is open
-	Checks   []Check          `json:"statusCheckRollup"`
+	// Checks can be a cut list, as in OpenPullRequest.
+	Checks []Check `json:"statusCheckRollup"`
 }
 
 // PullRequestState is a state as GitHub names it.
@@ -197,7 +200,7 @@ func (i Identity) flag() string { return "--repo=" + i.host + "/" + i.owner + "/
 func (r *Runner) OpenPullRequests(ctx context.Context, repo Identity) (list []OpenPullRequest, err error) {
 	args := []string{"pr", "list", repo.flag(), "--state=open",
 		"--limit=" + strconv.Itoa(r.options.OpenListLimit), "--json=" + openFields}
-	err = r.call(ctx, "pr list", repo, args, func(answer []byte) (err error) {
+	err = r.call(ctx, "pr list", repo, args, func(answer []byte, _ int) (err error) {
 		list, err = decodeList[OpenPullRequest](answer, openFields)
 		return err
 	})
@@ -210,7 +213,7 @@ func (r *Runner) OpenPullRequests(ctx context.Context, repo Identity) (list []Op
 func (r *Runner) MergedPullRequests(ctx context.Context, repo Identity) (list []MergedPullRequest, err error) {
 	args := []string{"pr", "list", repo.flag(), "--state=merged", "--search=sort:updated-desc",
 		"--limit=" + strconv.Itoa(r.options.MergedListLimit), "--json=" + mergedFields}
-	err = r.call(ctx, "pr list", repo, args, func(answer []byte) (err error) {
+	err = r.call(ctx, "pr list", repo, args, func(answer []byte, _ int) (err error) {
 		list, err = decodeList[MergedPullRequest](answer, mergedFields)
 		return err
 	})
@@ -225,7 +228,7 @@ func (r *Runner) PullRequest(ctx context.Context, repo Identity, number int) (Pu
 	}
 	args := []string{"pr", "view", strconv.Itoa(number), repo.flag(), "--json=" + detailFields}
 	var pull PullRequestDetail
-	err := r.call(ctx, method, repo, args, func(answer []byte) (err error) {
+	err := r.call(ctx, method, repo, args, func(answer []byte, _ int) (err error) {
 		pull, err = decodePull[PullRequestDetail](answer, detailFields)
 		if err == nil && pull.Number != number {
 			err = errors.New("the answer is about another pull request")
