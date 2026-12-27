@@ -114,8 +114,9 @@ From the repository root:
 
 M1-51 brings back `run.go`, `wait.go`, `pool.go`, `backoff.go` and their tests. Its branch starts at the last commit of
 this one and reverts the commit that removed them. This section is its part of the spec. The review read it at `5ac47f0`.
-These rows changed after that: Kill, The group and `WaitDelay`; `setsid`, the failing `waitid`, the stopped child and macOS
-among the edge cases; choice 6. The verification read them, and once more what changed because of it. The section uses
+These rows changed after that, beside small cuts: Kill, The group and `WaitDelay`; `setsid`, the empty group, the failing
+`waitid`, the stopped child and macOS among the edge cases; choice 6. The verification read them, and once more what changed
+because of it. The section uses
 the numbers of the sections above.
 
 ### Inputs and outputs
@@ -166,7 +167,7 @@ M1-15, M1-16 and M1-22 are the first callers.
 | The child does not end on SIGKILL (blocked inside the kernel, such as on a dead disk) | Known limit: `Run` waits for it, and its place stays taken. The other pools go on. |
 | The daemon itself is killed | Known limit: a running child goes on until it ends by itself. |
 | The group is empty when it is killed | The child has ended but is not collected yet, so the id is still taken and the kill ends nobody. |
-| `waitid` fails | The system then has no such child any more, and its id may belong to somebody else. So the group gets no kill from then on, at a later deadline either. The child itself still gets one then, through `os.Process`, which knows whether the child was collected. `Cmd.Wait` decides about the call. It should not happen: nothing else in the daemon collects a child. |
+| `waitid` fails | The system then has no such child any more, and its id may belong to somebody else. So the group gets no kill from then on, at a later deadline either. The child itself still gets one then, through `os.Process`, or the call could run past its deadline. On Linux `os.Process` knows whether the child was collected. Known limit: on macOS it can miss that for a moment (Go issue 13987), and the kill can hit another process. `Cmd.Wait` decides about the call. It should not happen: nothing else in the daemon collects a child. |
 | The child is stopped, as by SIGSTOP | It has not ended. The call goes on until it does, or until the deadline. |
 | macOS lets `waitid` return for a child that was only stopped | macOS 10.12 did so (Go issue 19314). The answer names the reason, and the wrapper asks again after 100 ms. This part is built and vetted for macOS and never ran there. |
 | A zero byte in an argument or a value | Not started |

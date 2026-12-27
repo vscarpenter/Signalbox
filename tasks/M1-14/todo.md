@@ -169,7 +169,8 @@ M1-51 at `7292335`. Verdict: pass, with nothing blocking, nothing important and 
 trial merges onto `develop` at `3d6abcf` are clean, and `make ci` and `make test-nocgo` pass there. One claim stays
 unverified: what Apple's kernel source says, because the verifier downloads nothing. After it, only section 10 of
 `spec.md` and this file changed here. The same agent read these changes at `44f98cb` and found two rows and one list in
-section 10 that said too much or too little. They are corrected; M1-51 has the account.
+section 10 that said too much or too little. A third reading, at `b53270c`, found one sentence that is untrue on macOS and one
+more row for the list. All are corrected; M1-51 has the account.
 
 ## Open decisions
 
