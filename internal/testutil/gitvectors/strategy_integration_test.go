@@ -194,9 +194,15 @@ func TestOperatorPrograms(t *testing.T) {
 				t.Parallel()
 				r := v.Plant(t)
 				_, o := observe(t, r, s)
-				// The table says which commands start it. That can differ in another git.
 				if got, want := len(o.fired) != 0, r.Live(); got != want {
 					t.Errorf("the collector started %q, want the program of the operator: %t", o.fired, want)
+				}
+				// Which commands start it can differ in another git. None of them may run
+				// in the repository of the user, where it would start a filter of that too.
+				for _, started := range o.fired {
+					if !strings.HasPrefix(started, "A") {
+						t.Errorf("%s started in place, want it only in the shadow directory", started)
+					}
 				}
 				t.Log(o)
 			})

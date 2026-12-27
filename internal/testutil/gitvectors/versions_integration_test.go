@@ -29,23 +29,35 @@ type traits struct {
 	knowsConfiguredHooks bool
 }
 
-// versions has what each version did that the suite has run on.
+// versions has what each version did that the suite has run on. 2.45.1 is the
+// oldest one that the daemon accepts. The tests accept a start or a new object
+// only from a version that says so here, so that somebody has looked at it.
 var versions = map[string]traits{
 	"2.45.0": {ignoresNoLazyFetch: true, buildsTrees: true},
+	"2.45.1": {buildsTrees: true},
 	"2.56.1": {knowsConfiguredHooks: true},
 }
 
 // expect returns what the tests expect of a version that did this, and a
-// complaint when they have to fail because it did.
+// complaint when they have to fail because it did. An untried version is
+// expected to be safe, whatever it did.
 func expect(version string, did traits) (want traits, complaint string) {
 	want, known := versions[version]
 	if !known {
-		return did, ""
+		want = traits{knowsConfiguredHooks: did.knowsConfiguredHooks}
 	}
-	if did != want {
-		complaint = fmt.Sprintf("git %s does %+v, want %+v", version, did, want)
+	switch {
+	case did == want:
+		return want, ""
+	case known:
+		return want, fmt.Sprintf("git %s does %+v, want %+v as in the table of versions", version, did, want)
+	default:
+		return want, fmt.Sprintf("git %s has not been tried before and is not safe: it does %+v. With "+
+			"ignoresNoLazyFetch a repository can start a program through A and D, see TestLazyFetch, and with "+
+			"buildsTrees git writes into the repository, see TestSparseIndex. Decide whether the daemon may accept "+
+			"this version, write that into ADR-0014, and only then add the version to the table of versions in "+
+			"versions_integration_test.go", version, did)
 	}
-	return want, complaint
 }
 
 var probe struct {
@@ -128,7 +140,7 @@ func TestLazyFetch(t *testing.T) {
 				r := v.Plant(t)
 				c, o := observe(t, r, s)
 				t.Log(o)
-				checkFetches(t, o, lazyRows(s, id, thisGit(t)))
+				checkFetches(t, o, lazyRows(s, id, thisGit(t)), id == sparseFetch && thisGit(t).buildsTrees)
 				o.fired, o.changes = nil, nil
 				failures := s.missing
 				if s.guarded && thisGit(t).ignoresNoLazyFetch {
@@ -143,7 +155,8 @@ func TestLazyFetch(t *testing.T) {
 
 // checkFetches fails the test when other commands than those in want started a
 // program, or when the repository changed in another way than a fetch changes it.
-func checkFetches(t *testing.T, o outcome, want []string) {
+// Only the trees of a sparse index may be new among the objects.
+func checkFetches(t *testing.T, o outcome, want []string, mayWrite bool) {
 	t.Helper()
 	var changes []gitvectors.Change
 	if len(want) != 0 {
@@ -152,7 +165,10 @@ func checkFetches(t *testing.T, o outcome, want []string) {
 			{Path: "repo/.git/config", What: gitvectors.Rewritten},
 		}
 	}
-	_, got := splitObjects(o.changes)
+	objects, got := splitObjects(o.changes)
+	if len(objects) != 0 && !mayWrite {
+		t.Errorf("the collector changed the objects %q, want none", objects)
+	}
 	if !slices.Equal(o.fired, want) || !slices.Equal(got, changes) {
 		t.Errorf("the collector started %q and changed %q, want %q and %q", o.fired, got, want, changes)
 	}
@@ -226,8 +242,9 @@ func TestSparseIndex(t *testing.T) {
 			c, o := observe(t, r, s)
 			t.Log(o)
 			objects, others := splitObjects(o.changes)
-			if got, want := addsObject(objects), thisGit(t).buildsTrees; got != want {
-				t.Errorf("the collector changed the objects %q, want a new one among them: %t", objects, want)
+			builds := thisGit(t).buildsTrees
+			if addsObject(objects) != builds || !builds && len(objects) != 0 {
+				t.Errorf("the collector changed the objects %q, want a new one among them: %t", objects, builds)
 			}
 			o.changes = others
 			checkClean(t, c, o)
