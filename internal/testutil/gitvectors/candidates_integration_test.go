@@ -59,15 +59,16 @@ func (c *collector) shadow(w *worktree) string {
 	return filepath.Join(c.data, fmt.Sprintf("%x", sha256.Sum256([]byte(w.root))))
 }
 
-// inShadow runs git in the shadow directory of a worktree, with the two inert
-// settings that A8 copies from the repository.
+// inShadow runs git with the shadow directory of a worktree, and with the two
+// inert settings that A8 copies from the repository. The working directory is the
+// worktree, or diff-tree would not find its file .gitattributes.
 func (c *collector) inShadow(row string, w *worktree, args ...string) []byte {
 	c.t.Helper()
 	dir := c.shadow(w)
 	env := proc.GitEnv{
 		CeilingDirectories: filepath.Dir(w.root), Dir: dir, WorkTree: w.root, IndexFile: filepath.Join(dir, "index"),
 	}
-	return c.run(row, dir, env, slices.Concat(globalFlags, w.copied, args)...)
+	return c.run(row, w.root, env, slices.Concat(globalFlags, w.copied, args)...)
 }
 
 func openShadow(c *collector, w *worktree) {
