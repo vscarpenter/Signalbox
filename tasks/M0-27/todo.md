@@ -38,10 +38,13 @@ are replaced before anything is stored, streamed or logged, while SHAs, ids and 
 - [x] Record the branch and `git status`; write this file
 - [x] Spec, committed alone (`b6f96a2`)
 - [x] Stub, corpus and tests; red run
-- [x] Patterns, passes, walker, bounded walk; green run
+- [x] Patterns and passes; green run
 - [x] Fuzz run of 60 seconds; the corpus test with a case removed; the scan for literals
 - [x] Compare with two other implementations; break rules on purpose
-- [x] Project checks and notes
+- [x] Independent review and its fixes
+- [x] Move the JSON walker to M0-49; run everything on what is left
+- [ ] Verification by an agent that wrote no part of it
+- [ ] Merge into the local `develop`, directly followed by M0-49, then one push
 
 ## Acceptance criteria
 
@@ -55,56 +58,53 @@ One, not confirmed by the owner. It is in `tasks/M0-27/spec.md`, section 5, "Cho
 ## Red run
 
 Go 1.27.5 on linux/amd64. `go test -count=1 ./internal/redact/` against a stub that compiles and returns its input,
-exit 1. 34 of the 38 named tests and all 54 seeds of `FuzzRedact` failed on their assertions. For example:
+exit 1, before the split. Of the 21 named tests that are here now, 15 failed on their assertions, and so did all 54 seeds of
+`FuzzRedact`. For example:
 
 - `should_redact_multi_line_private_key_block_when_embedded_in_tool_output`: `the filtered text of 295 bytes is not the
   expected one of 69 bytes`
-- `should_filter_a_bounded_part_when_a_tool_input_is_megabytes_long`: `truncated false, counts map[], want true and
-  map[sk_key:2]`
 - `should_judge_a_chain_of_names_once_when_no_value_is_replaced`: `0 values judged and 0 replaced, want 1 and 0`
 
-The other four say that something stays, so a stub that changes nothing passes them:
-`should_not_redact_when_text_only_resembles_a_prefix`, `should_change_nothing_when_a_filtered_document_is_walked_again`,
-`should_keep_command_substitution_visible_when_it_is_assigned_to_a_secret_like_name` and
-`should_equal_the_unbounded_walk_when_a_tool_input_is_small`. They failed against a second stub, which returns the
-marker for every text and puts a space in front of every document. For example: `the filtered text of 10 bytes is not the
-expected one of 40 bytes`.
+Two say that something stays, so a stub that changes nothing passes them:
+`should_not_redact_when_text_only_resembles_a_prefix` and
+`should_keep_command_substitution_visible_when_it_is_assigned_to_a_secret_like_name`. They failed against a second stub,
+which returns the marker for every text.
 
-Three tests were added after the code, when changes to it went unnoticed (see "Rules broken on purpose"):
+Three were added after the code, when changes to it went unnoticed (see "Rules broken on purpose"):
 `should_replace_the_secret_when_it_has_just_what_the_pattern_asks_for`,
 `should_leave_the_text_when_one_part_of_the_pattern_is_missing` and
 `should_find_the_name_when_it_has_another_form_of_its_letters`. They were green from the start; each fails against the
 changes that it was written for.
 
+The last one came with the review: `should_panic_when_new_did_not_make_the_redactor` failed on the code before the fix with
+`a zero Redactor: panic "", want one that names redact.New`, and the same for a nil one.
+
 ## Green run
 
-- `go test -count=1 ./internal/redact/`, exit 0, and `go test -race -count=1 ./internal/redact/...`, exit 0. Every
-  statement is covered.
-- `go test -fuzz=FuzzRedact -fuzztime=60s ./internal/redact/`, exit 0: `elapsed: 1m1s, execs: 47475`, `PASS`. Go spends
-  much of such a run on making new inputs shorter, and counts no executions meanwhile.
-- The same for 300 seconds with `-fuzzminimizetime=10x`, exit 0: `elapsed: 5m0s, execs: 969116`, `PASS`. No failing
-  input was saved.
+At `3437184`, the package without the walker:
 
-Each fuzzed text is filtered as a text and in a document, twice each, and compared with a filter without the shortcuts.
+- `go test -race -count=1 ./internal/redact/...`, exit 0. Every statement is covered.
+- `go test -fuzz=FuzzRedact -fuzztime=60s ./internal/redact/`, exit 0: `elapsed: 1m1s, execs: 46444`, `PASS`. Go spends
+  much of such a run on making new inputs shorter, and counts no executions meanwhile.
+
+Before the review, 300 seconds with `-fuzzminimizetime=10x` also passed, with 969,116 executions. The target had the walk of
+a document in it then. No failing input was saved in any run.
+
+Each fuzzed text is filtered twice, and compared with a filter without the shortcuts.
 
 ## Other checks
 
 - The corpus test, in a copy: without the positive case of `jwt` it fails with `kind jwt: positive case false, negative
-  case true, want both`, and it also fails when the negative case is removed.
-- The scan of the card for token-shaped literals prints nothing.
+  case true, want both`. It also fails when the negative case is removed (run before the review).
+- The scan of the card for token-shaped literals prints nothing, for the package and for this folder.
 - `go list -deps ./internal/redact` names the standard library and this package. No dependency is added.
-- In a scratch program: the 14 patterns, their kinds and their order are the rows of the table in section 9.4, read from
-  the file, and the name list is the one there. 60,000 built texts gave the text and the counts of the two programs that
-  M0-14 and its verifier wrote for section 9. 15,000 built tool inputs, 297 of them cut, gave the copy of the walker of
-  M0-14. One difference was seen before and taken out of the comparison: that walker writes a carriage return as `\r`,
-  this one as `\u000d`, as the text of section 9.5 says.
+- No name in the package is unused. The same check finds `Report.merge` in a copy that has it without the walker.
+- In a scratch program, before the review: the 14 patterns, their kinds and their order are the rows of the table in section
+  9.4, read from the file, and the name list is the one there. 60,000 built texts gave the text and the counts of the two
+  programs that M0-14 and its verifier wrote for section 9. The patterns and the search have not changed since.
 - Cost at 131072 bytes, 33 shapes of text: none took more than the 2.1 s of section 9.2. The slowest took 1.8 s: URLs with a
-  password of one character, then passes that run out.
-- Cost of a tool input of 26 MiB, corrected after the review: 2.7 s at most. That is a first value which is the slowest text
-  found (2.2 s) and an array of numbers behind the bound (0.4 s), which the walker reads to find out whether the document is
-  malformed. The 0.45 s that stood here was measured without such a value in front. A member name of 26 MiB, all of it raw
-  refused characters, took 1.3 s, and 3.9 s behind that value. Since the fix of R-6 it takes 0.2 s and 2.5 s. Each number is
-  the best of three runs, while other tasks used the machine.
+  password of one character, then passes that run out. While other tasks used the machine it took 2.0 to 2.3 s. The time for
+  a whole tool input, corrected after the review, is with M0-49.
 
 ### The patterns against the documents of the issuers
 
@@ -118,33 +118,32 @@ Section 15 of the security baseline leaves this to M0-27. Read on 2026-12-27; no
 
 ### Rules broken on purpose
 
-A script outside the repository made one change at a time in a copy: 143 changes to the patterns, the search, the passes,
-the walker and the limits. The first round found 35 that no test noticed, most of them lengths and character classes, and
-two that showed code without an effect, which was removed. The tests named above, and more cases in the older ones, now
-catch them. In the last round 138 fail a test, one does not compile, and four pass because they change no result:
+A script outside the repository made one change at a time in a copy. Before the review, the first round found changes that no
+test noticed, most of them lengths and character classes. The tests named above, and more cases in the older ones, now catch
+them. On the package without the walker, with its own tests alone, 87 of 89 changes to the patterns, the search and the passes
+fail a test. Two pass because they change no result:
 
 - the search goes on one character earlier, at the `=` in front of the last name;
-- behind a marker that stays, the search goes on at its end, not at its start: no match begins inside it;
-- an object under a typed name starts as typed: each name in it sets that anew;
-- the window for a marker at the cut is one character wider: a marker that begins at the cut is not inside it.
+- behind a marker that stays, the search goes on at its end, not at its start: no match begins inside it.
 
-The unchanged control passed.
+The unchanged control passed. Without the check of R-7, or with only one half of its condition, a test fails as well.
 
 ### Project checks
 
-All exit 0: `gofmt -l cmd internal tools` (prints nothing), `go vet ./...`, `go build ./...`,
+At `3437184`, all exit 0: `gofmt -l cmd internal tools` (prints nothing), `go vet ./...`, `go build ./...`,
 `go test -race -count=1 ./...`, `CGO_ENABLED=0 go build -o /dev/null ./cmd/signalbox`, `go mod tidy -diff`,
 `make fmt-check`, `make vet`, `make test`, `make test-nocgo`.
 
 ## Review
 
 An independent agent reviewed `21f11be` on 2026-12-27 and found no blocking fault: four important points and four minor ones.
-The fixer reproduced each one in a scratch clone before changing anything.
+The fixer reproduced each one in a scratch clone before changing anything. The fixes were made on the whole package, before
+the split. R-1, R-4 and R-6 are about code that is now in M0-49.
 
 | Finding | Severity | Action | Evidence |
 | --- | --- | --- | --- |
 | R-1: no test sees when the 4096-byte tail is measured on the unfiltered part | important | fixed: a second case in `should_leave_no_half_secret_when_the_bound_cuts_a_value` | The code was right, so the case was green from the start. With the length of the unfiltered part, every older test passes and the new case fails. |
-| R-2: part 1 does not stand alone | important | fixed: `Report.merge`, the walks of the concurrency test and a fuzz target `FuzzJSON` stand beside the walker. The split follows (deviation 1). | The tests of the plain filter use nothing of the walker. |
+| R-2: part 1 does not stand alone | important | fixed: `Report.merge`, the walks of the concurrency test and a fuzz target `FuzzJSON` stand beside the walker. Then the split (deviation 1). | The tests of the plain filter use nothing of the walker. |
 | R-3: a value in escaped quotes stays | important | deferred to M0-50 | Six forms with escaped quotes and two with a backslash behind the value stay with an empty report. |
 | R-4: strings in an array under a secret-like name stay | important | deferred to M0-50 | The array, the members of an object, and the pair of name and value stay. |
 | R-5: a match takes the name of the next assignment | minor | deferred to M0-50 | Both forms stay. The two controls, with a space and with an unquoted value, are hidden. |
@@ -154,27 +153,27 @@ The fixer reproduced each one in a scratch clone before changing anything.
 
 The four deferred points change approved rules. Their forms are under "For the security baseline".
 
-Eight changes to the fixes, one at a time in a copy: seven fail a test. The one that passes lets the loop stop two bytes
-earlier, where the end of a marker still fits.
-
-The whole package after the fixes, at `4852db3`: every check under "Project checks" and the scan exit 0, every statement is
-covered, and nothing but the standard library is used. `FuzzRedact` ran for 60 seconds, exit 0, 39,154 executions, and
-`FuzzJSON` for 60 seconds, exit 0, 95,466 executions.
+The whole package with the fixes, at `4852db3`, passed every project check. `FuzzRedact` and `FuzzJSON` ran for 60 seconds
+each and found nothing.
 
 ## Deviations
 
 1. Size, and a split. The package had 587 lines of production code by `wc -l` in four files, over the limit of 400. The
    card names the split point: the JSON walker with its tests and the fuzz test move to a follow-up task. That is M0-49, on a
    branch stacked on this one. One commit here removes `json.go`, `toolinput.go`, their tests and two sentences about
-   documents in the comments of `redact.go`. It changes nothing else, and M0-49 starts by reverting it. A fuzz target for plain text stays here, so that each part has one. The orchestrating session
-   merges both into the local `develop`, one directly after the other, and pushes once. So no pushed state lacks the walker.
+   documents in the comments of `redact.go`. It is `3437184`. It changes nothing else, and M0-49 starts by reverting it. A
+   fuzz target for plain text stays here, so that each part has one. The orchestrating session merges both into the local
+   `develop`, one directly after the other, and pushes once. So no pushed state lacks the walker.
 2. A shortcut that section 9.2 of the security baseline does not name: after an unquoted value that stays, the search goes
    on at the last name in it. Without it `token=` repeated to 32 KiB took 5 to 6 s, four times as long for each doubling;
    with it 131072 bytes take 0.15 s. Text and counts are the same (criterion 15).
-3. Under the race detector some tests take longer than 100 ms, the longest 0.7 s, because the limit of 131072 bytes is
-   tested at its real size. Without it none does.
-4. In the fuzz target a line feed stands between the fuzzed text and an assignment, not any separator. The reason is the
-   first point of the next section.
+3. Under the race detector the comparison with the filter without shortcuts takes 0.8 s, over the 100 ms for a unit test,
+   because that filter runs every pattern in every pass. Without the detector no test takes longer than 100 ms.
+4. In the fuzz target a line feed stands between the fuzzed text and an assignment, not any separator. The reason is point 3
+   of the next section.
+
+Size now, by `wc -l`: 287 lines of production code (`redact.go` 118, `patterns.go` 169) and 698 lines of tests. M0-49 has 300
+(`json.go` 245, `toolinput.go` 55) and 388.
 
 ## For the security baseline
 
@@ -227,8 +226,8 @@ text in this file looks like a secret. "Value" is a value of ten letters and dig
    found needs this shortcut.
 
 Not findings of the review, and for M0-50 to look at as well: the prefixes `ABIA` and `ACCA` (see "The patterns against the
-documents of the issuers"), and the 2.1 s that section 9.7 has for the slowest payload of 26 MiB. Here it took up to 2.7 s
-(see "Other checks"). M2-39 sets a time limit from that number.
+documents of the issuers"), and the 2.1 s that section 9.7 has for the slowest payload of 26 MiB. Here it took up to 2.7 s,
+while other tasks used the machine. M2-39 sets a time limit from that number.
 
 ## For the tasks that use the package
 
@@ -239,10 +238,14 @@ documents of the issuers"), and the 2.1 s that section 9.7 has for the slowest p
 
 ## Resuming From Here
 
-- Last verified state: 2026-12-27, branch `feat/redaction`, on top of `b6f96a2`. The author ran every check above on the
-  committed code. An independent review and a verification follow; the fixer or the orchestrating session records their
-  results here. Nothing is pushed.
+- Last verified state: 2026-12-27, branch `feat/redaction` at `3437184`, the package without the walker. The fixer ran every
+  check above on it. This commit changes only this file. Nothing is pushed.
+- For M0-49: in a scratch clone, `git revert --no-commit 3437184` applies without a conflict, and `internal/` is then the one
+  of `4852db3`. All project checks pass there, and `FuzzRedact` and `FuzzJSON` for 60 seconds each.
 - Open decisions:
-  - Owed: a second verification by Fable before a merge into `main` is proposed. The owner let Opus do the final verification until Fable is available again on 2027-01-01.
+  - Owed: a second verification by Fable before a merge into `main` is proposed. The owner let Opus do the final verification
+    until Fable is available again on 2027-01-01.
   - The points under "For the security baseline" go to M0-50, which has to merge before M0-32.
-- Next action: the independent review of `git diff develop...feat/redaction`.
+- Next action: a verification of this branch together with M0-49 by an agent that wrote no part of them. Then the
+  orchestrating session merges both into the local `develop`, one directly after the other, and pushes once, so that no pushed
+  state lacks the walker.
