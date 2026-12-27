@@ -408,6 +408,8 @@ func TestContentTypeCheck(t *testing.T) {
 				"application/json; charset=utf-16", "application/json; charset=", `application/json; charset=""`,
 				"application/json; charset=iso-8859-1", "application/json; charset=utf8",
 				"application/json; charset=utf-8; charset=utf-16", "application/json; charset=utf-16; charset=utf-8",
+				"application/json; charset*=utf-16''utf-16", "application/json; charset*0*=utf-16''utf-16",
+				"appl\u0130cation/json", "\u00a0application/json", "application/json\u0085", "application/json; version=\xff",
 			} {
 				t.Run(fmt.Sprintf("%s %q", method, value), func(t *testing.T) {
 					g.wantRefusal(t, g.ask(method, "/api/v1/repos", with("Content-Type", value)), "UNSUPPORTED_MEDIA_TYPE")
