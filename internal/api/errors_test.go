@@ -32,21 +32,6 @@ func wantError(t *testing.T, answer *httptest.ResponseRecorder, status int, code
 	return envelope.Message
 }
 
-// wantPayloadTooLarge checks an answer of its own type, and that a client that
-// knows only the envelope can read it.
-func wantPayloadTooLarge(t *testing.T, answer *httptest.ResponseRecorder, limit int64) {
-	t.Helper()
-	var refusal domain.PayloadTooLargeError
-	wantJSON(t, answer, http.StatusRequestEntityTooLarge, &refusal)
-	if refusal.Error != domain.ErrorCodePayloadTooLarge || refusal.LimitBytes != limit || refusal.Message == "" {
-		t.Errorf("refusal = %+v, want PAYLOAD_TOO_LARGE with the limit %d and a message", refusal, limit)
-	}
-	var envelope domain.ErrorEnvelope
-	if err := json.Unmarshal(answer.Body.Bytes(), &envelope); err != nil || envelope.Error != refusal.Error {
-		t.Errorf("as an envelope = %+v, %v, want the same code", envelope, err)
-	}
-}
-
 // wantJSON checks the status and the headers of every error answer, and decodes
 // the body into target. A member that target does not have is an error.
 func wantJSON(t *testing.T, answer *httptest.ResponseRecorder, status int, target any) {

@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -133,19 +132,6 @@ func TestErrorAnswers(t *testing.T) {
 		} {
 			t.Run(tt.name, func(t *testing.T) {
 				wantError(t, ask(s.http.Handler, tt.method, tt.path), tt.status, tt.code)
-			})
-		}
-		t.Run("payload too large", func(t *testing.T) {
-			answer := httptest.NewRecorder()
-			s.http.Handler.ServeHTTP(answer, httptest.NewRequest("GET", "/api/v1/meta", strings.NewReader("a")))
-			wantPayloadTooLarge(t, answer, 0) // the row has no limit of its own
-		})
-		if err := s.Shutdown(t.Context()); err != nil {
-			t.Fatalf("shut down: %v", err)
-		}
-		for _, path := range []string{"/api/v1/meta", "/api/v1/none", "/api//", "/"} {
-			t.Run("shutting down "+path, func(t *testing.T) {
-				wantError(t, ask(s.http.Handler, "GET", path), 503, "SHUTTING_DOWN")
 			})
 		}
 	})

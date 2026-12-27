@@ -11,10 +11,9 @@ import (
 
 // route is one row of the route table.
 type route struct {
-	method    string
-	path      string // a clean path under /api/v1, with a wildcard such as {id} for each parameter
-	bodyLimit int64  // the largest body in bytes; 0 refuses every body
-	handler   http.HandlerFunc
+	method  string
+	path    string // a clean path under /api/v1, with a wildcard such as {id} for each parameter
+	handler http.HandlerFunc
 }
 
 func (r route) pattern() string { return r.method + " " + r.path }
@@ -34,7 +33,7 @@ func newRouter(table []route) http.Handler {
 	mux := http.NewServeMux()
 	methods := []string{http.MethodHead} // a GET row serves HEAD as well
 	for _, row := range table {
-		mux.Handle(row.pattern(), limitBody(row.bodyLimit, row.handler))
+		mux.Handle(row.pattern(), row.handler)
 		if !slices.Contains(methods, row.method) {
 			methods = append(methods, row.method)
 		}
