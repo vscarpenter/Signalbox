@@ -43,7 +43,7 @@ are replaced before anything is stored, streamed or logged, while SHAs, ids and 
 - [x] Compare with two other implementations; break rules on purpose
 - [x] Independent review and its fixes
 - [x] Move the JSON walker to M0-49; run everything on what is left
-- [ ] Verification by an agent that wrote no part of it
+- [x] Verification by an agent that wrote no part of it
 - [ ] Merge into the local `develop`, directly followed by M0-49, then one push
 
 ## Acceptance criteria
@@ -252,6 +252,9 @@ while other tasks used the machine. M2-39 sets a time limit from that number.
   - Owed: a second verification by Fable before a merge into `main` is proposed. The owner let Opus do the final verification
     until Fable is available again on 2027-01-01.
   - The points under "For the security baseline" go to M0-50, which has to merge before M0-32.
-- Next action: a verification of this branch together with M0-49 by an agent that wrote no part of them. Then the
-  orchestrating session merges both into the local `develop`, one directly after the other, and pushes once, so that no pushed
+- Verification, 2026-12-27, by an Opus agent that wrote no part of the task: this branch passed at `52bae8f` with one minor
+  point, the two forms of point 5 above. The same agent verified `22799c3`, which adds them: pass. Its search for a secret
+  that stays against section 9 found nothing beyond the points above. M0-49 failed once and passed after a fix; its
+  `todo.md` has the account. The trial merges of both onto `develop` at `d2b7df1` pass `make ci` and `make test-nocgo`.
+- Next action: the orchestrating session merges both into the local `develop`, one directly after the other, and pushes once, so that no pushed
   state lacks the walker.

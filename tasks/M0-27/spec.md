@@ -140,5 +140,5 @@ merges before M0-32, the first task that uses the package. Until then:
 - An unquoted assignment can take the name or the opening quote of the next one, if only a comma stands between them. The
   value of the next one then stays.
 
-`tasks/M0-27/todo.md`, "For the security baseline", has the exact forms, and one more that concerns the walker of M0-49:
-strings in an array under a secret-like member name.
+`tasks/M0-27/todo.md`, "For the security baseline", has the exact forms, and three more. One concerns the walker of
+M0-49: strings in an array under a secret-like member name. The verification found the other two (point 5 there).
