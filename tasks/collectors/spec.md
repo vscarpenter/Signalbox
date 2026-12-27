@@ -226,7 +226,8 @@ became a delete and an add (checked).
 | `fetch`, `pull`, `push`, `ls-remote` | The daemon never contacts a remote through git | None |
 | `--name-status` on any command | No parser reads its letters | G13, G17, G20 |
 
-A command that is on neither list is refused as well. Adding one is a change to this document.
+A command that is on neither list is refused as well. Adding one is a change to this document. One is known to come:
+`check-ignore`, for the installer (section 13).
 
 ### 3.5 Arguments and output
 
@@ -592,7 +593,9 @@ that, so it needs the approval of gate M0-18; without it the rule of `spec.md` s
 | The whole object | Null while the basis is `unknown` |
 
 A merge review shows the same (`spec.md` section 9.4). It needs the second keypress of D-13 by its kind, not by a
-level. `riskLevel` and `basis` are not nullable in `spec.md` today; M1-01 changes that (section 13).
+level. `riskLevel` and `basis` are not nullable in `spec.md` today; M1-01 changes that (section 13). The cards of M1-21
+and M1-39 expect a reason beside the null level. `BlastRadius` has no member for a reason today, so M1-01 decides which
+member carries it.
 
 ### 4.12 Author identity
 
@@ -742,7 +745,7 @@ with an empty configuration).
 The answer for a machine without a login, as printed by gh 2.106.0:
 
 ```json
-{"hosts": {}}
+{"hosts":{}}
 ```
 
 ### 6.5 Budget of a tick
@@ -973,7 +976,7 @@ fourth sort, "other", is `custom` in the contract.
 |---|---|---|
 | `hasBranchProtection`, `hasMergeQueue`, `ungatedBotsDetected` | Null, "Not checked in this version" (M1-25) | `not_checked` |
 | `ciConfigured` | True once a check run or status was seen on a pull request. Null, never false, before that: no check seen is not proof that none is configured. **Default** | `check_runs` |
-| `personalLoginMergesDetected` | True when a recorded merge was made by an operator login. False when the merges of the covered period (section 6.6) were all made by others; the period looked at stands in the log, since the wire has no reason beside a known value. Null while no period is covered, or without an operator login (M1-26) | `merge_history` |
+| `personalLoginMergesDetected` | True when a recorded merge was made by an operator login. False when the merges of the covered period (section 6.6) were all made by others; its `reason` then names that covered period, as `AuditValue` in `spec.md` section 7.2 allows. Null while no period is covered, or without an operator login (M1-26) | `merge_history` |
 
 What a read-only credential can see of branch protection is **unverified** (M3-09).
 
@@ -1109,7 +1112,7 @@ Values that the product spec, the review and the plan leave open. Each stands un
 
 | To | What it takes from here |
 |---|---|
-| M1-01 | `BlastRadius.riskLevel` and `basis` become nullable (section 4.11). The meaning of `CollectorState` `failing` gains "or a fact could not be established" (section 5.4). `RepoDayMetrics.merged` is `not_applicable` without a GitHub identity and `unknown` while `gh` is unavailable; `spec.md` section 7.1 gives the first for both. |
+| M1-01 | `BlastRadius.riskLevel` and `basis` become nullable, and M1-01 decides which member carries the reason of a null level. `summary` is always set, although the card of M1-01 makes it nullable (section 4.11). The meaning of `CollectorState` `failing` gains "or a fact could not be established" (section 5.4). `RepoDayMetrics.merged` is `not_applicable` without a GitHub identity and `unknown` while `gh` is unavailable; `spec.md` section 7.1 gives the first for both. |
 | M0-13, M0-23 | A `shadow` directory in the data directory, removed with `purge` (section 3.7). The escaped form for JSON columns (section 4.8). Per path a mark for committed and uncommitted (section 4.4). The required names per pull request (section 6.7). |
 | M0-14 | The list of direction characters (section 4.8), the redaction of patches (section 4.9), the numbers of section 9 |
 | M1-13 | Fixtures for a racily clean index and for a submodule |
@@ -1125,7 +1128,8 @@ Values that the product spec, the review and the plan leave open. Each stands un
 | M1-23, M1-29 | The order, the test of it and the covered period of the merged list (section 6.6). Test: `should_leave_merge_figures_unknown_when_a_full_list_is_out_of_order` |
 | M1-24 | The row for checks of which none is required (section 7.3). Which pull requests H6 asks for, and when a check leaves the kept set (section 6.7) |
 | M1-25 | One record per host, the share as reserve, and polling without a readable budget (section 6.8). Its card speaks of `remaining` and `reset` only; `limit` is read too |
-| M1-26 | A known `personalLoginMergesDetected` has a null reason (`spec.md` section 7.2), so the period looked at cannot stand there, as the card asks (section 7.5) |
+| M1-26 | The `reason` of a false `personalLoginMergesDetected` names the covered period of the merged list (sections 6.6 and 7.5) |
 | M2-12 | `requireCiForMerge` decides only about the `missing` rows "CI" and "Required checks" (section 7.1) |
 | M2-13 | A merge review has no risk level; its second keypress follows from its kind |
 | M2-39 | The deadline of an enumeration is `GitListTimeout` (section 4.2) |
+| M2-40, M2-56 | The card of M2-56 runs `check-ignore` through `gitrun`. It is on neither list, so the runner refuses it (section 3.4). The installer spec (M2-40) adds its row to section 3.3, with flags, exit codes and a vector test, before M2-56 runs it. The row needs an exception from section 3.2: with `--literal-pathspecs` the command exits 128, for an ignored path and for any other (checked). The refusal of a settings file that git tracks needs a command too; the card names none |

@@ -40,6 +40,7 @@ contract.
 - [x] Green run, defect run, the commands of the card, the record checks, the checks of M0-10 and M0-12
 - [x] Commit
 - [x] Independent review of `d8f1c54`; its twelve findings fixed (section Review)
+- [x] Verification of `c64ad1b`; its five findings fixed (section Review, second round)
 
 ## Acceptance criteria
 
@@ -108,6 +109,9 @@ Two corrections during the work, both found by running something:
   With the staged new files loaded its statistics equal those of the same work committed.
 - Found while fixing: `core.worktree` in the repository's configuration makes `rev-parse --show-toplevel` print another
   directory and `ls-files --others` list the files there.
+- Found in the second round: `check-ignore` exits 128 with `--literal-pathspecs`, one of the fixed flags ("pathspec magic
+  not supported by this command: 'literal'"), for an ignored path and for one that is not. Without the flag it exits 0
+  and 1.
 
 ## Deviations
 
@@ -118,7 +122,13 @@ Two corrections during the work, both found by running something:
 - `status` in the shadow, `update-ref`, `cat-file --batch` and `for-each-ref`, which cards name, are not on the list; the
   spec gives the reason for each (section 3.4).
 - Five environment names and three process pools go beyond the card (sections 2.1 and 2.2, defaults CD-4 and CD-5).
-- The spec has about 1,130 lines after the review; the card estimated 490.
+- `check-ignore`, which the card of M2-56 runs through `gitrun`, is on neither list, so criterion 1 is not met for this
+  one command. It is handed to M2-40 and M2-56 in section 13 of the spec: its flags belong to the installer spec, and
+  it cannot take the fixed flags as they are.
+- Size: the change has about 1,450 lines, all of them document text (spec 1,135, record 78, notes 235); the card estimated
+  570 (spec 490, record 80). It is larger because the spec also holds what the card did not count: 31 git commands with
+  their full flags, the measurements behind the private index, and the tables of defaults, unverified statements and
+  hand-overs. The first draft already had 1,052 lines, so the review is not the cause.
 
 ## Findings and decisions
 
@@ -168,8 +178,36 @@ commands of the spec and applies its status tables as they are written.
 What stays open: a separate git directory that is itself named `.git`, registered from a linked worktree, passes for a
 main worktree, to git as well. Its files then look deleted. Registered from its own working tree it is right.
 
+### Second round
+
+An independent verifier read `c64ad1b` and reported five findings. Each was checked against the files. All five were
+valid and are fixed; none was declined.
+
+| Id | Severity | Action | Evidence |
+|---|---|---|---|
+| V-1 | IMPORTANT | Fixed: a false `personalLoginMergesDetected` names the covered period in its `reason` (7.5, 13) | `AuditValue.reason` in `spec.md` on `develop` at `1d4a1ab`: "It may also stand beside a known value". The copy of `spec.md` on this branch keeps the old wording until the merge |
+| V-2 | IMPORTANT | Fixed: `check-ignore` is handed to M2-40 and M2-56 (3.4, 13; Deviations) | Reproduced with the extended check. Each `git` command in the cards of M0 to M3 was listed on this branch and on `develop`: no other one for product code is uncovered. The command was run with the fixed flags (Facts) |
+| V-3 | NIT | Fixed: no space in the answer (6.4) | Reproduced: gh 2.106.0 without a network and with an empty configuration exits 0 and prints `{"hosts":{}}` |
+| V-4 | NIT | Fixed: M1-01 decides which member carries the reason, and the row names `summary` (4.11, 13) | `BlastRadius` in `spec.md` section 7.5 has no member for a reason |
+| V-5 | NIT | Fixed: the total and the reason (Deviations) | The line counts of the three files and of `d8f1c54` |
+
+For V-2 the check of the plan's commands in the first script now reads the cards of M2-40 and M2-56 too, and accepts a
+command that a row of section 13 hands to the task that uses it, if the row says that the command is on neither list. A
+first form without that condition was too loose: with `for-each-ref` dropped from section 3.4 it still passed, because
+the row of M1-15 mentions that name; the defect run showed it. A third script has one check per finding; it reads
+`spec.md` from `develop` and runs `git` and `gh`.
+
+| Run | Result |
+|---|---|
+| Red, 2026-12-26 23:34 PST, before the edits | First script 21 of 22: "not covered: check-ignore (M2-56)". Third script 0 of 5 |
+| Green, 2026-12-26 23:40 PST, on the corrected files | 22 of 22, 16 of 16 and 5 of 5 |
+| Defects, one at a time: 23 for the first script, now with the hand-over row dropped, and 16 for the second; one clean copy each | Each caught by its check; the clean copies pass |
+| Green on the files of `develop` with the three files of this branch laid over them | 22 of 22, 16 of 16 and 5 of 5 |
+
 ## Follow-ups
 
+- M2-40: the row for `check-ignore` in section 3.3 of the spec, with its exception from the fixed flags, and a command
+  for the refusal of a settings file that git tracks (section 13 of the spec).
 - M1-47: its card compares the field names of one `rate_limit` answer. It should also compare the order of the merged
   list, `updatedAt` beside `mergedAt`, and the cost of a call (U-5).
 - M1-28: its card asks for a cap on total bytes. The spec sets none and says why (section 5.1).
@@ -178,10 +216,10 @@ main worktree, to git as well. Its files then look deleted. Registered from its 
 
 ## Last verified state
 
-2026-12-26 22:50 PST, on the corrected files: the two check scripts (22 of 22 and 16 of 16) and both defect runs; the
-commands of the card's Verify line; the four checks of `docs/adr/README.md`; the scripts of M0-10 and M0-12 (29 of 29
-and 15 of 15); `make fmt-check`, `make vet`, `make test`, `make test-nocgo` and the build with and without cgo, exit 0.
-Nothing was run on git 2.45.0, on macOS, or against GitHub.
+2026-12-26 23:40 PST, on the corrected files of the second round: the three check scripts (22 of 22, 16 of 16 and 5 of 5) and
+the two defect runs; the commands of the card's Verify line; the four checks of `docs/adr/README.md`; the scripts of
+M0-10 and M0-12 (29 of 29 and 15 of 15); `make fmt-check`, `make vet`, `make test`, `make test-nocgo` and the build with
+and without cgo, exit 0. Nothing was run on git 2.45.0, on macOS, or against GitHub.
 
 ## Open decisions
 
@@ -193,5 +231,5 @@ Nothing was run on git 2.45.0, on macOS, or against GitHub.
 
 ## Next action
 
-A check of the review fixes, then the merge into `develop` by the orchestrating session. ADR-0014 stays
+A check of the fixes of the second round, then the merge into `develop` by the orchestrating session. ADR-0014 stays
 `Proposed` until gate M0-18, and its result section stays open until M1-15.
