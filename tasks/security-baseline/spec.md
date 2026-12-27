@@ -640,8 +640,10 @@ the value begins behind such a quote and ends like this:
 - A quote inside the value does not end it. The next other quote of the same kind does, also with a number of backslashes that
   fits neither case: then an outer string ends there.
 - The search for that quote ends at a line end and at a `$` or a backtick. Between single quotes without a backslash it goes
-  on over these two, until it has passed a quote inside the value with a backslash in front. A shell ends the string at that
-  quote, and what stands behind it can be a command that runs.
+  on over these two while a shell would read them as text. A quote with a backslash in front ends the string for a shell, so
+  behind it a command can run, and the search ends at both again. Behind an apostrophe in the form above it goes on over
+  them once more, because the shell is then inside a string, whatever stood before (run: bash read 340 built commands this
+  way).
 - If the search has found only quotes inside the value until then, the last of them ends the value. If it has found none,
   there is no value.
 - A value under 6 characters stays, counted as written. So does one of nothing but white space, commas, colons, semicolons,
@@ -921,9 +923,10 @@ In this list, "a lower-case name" is also a name in capitals or a flag without a
   a page that is not in this repository, so whether they join the list is open.
 - A value with a `$` or a backtick in it, after a name or in a URL: it stays whole, or from that character on, because a
   shell reads a variable or a command there. In single quotes without a backslash in front it is replaced, unless a `\'`
-  stands in the value before that character. Then the value ends at the last such quote, and it stays whole if it has under
-  6 characters up to there, as in `TOKEN='it\'s $5 now'`. As the value of a JSON member with a secret-like name a value with
-  a `$` is replaced, unless it holds `$(` or a backtick (section 9.5).
+  stands in the value before that character, with no apostrophe in the shell form (section 9.3) between the two. Then the
+  value ends at the last such quote, and it stays whole if it has under 6 characters up to there, as in `TOKEN='it\'s $5
+  now'`. As the value of a JSON member with a secret-like name a value with a `$` is replaced, unless it holds `$(` or a
+  backtick (section 9.5).
 - A password in a URL that holds `/`, `?`, `#`, a quote, a round bracket or an angle bracket stays; of one that holds `@`,
   the part behind it stays. An unquoted value after a lower-case name stays whole if it holds a character such as `!` or
   is followed by a form feed or a vertical tab, from the `&` on if it holds `&`, and from the backslash on if it holds one.
