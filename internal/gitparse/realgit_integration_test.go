@@ -28,6 +28,9 @@ func checkParse[T comparable](t *testing.T, parse func([]byte) ([]T, error), out
 	}
 }
 
+// fiveLines is long enough for git to see a rename when one line is added.
+const fiveLines = "1\n2\n3\n4\n5\n"
+
 func worktreeList(f *gitfix.Fixture) []byte {
 	return f.Git(gitfix.MainWorktree, "worktree", "list", "--porcelain", "-z")
 }
@@ -46,8 +49,6 @@ func remove(t *testing.T, path string) {
 }
 
 func TestRealWorktreeList(t *testing.T) {
-	const gone = "gitdir file points to non-existent location"
-
 	t.Run("should_parse_real_worktree_list_output_when_fixture_has_three_worktrees", func(t *testing.T) {
 		f := gitfix.New(t)
 		f.Write("repo/a.txt", "one\n")
@@ -66,10 +67,12 @@ func TestRealWorktreeList(t *testing.T) {
 			Worktree{Path: f.Path("wt/early"), Head: first, Detached: true},
 			Worktree{
 				Path: f.Path("wt/gone"), Head: first, Branch: "refs/heads/gone",
-				Prunable: true, PruneReason: gone,
+				Prunable: true, PruneReason: "gitdir file points to non-existent location",
 			})
 	})
+}
 
+func TestRealLockedWorktree(t *testing.T) {
 	t.Run("should_not_mark_prunable_when_a_locked_worktree_is_gone", func(t *testing.T) {
 		f := gitfix.New(t)
 		f.Write("repo/a.txt", "one\n")
@@ -86,7 +89,9 @@ func TestRealWorktreeList(t *testing.T) {
 				Locked: true, LockReason: "on a disk",
 			})
 	})
+}
 
+func TestRealWorktreePath(t *testing.T) {
 	t.Run("should_keep_white_space_when_worktree_path_begins_and_ends_with_it", func(t *testing.T) {
 		// Git prints the path of the worktree itself, so white space at its
 		// front can only stand after a slash. The space at the end is the one
@@ -120,8 +125,6 @@ func TestRealWorktreeList(t *testing.T) {
 }
 
 func TestRealNumStat(t *testing.T) {
-	const fiveLines = "1\n2\n3\n4\n5\n"
-
 	t.Run("should_parse_real_numstat_output_when_fixture_has_rename_and_binary_file", func(t *testing.T) {
 		f := gitfix.New(t)
 		f.Write("repo/edited.txt", "one\ntwo\n")
@@ -144,7 +147,9 @@ func TestRealNumStat(t *testing.T) {
 			NumStat{Path: "new/name.txt", Added: 6},
 			NumStat{Path: "old/name.txt", Deleted: 5})
 	})
+}
 
+func TestRealNumStatNames(t *testing.T) {
 	t.Run("should_report_only_the_new_name_when_a_copy_is_not_looked_for", func(t *testing.T) {
 		f := gitfix.New(t)
 		f.Write("repo/a.txt", fiveLines)
@@ -176,7 +181,9 @@ func TestRealNumStat(t *testing.T) {
 
 		checkParse(t, ParseNumStat, changes(f, "-M"), NumStat{Path: moved, OldPath: padded})
 	})
+}
 
+func TestRealNumStatModes(t *testing.T) {
 	t.Run("should_report_one_line_each_way_when_a_gitlink_moves", func(t *testing.T) {
 		f := gitfix.New(t)
 		f.Write("repo/a.txt", "one\n")
@@ -230,7 +237,9 @@ func TestRealNameList(t *testing.T) {
 		}
 		checkParse(t, ParseNameList, f.Git(gitfix.MainWorktree, "ls-files", "-z"), name, "a.txt")
 	})
+}
 
+func TestRealNameListPaths(t *testing.T) {
 	t.Run("should_return_only_paths_when_real_diff_index_and_diff_files_output_is_parsed", func(t *testing.T) {
 		f := gitfix.New(t)
 		f.Write("repo/modified.txt", "one\n")
@@ -250,7 +259,9 @@ func TestRealNameList(t *testing.T) {
 			f.Git(gitfix.MainWorktree, "ls-files", "--others", "--exclude-standard", "-z"),
 			"untracked/file.txt")
 	})
+}
 
+func TestRealConflict(t *testing.T) {
 	t.Run("should_repeat_the_path_when_a_merge_left_a_conflict", func(t *testing.T) {
 		f := gitfix.New(t)
 		f.Write("repo/both.txt", "base\n")
