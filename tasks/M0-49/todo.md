@@ -12,7 +12,7 @@ the first edit.
 - [x] Spec first, in a commit of its own.
 - [x] Bring the code and its tests back with `git revert` of `3437184`, which removed this part and changed nothing else.
 - [x] Green run, both fuzz targets, project checks.
-- [ ] Verification together with M0-27, by an agent that wrote no part of them.
+- [x] Verification together with M0-27, by an agent that wrote no part of them.
 - [ ] Merge into `develop` directly after M0-27, with one push for both, so that no pushed state lacks this part.
 
 ## Size
@@ -24,7 +24,7 @@ Production code by `wc -l`: `json.go` 245 and `toolinput.go` 55, together 300. T
 
 All on 2026-12-27 with Go 1.27.5 on linux/amd64.
 
-- First red run of M0-27, against a stub that returns its input: 19 of the 24 named tests that are in this part now failed on
+- First red run of M0-27, against a stub that returns its input: 19 of the 24 named tests that this part had before its verification failed on
   their assertions. For example `should_filter_a_bounded_part_when_a_tool_input_is_megabytes_long`: `truncated false, counts
   map[], want true and map[sk_key:2]`. `should_change_nothing_when_a_filtered_document_is_walked_again` and
   `should_equal_the_unbounded_walk_when_a_tool_input_is_small` failed against a second stub, which returns the marker for every
@@ -97,6 +97,10 @@ passed. This branch did not:
 
 The fault was there from the first version on. The review and both fuzz targets missed it.
 
+The same agent verified the fix, `005465f`: pass, with one point on wording, which is taken up. Its reproductions give the
+marker and a cut copy at the real limits and at every small one, also for typed names, arrays and secret-like names. No
+other index or slice in the package can go out of range. No code changed after that.
+
 ## Deviations
 
 1. The card has one fuzz target. There are two, because the plain filter stands alone in M0-27. `FuzzJSON` is not called
@@ -116,7 +120,8 @@ The fault was there from the first version on. The review and both fuzz targets 
 ## Last verified state
 
 The commit that fixes V-1, run by the orchestrating session on 2026-12-27: `make fmt-check`, `make test` and
-`make test-nocgo` exit 0, and so do 60 seconds of `FuzzJSON`. The verifier looks at the fix again.
+`make test-nocgo` exit 0, and so do 60 seconds of `FuzzJSON`. The verifier ran `make ci` and `make test-nocgo` on a trial
+merge onto `develop` at `d2b7df1`: exit 0.
 
 ## Open decisions
 
@@ -125,4 +130,4 @@ The commit that fixes V-1, run by the orchestrating session on 2026-12-27: `make
 
 ## Next action
 
-The verification, together with M0-27. Then both merges into `develop` and one push. M0-50 follows.
+Both merges into `develop` and one push. M0-50 follows, before M0-32.
