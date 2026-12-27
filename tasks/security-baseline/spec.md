@@ -645,17 +645,17 @@ the value begins behind such a quote and ends like this:
   escaped quote and opens the string again: a quote, a backslash and two quotes. If the opening quote is a single one
   without a backslash, and not itself the end of that form, these four characters are a quote inside the value, also
   directly behind a backslash. A string of another language that ends with two `\'` and its closing quote looks the same.
-  Then these quotes stay, or the text up to the next quote that ends the value goes with it. No letter of the value stays
-  (run).
+  Then these quotes stay, or the text up to the next quote that ends the value goes with it. No letter of the value stays,
+  unless it holds a `\'` further in front and a `$` or a backtick stands behind it on the line (run).
 - A quote inside the value does not end it. The next other quote of the same kind does, also with a number of backslashes that
   fits neither case: then an outer string ends there.
 - The search for that quote ends at a line end and at a `$` or a backtick. Between single quotes without a backslash it goes
   on over these two: a shell reads them as text there, unless the single quotes stand inside double quotes or a
   here-document (section 9.8). A quote with a backslash in front ends the string for a shell, so behind it a command can run,
-  and the search ends at both again. From there on an apostrophe in the form above changes nothing, and the value does not
-  end in front of it: with the marker there, the next pass would not see the backslash and would hide the command (run).
+  and the search ends at both again, also behind an apostrophe in the form above.
 - If the search has found only quotes inside the value until then, the last of them ends the value. If it has found none,
-  there is no value.
+  there is no value. If a `$` or a backtick ended the search, an apostrophe in the form above does not count: with the marker
+  in front of it, the next pass would not see the backslash further in front and would hide the command (run).
 - A value under 6 characters stays, counted as written. So does one of nothing but white space, commas, colons, semicolons,
   round, square and curly brackets, and the escapes `\n`, `\r` and `\t`. That is the text between two strings, the first of
   which ends with a name and a colon, such as the label of an input field.
