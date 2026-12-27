@@ -103,7 +103,8 @@ Derived from the task's scope and test list. The six tests that the task names a
 - Strictness. A parser refuses what the documented format cannot contain: a field without its NUL, an empty
   name, counts that are not two numbers or two dashes, a record that does not begin with `worktree` and a
   path, a second `worktree` attribute in one record, a `HEAD` that is not an object id, a `branch` with no
-  ref. It does not check what the attributes mean together: a record with `bare` and `HEAD`, or with
+  ref, a `bare` or `detached` with a value. A label with one space and nothing after it reads as the label
+  alone. A parser does not check what the attributes mean together: a record with `bare` and `HEAD`, or with
   `branch` and `detached`, is passed on as printed. If an attribute other than `worktree` repeats, the last
   one counts. Git prints none of these.
 - Test code counts toward the limit of 400 changed lines. Fixture files and these notes do not.
@@ -140,7 +141,11 @@ The script and its output are scratch files and are not kept. Bytes are shown as
     newline.
   - A branch with no commit yet: `HEAD 0000000000000000000000000000000000000000\x00branch
     refs/heads/main\x00`. So a HEAD of all zeros is a real value, and the worktree collector has to expect
-    it.
+    it. A branch whose ref file was deleted prints the same.
+  - A damaged worktree also has a HEAD of all zeros, and git exits 0 with nothing on standard error. With
+    garbage in the worktree's `HEAD` file, or in the ref file of its branch, the record is `worktree <path>`
+    and `HEAD <zeros>` and nothing else: no `branch` and no `detached`. With the `HEAD` file deleted, it is
+    `HEAD <zeros>` and `detached`.
   - A SHA-256 repository prints a HEAD of 64 digits.
   - A worktree that is locked and whose directory is gone is printed as locked only, not as prunable.
   - Without `-z` a path with a newline is printed as it is, which a line parser cannot read. That is why
@@ -236,11 +241,15 @@ subtests and the 12 fuzz seeds pass, and none is skipped.
 
 ## Tests against changed code
 
-In the scratch copy, 36 changes to the source were made one at a time and the package tests run after each.
-Every change made at least one test fail. The changes include: a field without its NUL accepted, records
-returned with an error, a path trimmed or repaired to UTF-8, a path split at its own tabs, old and new name
-swapped, one dash accepted as binary, a sign or a hexadecimal count accepted, each worktree attribute not
-stored, an unknown attribute refused, and each bound of the object id alphabet moved by one or more.
+In the scratch copy, 41 changes to the source were made one at a time and the package tests run after each: 36
+before the review and 5 more after it, when all 41 were run on the reviewed code. Every change made at least
+one test fail. The changes include: a field without its NUL accepted, records returned with an error, a path
+trimmed or repaired to UTF-8, a path split at its own tabs, old and new name swapped, one dash accepted as
+binary, a sign or a hexadecimal count accepted, `detached` and `bare` not stored, `locked` and `prunable`
+stored only when they have a reason, their reasons not stored, the `refs/heads/` prefix cut from a branch, an
+unknown attribute refused, and each bound of the object id alphabet moved by one or more. The five added after
+the review: a numstat record with one tab let through, `HEAD` not stored, `branch` not stored, and a value
+accepted on `detached` and on `bare`.
 
 The row `should_mark_prunable_when_no_reason_is_given` was added in the resumed session. Before it, nothing
 pinned that `prunable` is accepted without a reason, which the task asks for.
@@ -248,7 +257,8 @@ pinned that `prunable` is accepted without a reason, which the task asks for.
 ## Fuzz run
 
 `go test -run='^$' -fuzz=FuzzParsers -fuzztime=30s ./internal/gitparse`, 2026-12-26: PASS after 30 seconds
-and 4,131,996 inputs. No crash, and no new file under `testdata`.
+and 4,131,996 inputs. No crash, and no new file under `testdata`. Repeated after the review changes: PASS after
+30 seconds and 4,388,195 inputs, again with no new file.
 
 ## Fixtures
 
@@ -263,7 +273,7 @@ and 4,131,996 inputs. No crash, and no new file under `testdata`.
 
 ## Project checks
 
-Run from the worktree root on the final code, 2026-12-26:
+Run from the worktree root on the final code, after the review changes, 2026-12-26:
 
 | Command | Result |
 |---|---|
@@ -300,22 +310,52 @@ task card, which was written after the first session began. Differences found:
 
 ## Deviations
 
-- Size. 280 lines of code and 445 lines of tests, 725 in all, not counting fixtures and notes. That is over
+- Size. 290 lines of code and 460 lines of tests, 750 in all, not counting fixtures and notes. That is over
   the limit of 400 changed lines, which counts test code. The code alone is within it. The four functions are
   one concern and share the field reader, the error type and the test table, so the task was not split and no
   test was cut.
 - The red runs of parts 3 to 5 were made after the code existed. See there.
 
+## Review
+
+An independent reviewer examined commit `ea7fdbd` on 2026-12-26. Four findings, none blocking. All four were
+reproduced and fixed; none was declined or deferred.
+
+- R-1, IMPORTANT, fixed. No test had a numstat record with exactly one tab. Added
+  `should_return_error_when_numstat_record_has_no_path_field`. The parser was right already, so the new test
+  passes on it. Red with the guard changed to `len(parts) < 2` in the scratch copy: exit 1, and this test is
+  the one that fails.
+- R-2, NIT, fixed. Comments explained a HEAD of all zeros only as a branch without a commit. Reproduced with
+  git 2.56.1 (see "What git prints"). Two more kinds of damage were tried: a deleted `HEAD` file prints
+  `detached`, so the comments do not say that a damaged worktree always lacks both attributes. The comments on
+  `Worktree` and `ValidObjectID` are corrected, and the note for the worktree collector is below.
+- R-3, NIT, fixed by refusing the value. The format gives `bare` and `detached` no value. Red, before the
+  parser was changed: `go test -count=1 ./internal/gitparse/`, exit 1:
+
+  ```text
+  --- FAIL: TestParseWorktreeList/should_return_error_when_detached_has_a_value (0.00s)
+      gitparse_test.go:54: error = <nil>, want &gitparse.ParseError{Format:"worktree list", Offset:20, Reason:"detached has a value"}
+  --- FAIL: TestParseWorktreeList/should_return_error_when_bare_has_a_value (0.00s)
+      gitparse_test.go:54: error = <nil>, want &gitparse.ParseError{Format:"worktree list", Offset:20, Reason:"bare has a value"}
+  ```
+
+  Green after it: `go test -race -count=1 ./internal/gitparse/`, exit 0.
+- R-4, NIT, fixed. The notes claimed that each worktree attribute had been left out in turn, but the script
+  had no such change for `HEAD` and `branch`. Both were added and run, both make tests fail, and "Tests
+  against changed code" now names what was changed.
+
 ## Resuming From Here
 
-- Last verified state: 2026-12-26, branch `feat/git-parsers`, on top of `12b845c`. The package, its fixtures
-  and this file are complete, and every check above passes. Nothing is pushed.
+- Last verified state: 2026-12-26, branch `feat/git-parsers`, `ea7fdbd` and the review commits on top of it.
+  The package, its fixtures and this file are complete, and every check above passes. Nothing is pushed.
 - Open decisions: none that block. For later tasks:
   - The git runner must pass `-z` always, `--no-commit-id` (or two trees) to `diff-tree`, and `-M` where a
     rename should be one record. It must report output that it capped, because output cut exactly between two
     records reads as complete here.
   - With a merge conflict `diff-files -z --numstat` prints the path twice, first with counts of 0 and 0, and
     `ls-files -z` prints it once per stage. The collectors have to expect a repeated path.
-  - A branch without a commit has a HEAD of all zeros, and a worktree that is locked and gone is printed as
-    locked only.
-- Next action: independent review of this branch.
+  - A branch without a commit has a HEAD of all zeros, and so has a damaged worktree. The worktree collector
+    must not take every zero HEAD for a new branch, nor assume that a record that is not bare has a branch or
+    is detached.
+  - A worktree that is locked and gone is printed as locked only.
+- Next action: merge the branch into `develop`, when that is authorized.
