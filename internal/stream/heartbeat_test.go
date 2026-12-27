@@ -2,6 +2,7 @@ package stream
 
 import (
 	"maps"
+	"runtime"
 	"slices"
 	"strconv"
 	"sync"
@@ -170,19 +171,26 @@ func TestJoinWithHeldHeartbeat(t *testing.T) {
 	}
 }
 
-// rounds is how often a test repeats a race. Each round starts anew, so that
-// either side gets to be the first.
+// rounds is how often a test repeats a race. Each round has a broker of its own.
 const rounds = 100
 
-// In these tests the clock has no step function. So Advance fires the timer of
-// the window and returns at once, and the goroutine of the window meets the
-// next call of the test on the way.
+// endWindowInRound fires the timer of the window. The clock has no step
+// function in these tests, so the goroutine of the window meets the next call
+// of the test on the way. In every second round it gets a head start, so that
+// either side is the first in some rounds.
+func endWindowInRound(c *clock.Manual, round int) {
+	c.Advance(time.Second)
+	if round%2 == 1 {
+		runtime.Gosched()
+	}
+}
+
 func TestEndOfWindowRaces(t *testing.T) {
 	t.Run("should_not_send_the_held_heartbeat_after_a_state_change_when_the_window_ends_with_it", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
-			for range rounds {
+			for round := range rounds {
 				broker, sub, c := brokerWithHeldHeartbeat()
-				c.Advance(time.Second)
+				endWindowInRound(c, round)
 				broker.Publish(taskChange(taskA, "new state"))
 				synctest.Wait()
 				wantOneOf(t, sub, []string{"one", "held", "new state"}, []string{"one", "new state"})
@@ -192,9 +200,9 @@ func TestEndOfWindowRaces(t *testing.T) {
 	})
 	t.Run("should_send_nothing_after_the_end_when_the_broker_closes_as_a_window_ends", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
-			for range rounds {
+			for round := range rounds {
 				broker, sub, c := brokerWithHeldHeartbeat()
-				c.Advance(time.Second)
+				endWindowInRound(c, round)
 				broker.Close()
 				synctest.Wait()
 				wantOneOf(t, sub, []string{"one", "held"}, []string{"one"})
@@ -205,10 +213,10 @@ func TestEndOfWindowRaces(t *testing.T) {
 	})
 	t.Run("should_still_deliver_to_the_others_when_a_subscriber_cancels_as_a_window_ends", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
-			for range rounds {
+			for round := range rounds {
 				broker, sub, c := brokerWithHeldHeartbeat()
 				other := broker.Subscribe()
-				c.Advance(time.Second)
+				endWindowInRound(c, round)
 				sub.Cancel()
 				synctest.Wait()
 				wantOneOf(t, sub, []string{"one", "held"}, []string{"one"})

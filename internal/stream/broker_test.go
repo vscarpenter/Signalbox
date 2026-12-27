@@ -6,7 +6,6 @@ import (
 	"maps"
 	"slices"
 	"strconv"
-	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -75,10 +74,14 @@ var deliveryTests = []brokerTest{
 		wantSubscribers(t, broker, 0)
 	}},
 	{"should_keep_delivering_to_other_subscribers_when_one_overflows", 1, func(t *testing.T, broker *Broker, _ *clock.Manual) {
-		broker.Subscribe() // never reads
+		// These never read. They are many, because the broker visits its
+		// subscribers in no fixed order: some come before the reader.
+		for range 20 {
+			broker.Subscribe()
+		}
 		reader := broker.Subscribe()
 
-		for i := range 3 {
+		for i := range 5 {
 			broker.Publish(taskChange(taskA, "change "+strconv.Itoa(i)))
 			wantEvents(t, reader, fmt.Sprintf("%d task_a change %d", i+1, i))
 		}
@@ -137,7 +140,7 @@ var snapshotTests = []brokerTest{
 			wantSubscribers(t, broker, 1)
 			return "", failure
 		})
-		if sub != nil || !errors.Is(err, failure) {
+		if sub != nil || err != failure {
 			t.Errorf("subscription = %v, error = %v, want none and %v", sub, err, failure)
 		}
 		wantSubscribers(t, broker, 0)
@@ -161,6 +164,7 @@ var endTests = []brokerTest{
 
 		broker.Close()
 		broker.Publish(taskChange(taskA, "too late"))
+		broker.Publish(heartbeat(taskA, "too late"))
 		broker.Close()
 
 		for _, sub := range []*Subscription{first, second} {
@@ -168,6 +172,7 @@ var endTests = []brokerTest{
 			wantEnded(t, sub, EndedByClose)
 		}
 		wantSubscribers(t, broker, 0)
+		wantWindows(t, broker, 0)
 	}},
 	{"should_return_an_ended_subscription_when_the_broker_is_closed", 8, func(t *testing.T, broker *Broker, _ *clock.Manual) {
 		broker.Close()
@@ -232,52 +237,54 @@ func TestNewBroker(t *testing.T) {
 	})
 }
 
-// The goroutines of this test wait for each other on the mutex of the broker,
-// so it does not run in a bubble (docs/testing.md).
+// The broker holds its mutex only for a moment, so its callers can run in a
+// bubble (docs/testing.md). A goroutine that would wait for ever is then
+// reported at once.
 func TestConcurrentUse(t *testing.T) {
 	t.Run("should_leave_no_gap_when_publish_cancel_and_close_run_at_once", func(t *testing.T) {
-		const publishers, changesEach, readers = 4, 100, 8
-		broker := NewBroker(clock.System(), publishers*changesEach)
-		var publishing, reading sync.WaitGroup
-		for i := range readers {
-			sub := broker.Subscribe()
-			reading.Go(func() {
-				want := sub.Position()
-				for event := range sub.Events() {
-					want++
-					if event.Sequence != want {
-						t.Errorf("reader %d: sequence = %d, want %d", i, event.Sequence, want)
-					}
-					// Half of the readers leave in the middle, at different events.
-					if i%2 == 0 && want == uint64(20*(i+1)) {
-						sub.Cancel()
-					}
-				}
-				if i%2 == 1 && want < publishers*changesEach/2 {
-					t.Errorf("reader %d: got %d events, want all until the broker closed", i, want)
-				}
-			})
-		}
-		for range publishers {
-			publishing.Go(func() {
-				for range changesEach {
-					broker.Publish(taskChange(taskA, "change"))
-					broker.Subscribe().Cancel()
-				}
-			})
-		}
-		publishing.Go(func() {
-			sub := broker.Subscribe()
-			for event := range sub.Events() {
-				if event.Sequence >= publishers*changesEach/2 {
-					broker.Close()
+		synctest.Test(t, func(t *testing.T) {
+			const publishers, changesEach, readers = 4, 100, 8
+			broker := NewBroker(newManualClock(), publishers*changesEach)
+			for i := range readers {
+				sub := broker.Subscribe()
+				if i%2 == 0 {
+					go readWithoutGap(t, sub, 20*(i+1), sub.Cancel)
+				} else {
+					go readWithoutGap(t, sub, publishers*changesEach/2, broker.Close)
 				}
 			}
+			for range publishers {
+				go func() {
+					for range changesEach {
+						broker.Publish(taskChange(taskA, "change"))
+						broker.Subscribe().Cancel()
+					}
+				}()
+			}
+			synctest.Wait()
+			wantSubscribers(t, broker, 0)
 		})
-		publishing.Wait()
-		reading.Wait()
-		wantSubscribers(t, broker, 0)
 	})
+}
+
+// readWithoutGap reads until sub ends and reports a gap in the sequence
+// numbers. It calls atCount after that many events, and reports it when fewer
+// arrive.
+func readWithoutGap(t *testing.T, sub *Subscription, count int, atCount func()) {
+	last, got := sub.Position(), 0
+	for event := range sub.Events() {
+		last++
+		got++
+		if event.Sequence != last || sub.EndReason() == EndedByOverflow {
+			t.Errorf("sequence = %d, want %d and no overflow", event.Sequence, last)
+		}
+		if got == count {
+			atCount()
+		}
+	}
+	if got < count {
+		t.Errorf("got %d events, want at least %d", got, count)
+	}
 }
 
 func taskChange(id, title string) Change {
