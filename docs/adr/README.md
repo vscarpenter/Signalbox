@@ -14,7 +14,8 @@ That rule, the location and the seven fields come from section 4.3 of the Engine
 | [`template.md`](template.md) | The seven fields. Copy it to start a record. |
 | `NNNN-short-title.md` | One record. `NNNN` is its number in the index. |
 
-For a filled record, see [ADR-0003](0003-standard-library-router.md).
+For a filled record, see [ADR-0003](0003-standard-library-router.md). It is longer than the limit under
+"Writing a record", because of its table of `ServeMux` behaviours. Do not copy its length.
 
 ## Index
 
@@ -56,7 +57,8 @@ Next free number: `ADR-0027`.
 How to read the table:
 
 - **Written by** is the task that writes the record, in its own branch.
-- **Later additions** names a task that fills a part the record leaves open for it.
+- **Later additions** names a task that fills a part the record leaves open for it. To list the parts that
+  are still open, run `grep -H '^### .*(open, M' docs/adr/[0-9]*.md` from the repository root.
 - A number is reserved until its file exists in this directory. The table does not say which records are
   written.
 - The status of a record is stored in the record and nowhere else. To list the records that exist with
@@ -68,14 +70,19 @@ How to read the table:
 2. A number is never reused. This holds when a record is deprecated or superseded, and when a reserved
    record is never written.
 3. A row is not edited when its record is written. The row is already there, and two branches that edit
-   neighbouring rows of one table do not merge cleanly (reproduced with git 2.56.1). A row changes only if
-   the title of its record changes, in the commit that changes the first line of the record.
+   neighbouring rows of one table do not merge cleanly (reproduced with git 2.56.1). A row changes only
+   when one of its cells is no longer right: the title of the record changes (in the commit that changes the
+   first line of the record), another task takes over the record ("Written by"), or the record leaves a part
+   open for a task that the row does not name ("Later additions").
 4. A decision that has no row takes the next free number. In the commit that adds the record, append a row
    to the index and raise the "Next free number" line. The plan's state file, `tasks/v1-plan/todo.md`, repeats
    the next free number; change it in the same commit.
 5. If two branches take the same next number, the second merge reports a conflict in this file (reproduced
-   with git 2.56.1). The conflict is the signal: the branch that merges second takes the following number
-   and renames its file.
+   with git 2.56.1). The conflict is the signal: the branch that merges second takes the following number.
+   It renames its file and changes the number in the first line of the record, in its index row, in the
+   "Next free number" line, in `tasks/v1-plan/todo.md`, and wherever its spec, notes or code name the
+   record. `git grep -n -e 'ADR-0027' -e '0027-'`, with the old number, lists the places. Read each hit,
+   because the record that merged first keeps the number. The checks below read only this directory.
 
 ## File names
 
@@ -94,19 +101,26 @@ lower-case letters, digits and hyphens. There is one file per number. The first 
    |---|---|
    | Date | The day the record was written, as `YYYY-MM-DD`. |
    | Status | One of the four values under "Status", and nothing else on the line. |
-   | Deciders | Who decides: names or team. |
+   | Deciders | Who decides: a role or team, such as "Repository owner", no personal names. A `Proposed` record adds the gate it waits for, such as "Repository owner, at gate M0-17". An `Accepted` record adds its basis. |
    | Context | What situation or problem prompted this decision? |
    | Decision | What was decided? State it directly. |
    | Consequences | What becomes easier? Harder? Out of scope? |
    | Alternatives | What else was evaluated, and why was it rejected? |
 
-3. Keep it to one page: context, options, decision, consequences. Longer material, such as a route list, a
-   schema or a list of tests, belongs in the area spec.
+3. Keep it to one page: context, options, decision, consequences. One page is about 60 lines and at most 80
+   lines, not counting a part that a later task fills. Longer material, such as a route list, a schema or a
+   list of tests, belongs in the area spec.
 4. Give each fact with its source: a line of `signalbox-spec.md`, a review finding, or a command and what it
    printed. Write "unverified" where something was not checked, and name the task or spike that settles it.
 5. Where an area spec (`tasks/<area>/spec.md`) and a record cover the same choice, write the decision and
    its alternatives in the record, and link the record from the spec. Nothing is written twice.
-6. Run the checks at the end of this file.
+6. Mark a part that a later task fills. It is a `###` subsection of Decision or Consequences with a heading
+   of the form `### Result (open, M1-15)`, and one line under it says what the task adds. The task that
+   fills it takes `(open, M1-15)` out of the heading and writes the date of the addition under it.
+7. Run the checks at the end of this file.
+
+If a task card says something else about the form of a record or about the index, follow this file and
+report the difference in the notes of the task.
 
 ## Status
 
@@ -119,9 +133,23 @@ lower-case letters, digits and hyphens. There is one file per number. The first 
 
 The deciders accept a record. An agent does not accept one on their behalf: in the V1 plan no agent message
 counts as an approval (section 1, "Gates"). So a record that an agent writes is `Proposed`, unless it can
-name what already settles the question: a decision of the owner, a gate of the plan that the owner has
-passed, or a repository rule. Then it is `Accepted`, and the Deciders field names that basis. When a
-`Proposed` record is accepted, only its Status line changes, in the commit that records the decision.
+name what already settles the question. Then it is `Accepted`, and the Deciders field names that basis,
+which is one of these:
+
+- A repository rule.
+- The owner's answer to a numbered decision of the plan (`D-nn`). The plan reads the owner's standing
+  approval of 2026-12-26 as accepting the recommended default of each decision (section 1). So a default
+  counts as answered. Any other option needs the owner's own answer.
+
+Two kinds of record stay `Proposed` even with such a basis:
+
+- A record written together with an area spec (`tasks/<area>/spec.md`), until the approval at the spec's gate
+  is recorded in `tasks/v1-plan/todo.md`. The standing approval does not replace that entry.
+- A record whose decision depends on an open part, until the part is filled. The task that fills it sets
+  `Accepted` if the owner's answer covers the result. If not, the record stays `Proposed` for the owner.
+
+Accepting a record changes only its Status line, in the commit that records the answer or the gate, or that
+fills the open part.
 
 ## Changing a record
 
@@ -129,8 +157,8 @@ passed, or a repository rule. Then it is `Accepted`, and the Deciders field name
 - An `Accepted` record keeps its decision. To change a decision, write a new record under the next free
   number and set the status of the old record to `Superseded by NNNN`. If a decision stops applying and
   nothing replaces it, set `Deprecated`. The old file stays in both cases.
-- Two kinds of edit to an accepted record are fine: a task named under "Later additions" fills the part
-  left open for it, and a correction that does not change the decision, such as a broken link.
+- Two kinds of edit to an accepted record are fine: the task named in an `(open, M0-26)` heading fills that
+  part, and a correction that does not change the decision, such as a broken link.
 
 ## Checks
 

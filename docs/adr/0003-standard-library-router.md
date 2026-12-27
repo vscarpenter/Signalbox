@@ -2,22 +2,22 @@
 
 - Date: 2026-12-26
 - Status: Accepted
-- Deciders: Repository owner. Basis for `Accepted`: the repository rules and the plan decision named under Context.
+- Deciders: Repository owner. Basis for `Accepted`: the repository rules and plan decision D-03, named under Context.
 
 ## Context
 
 The product spec leaves the HTTP router open. [`signalbox-spec.md`](../../signalbox-spec.md), line 32:
 "Standard library `net/http` (using Go 1.22+ method/path routing) or `go-chi/chi` for clean HTTP + SSE
-handling." The V1 plan (`tasks/v1-plan/plan.md`) traces that line as requirement RA-023. The spec review
-(`tasks/v1-plan/spec-review.md`) lists the router among the hard-to-reverse choices that need a record
-(finding V4-11). The route list of the wire contract (task M0-11) and the server (task M0-28) need one
+handling." The V1 plan (`tasks/v1-plan/traceability.md`) traces that line as requirement RA-023. The spec
+review (`tasks/v1-plan/spec-review.md`) lists the router among the hard-to-reverse choices that need a
+record (finding V4-11). The route list of the wire contract (task M0-11) and the server (task M0-28) need one
 router and one path syntax before they are written.
 
 Two repository rules settle the choice. Engineering Playbook 2.1: "Standard library first. Reach for a
 dependency only when the standard library would take more than twice the code." `AGENTS.md`: "Adding a
 dependency, MCP server, or plugin requires explicit approval and vetting". The plan agrees: the recommended
 default of its decision D-03 has no router library, and the plan reads the owner's standing approval of
-2026-12-26 as accepting each recommended default (section 1).
+2026-12-26 as accepting each recommended default (`tasks/v1-plan/plan.md`, section 1).
 
 Finding V2-03 of the review reports that `ServeMux` can express every route of spec section 4.2, and lists
 behaviours the route table must handle. All were reproduced for this record on 2026-12-26 with go1.27.5 on
@@ -35,10 +35,14 @@ declares `go 1.21` the same patterns matched nothing.
 2. A pattern is `METHOD /path` with a `{name}` wildcard for each path parameter, for example
    `POST /api/v1/tasks/{id}/heartbeat`. A handler reads the value with `r.PathValue("id")`. The `:id` form of
    the spec is not used, in code or in the contract documents.
-3. One function in `internal/api/routes.go` registers every pattern, from one route table.
+3. One function in `internal/api/routes.go` registers every pattern. The API routes come from one route
+   table. The catch-alls of decision 4 and the patterns of the UI are registered beside it and are not rows:
+   the tests that every registered pattern has a row (M0-28, M1-03) exempt them by name.
 4. The catch-all `/api/` and the UI fallback `/` (task M0-37) are registered without a method. `/api/`
-   answers with the JSON error envelope of the wire contract: 405 with an `Allow` header when the path has a
-   route under another method, and 404 otherwise.
+   answers with the JSON error envelope of the wire contract: 405 with an `Allow` header when a pattern
+   registered under another method matches the path, and 404 otherwise. A route that the table lists before
+   its handler is built (M1-03) is not registered. It answers 404, or 405 when a registered pattern of
+   another method also matches its path.
 5. A wrapper around an `http.ResponseWriter` has an `Unwrap() http.ResponseWriter` method. Handlers flush
    and set write deadlines through `http.NewResponseController(w)`, never through a type assertion.
    `http.TimeoutHandler` is not used: inside it, neither call works.
@@ -55,8 +59,8 @@ below, each reproduced as described under Context.
 |---|---|
 | `:id` is literal text: the pattern matches only a path that contains `:id`. `{id}` matches exactly one segment, and that can be a word another route uses as a literal segment: beside `POST /api/v1/tasks/upsert`, a route `GET /api/v1/tasks/{id}` receives a `GET` of `/api/v1/tasks/upsert` with id `upsert`. | Decision 2. Handlers validate the id. |
 | A pattern that conflicts with a registered one panics at registration, which is daemon start. `GET /` beside `/api/` conflicts; `/` beside `/api/` does not. | Decision 3: a unit test builds the table. Decision 4: `/` then receives every method, so its handler checks the method itself. |
-| The built-in 404 and 405 are `text/plain`. Once `/api/` is registered, a wrong method reaches it and the built-in 405 no longer happens. A `GET` pattern also serves `HEAD`. | The `/api/` handler asks `mux.Handler` whether the path matches under each method of the table and `HEAD`. A pattern other than `/api/` means allowed. A second pattern per path without a method is no substitute: `/api/v1/tasks/upsert` panics beside a route `GET /api/v1/tasks/{id}`. |
-| Before any handler runs, the mux redirects `/api` to `/api/`, and a path with `//`, `.` or `..` to the clean path: 307, a `Location` on the same host, an HTML or empty body. | Not in the review. These are answers under `/api` that are not JSON. Default: keep them, because a redirect is not an error, and assert the 307 in the test. The wire contract (M0-11) may decide otherwise. Registering `/api` removes the first. |
+| The built-in 404 and 405 are `text/plain`. Once `/api/` is registered, a wrong method reaches it and the built-in 405 no longer happens. A `GET` pattern also serves `HEAD`. | The `/api/` handler asks `mux.Handler` whether the path matches under each method of the table and `HEAD`. A pattern other than `/api/` means allowed. So with `GET /api/v1/tasks/{id}` registered and `POST /api/v1/tasks/upsert` only listed, that `POST` answers 405, not 404. A second pattern per path without a method is no substitute: `/api/v1/tasks/upsert` panics beside a route `GET /api/v1/tasks/{id}`. |
+| Before any handler runs, the mux redirects `/api` to `/api/`, and a path with `//`, `.` or `..` to the clean path: 307, a `Location` on the same host, an HTML or empty body. | Not in the review. These are answers under `/api` that are not JSON. Default: keep them, because a redirect is not an error, and assert the 307 in the test. The route document (`tasks/wire-contract-v1/routes.md`, M0-11) may set another answer; if it says nothing, the 307 stands. Registering `/api` removes the first. |
 | Through a wrapper without `Unwrap`, and inside `http.TimeoutHandler`, `Flush` and `SetWriteDeadline` of `http.ResponseController` return `http.ErrNotSupported`. With `Unwrap` both succeed, while `w.(http.Flusher)` still fails. | Decision 5. |
 
 Out of scope: the route list, the error codes and the envelope (`tasks/wire-contract-v1/routes.md`, M0-11);

@@ -4,7 +4,7 @@
 
 - Date: YYYY-MM-DD
 - Status: Proposed, Accepted, Deprecated, or Superseded by NNNN
-- Deciders: names or team
+- Deciders: role or team, no personal names; then the gate it waits for, or the basis if Accepted
 
 ## Context
 
