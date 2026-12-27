@@ -70,6 +70,17 @@ var worktreeListTests = []parseTest[Worktree]{
 		wantErr: &ParseError{Format: "worktree list", Offset: 20, Reason: "HEAD is not an object id"},
 	},
 	{
+		// Git prints no such line, so only a literal can show it.
+		name:    "should_return_error_when_head_has_no_value",
+		input:   "worktree /repo/main\x00HEAD\x00\x00",
+		wantErr: &ParseError{Format: "worktree list", Offset: 20, Reason: "HEAD is not an object id"},
+	},
+	{
+		name:    "should_return_error_when_head_ends_after_its_space",
+		input:   "worktree /repo/main\x00HEAD \x00\x00",
+		wantErr: &ParseError{Format: "worktree list", Offset: 20, Reason: "HEAD is not an object id"},
+	},
+	{
 		name:  "should_return_error_when_record_does_not_begin_with_a_worktree_attribute",
 		input: "HEAD " + id("1") + "\x00\x00",
 		wantErr: &ParseError{
