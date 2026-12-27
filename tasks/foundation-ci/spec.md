@@ -135,15 +135,18 @@ Rules:
    changed lockfile installs again, and nothing else does. Tried on 2026-12-26 with npm 11.21.3 and a local package.
 3. `typecheck` leaves `web/e2e/` out because `@types/node` is not in the dependency baseline
    ([sheet, section 13.1](../deps-baseline/spec.md#131-typesnode)). A type error there is found only when the suite
-   runs. If the owner approves the package (question 8 of the sheet), M0-40 adds it with `web/e2e/tsconfig.json`, and
-   the npm script `typecheck` becomes `tsc --noEmit && tsc --noEmit -p e2e/tsconfig.json`. No other target changes.
+   runs. If the owner approves the package (question 8 of the sheet), a follow-up task adds it with its two lockfile
+   entries and `web/e2e/tsconfig.json`, and the npm script `typecheck` becomes
+   `tsc --noEmit && tsc --noEmit -p e2e/tsconfig.json`. No other target changes.
 4. `e2e-browser` is for a developer machine. The variable keeps Playwright from deleting browsers that other projects
    of the user share. No other target calls it: a missing browser makes `make e2e` fail. The hosted `e2e` job runs the
    CI form of the command ([sheet, section 8.1](../deps-baseline/spec.md#81-the-browser-in-make-ci-and-in-ci)).
 5. There is no `dev` target. Development is two commands in two terminals: `./signalbox serve --simulate --dev`, and
    `npm run dev` in `web/`.
 6. `adr-check` (recipe below) fails when the four checks print a line, because they do not report by exit status.
-   Tried on 2026-12-26: exit 0 on `develop`, and exit 2 with the file named when a record has a wrong status.
+   It also fails when it finds no check to run, so a missing index or a renamed heading cannot pass.
+   Tried on 2026-12-26: exit 0 on `develop`; exit 2 with the file named when a record has a wrong status or a
+   wrong first line; exit 2 with "no checks found" without the index and without the heading "Checks".
 7. Every target of the table is listed in `.PHONY`. For `web` this is not a matter of style: the directory `web/` exists,
    and without the entry `make web` prints "'web' is up to date" and builds nothing (run on 2026-12-26). `make e2e` and
    `make release-check` would then embed an old UI. The install rule is a real file and is not listed.
@@ -161,8 +164,10 @@ $(WEB_INSTALLED): web/package-lock.json
 web-install: $(WEB_INSTALLED)
 
 adr-check:
-	@problems=$$(awk '/^## /{checks = ($$0 == "## Checks")} /^```/{code = (checks && $$0 == "```sh"); next} code' \
-		docs/adr/README.md | sh 2>&1); \
+	@script=$$(awk '/^## /{checks = ($$0 == "## Checks")} /^```/{code = (checks && $$0 == "```sh"); next} code' \
+		docs/adr/README.md); \
+	if [ -z "$$script" ]; then echo 'adr-check: no checks found in docs/adr/README.md' >&2; exit 1; fi; \
+	problems=$$(printf '%s\n' "$$script" | sh 2>&1); \
 	if [ -n "$$problems" ]; then printf '%s\n' "$$problems" >&2; exit 1; fi
 ```
 
@@ -305,6 +310,7 @@ go_bin=$(dirname "$(command -v go)")
 PATH="$go_bin:/usr/bin:/bin"
 if command -v node || command -v npm; then
   stubs=$(mktemp -d)
+  trap 'rm -f "$stubs/node" "$stubs/npm"; rmdir "$stubs"' EXIT
   printf '#!/bin/sh\necho "fresh-clone: $0 was called" >&2\nexit 1\n' | tee "$stubs/node" > "$stubs/npm"
   chmod +x "$stubs/node" "$stubs/npm"
   PATH="$stubs:$PATH"
@@ -321,7 +327,8 @@ go test ./...
 
 It is one step, so that all three Go commands see that `PATH`. The runner starts it with `bash -e`, so the first failure
 ends it. The job has no Node step and no UI build. Run on 2026-12-26 in a clone of `develop` with `bash -e`, on a machine
-with `/usr/bin/node`: exit 0, through the stub branch. The other branch has not run yet.
+with `/usr/bin/node`: exit 0, through the stub branch. The other branch has not run yet. The script removes the
+stub directory when it ends; without the `trap` line one directory stayed behind after each run.
 
 The three commands are the bare ones on purpose: this job proves what a person with only Go sees. They run the unit tier.
 The integration tier runs in `go` and `nocgo`, through `make vet`, `make test` and `make test-nocgo`. No other job calls a

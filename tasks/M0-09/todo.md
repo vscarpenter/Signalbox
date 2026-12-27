@@ -142,7 +142,7 @@ From the task card:
 - `@types/node`: the card says that `typecheck` covers `web/e2e/` after gate M0-17. The orchestrator's note replaces
   that, and the spec follows the note.
 - Length: the spec has about 900 lines, where the card estimates 400. Nothing in it is production code: 0 lines count
-  toward the limit. ADR-0012 has 82 lines, slightly over the page.
+  toward the limit. ADR-0012 has 83 lines, slightly over the page.
 - `docs/adr/README.md` is not edited. Its own rule 3 says that a row does not change when its record is written.
 
 From the cards of the covered tasks. The spec is the contract, so these tasks follow it:
@@ -188,6 +188,20 @@ Red and green: `<scratch>/review-checks.sh` has one check for each finding and o
 the 14 checks failed, exit status 1. After the fixes: `failed: 0`, exit status 0. The check for R-9 takes the command out of
 the table and runs it in a repository with a stray file.
 
+### Points of the final verification
+
+The independent verifier passed the task and left five points. The orchestrating session closed three of them in
+one more commit; nobody but its author has read that commit.
+
+| Point | Action | Evidence |
+| --- | --- | --- |
+| `adr-check` passed when it extracted nothing | Fixed in spec 5.1 | Recipe run from a scratch `Makefile` on four copies of `develop`: unchanged, exit 0 and no output; index removed, exit 2 and "adr-check: no checks found in docs/adr/README.md"; heading "Checks" renamed, the same; first line of ADR-0003 broken, exit 2 and "the first line is not: # ADR-0003: Standard-library router". |
+| The fresh-clone script left its stub directory behind | Fixed in spec 6.3 | Run with `bash -e` in a copy of `develop`, with a `node` beside `go` and `TMPDIR` set to an empty directory: exit 0, both stubs were called, and the directory was empty afterwards. The same run without the `trap` line left one directory. |
+| The spec said that M0-40 adds `@types/node` if the owner approves it | Corrected in spec 5.1, rule 3 | The plan gives that to a follow-up task, so that M0-40 does not wait for the answer. |
+| The notes gave 82 lines for ADR-0012 | Corrected | `wc -l` prints 83. |
+| The subject of `53e1b29` has the upper-case word "CI" | Left | A commit message changes only by rewriting history, which is a protected action. |
+| Section 8.6 and the wire contract differ on what `status` prints after a release that nothing confirmed | Open | The contract is still on its own branch. The two are aligned when it is merged, before gate M0-18. |
+
 ## Follow-ups
 
 The cards of these tasks do not have the points below. Each task takes them from the spec, which it links:
@@ -204,9 +218,11 @@ The cards of these tasks do not have the points below. Each task takes them from
 
 ## Last verified state
 
-2026-12-26, on this branch, after the review fixes and run by the fixer: `checks.sh` (the orchestrator's `adr-checks.sh`
-included), `review-checks.sh`, the code blocks in a new clone, and the project checks listed under "Green run" all pass.
-Nothing is pushed. A verification of the fixes by someone else has not been done.
+2026-12-26, on this branch. After the review fixes the fixer ran `checks.sh` (the orchestrator's `adr-checks.sh`
+included), `review-checks.sh`, the code blocks in a new clone, and the project checks listed under "Green run"; all
+passed. An independent verifier then passed the task. The orchestrating session closed three of its points in one more
+commit ("Points of the final verification") and ran `adr-checks.sh`, `make fmt-check` and `make test` after it.
+Nothing is pushed.
 
 ## Open decisions
 
@@ -220,5 +236,5 @@ Nothing is pushed. A verification of the fixes by someone else has not been done
 
 ## Next action
 
-Verification of the review fixes, then the merge into `develop`. Gate M0-18 reads the spec and sets the status of the three
-records.
+The merge into `develop`. When the wire contract (M0-10) is merged, section 8.6 is aligned with it. Gate M0-18 reads
+the spec and sets the status of the three records.
