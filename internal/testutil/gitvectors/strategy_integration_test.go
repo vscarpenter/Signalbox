@@ -40,10 +40,13 @@ func observe(t *testing.T, r *gitvectors.Repository, s strategy) (*collector, ou
 	end := clock.System().Now()
 	return c, outcome{
 		vector: r.Vector.ID, strategy: s.name, changes: r.Changes(),
-		fired: slices.Compact(slices.Sorted(slices.Values(c.fired))),
+		fired: c.started(),
 		first: between.Sub(begin), second: end.Sub(between), size: c.size(),
 	}
 }
+
+// started returns what the commands started, each of them once.
+func (c *collector) started() []string { return slices.Compact(slices.Sorted(slices.Values(c.fired))) }
 
 // checkClean fails the test when a program ran, when anything changed in the
 // repository, or when a command of the strategy was left out or failed.
@@ -114,12 +117,14 @@ func TestStrategies(t *testing.T) {
 func TestContentCommands(t *testing.T) {
 	for _, s := range strategies {
 		t.Run(s.name+"/should_take_no_revision_for_an_option_when_a_command_gets_one", func(t *testing.T) {
+			t.Parallel()
 			r := gitvectors.Plain().Plant(t)
 			c, _ := observe(t, r, s)
 			checkTerminators(t, r, c)
 		})
 	}
 	t.Run("should_read_no_content_in_place_when_content_is_read_only_in_the_shadow_directory", func(t *testing.T) {
+		t.Parallel()
 		r := gitvectors.Plain().Plant(t)
 		c, _ := observe(t, r, shadowForContent)
 		for _, call := range c.calls {

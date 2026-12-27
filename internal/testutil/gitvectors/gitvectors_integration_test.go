@@ -62,6 +62,7 @@ func TestControls(t *testing.T) {
 	})
 	for _, v := range slices.Concat(gitvectors.All(), gitvectors.LazyFetches(), gitvectors.OperatorPrograms()) {
 		t.Run("should_fire_marker_when_a_plain_command_runs_and_"+v.Condition, func(t *testing.T) {
+			t.Parallel()
 			r := v.Plant(t)
 			if fired := r.Fired(); len(fired) != 0 {
 				t.Errorf("building the repository ran %q, want nothing", fired)

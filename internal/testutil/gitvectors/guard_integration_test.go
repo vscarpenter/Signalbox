@@ -48,7 +48,10 @@ func TestGuard(t *testing.T) {
 				func(t *testing.T) {
 					t.Parallel()
 					r := v.Plant(t)
-					c, o := observe(t, r, guardAlone(s))
+					c := newCollector(t, r, guardAlone(s))
+					r.Watch()
+					c.pass() // once: a second pass repeats a part of the first
+					o := outcome{fired: c.started(), changes: r.Changes()}
 					checkClean(t, c, o, guardedFailures(s, v.ID, thisGit(t))...)
 					checkControl(t, r)
 				})
