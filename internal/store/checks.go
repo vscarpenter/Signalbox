@@ -153,10 +153,10 @@ var errLogAlone = errors.New("it is missing or empty, but signalbox.db-wal has c
 
 // checkLog refuses a log with content beside a database that is missing or
 // empty. SQLite deletes such a log, even on a connection that only reads, and
-// the last commits can be in it.
+// the last commits can be in it. It takes a file of 1 byte for empty too.
 func checkLog(path string) error {
 	database, err := fileSize(path)
-	if err != nil || database > 0 {
+	if err != nil || database > 1 {
 		return err
 	}
 	log, err := fileSize(path + "-wal")

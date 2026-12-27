@@ -243,14 +243,16 @@ func TestLogWithoutDatabase(t *testing.T) {
 	})
 }
 
-// loseDatabase has two ways to lose the file of a database beside its log.
+// loseDatabase has three ways to lose the file of a database beside its log.
+// SQLite takes a file of one byte for empty too.
 var loseDatabase = map[string]func(path string) error{
-	"missing": os.Remove,
-	"empty":   func(path string) error { return os.Truncate(path, 0) },
+	"missing":     os.Remove,
+	"empty":       func(path string) error { return os.Truncate(path, 0) },
+	"of_one_byte": func(path string) error { return os.WriteFile(path, []byte("\n"), 0o600) },
 }
 
 const adviceForLog = "(it is missing or empty, but signalbox.db-wal has content: put signalbox.db back, " +
-	"or move that log away before a backup takes its place); signalbox has not changed it"
+	"or move that log away before a backup takes its place); this start has not changed it"
 
 func TestPrivateFiles(t *testing.T) {
 	t.Run("should_refuse_when_a_database_file_backups_or_shadow_has_a_loose_mode", func(t *testing.T) {

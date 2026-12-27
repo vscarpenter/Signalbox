@@ -49,9 +49,10 @@ type Store struct {
 //
 // When a check fails, errors.As finds the cause: a *private.RefusedError for a
 // file or a directory that others can use, a *WALError for a file system that
-// SQLite cannot work on, and a *PragmaError for a setting that did not hold. No
-// row has changed then. The content is not checked yet: a damaged database opens
-// like a good one. M0-53 adds that check, and nothing may call Open before it.
+// SQLite cannot work on, a *DamagedError for a database with broken content, and
+// a *PragmaError for a setting that did not hold. No committed row has changed
+// then, unless a journal of another file was beside the database: SQLite writes
+// it into the database, and the DamagedError says so.
 func Open(ctx context.Context, dir string) (*Store, error) {
 	return systemEnvironment().open(ctx, dir)
 }
@@ -80,8 +81,8 @@ func (env environment) open(ctx context.Context, dir string) (*Store, error) {
 	if err := checkPrivate(dir, env.uid); err != nil {
 		return nil, err
 	}
-	if err := checkLog(path); err != nil {
-		return nil, fmt.Errorf("%s cannot be opened (%w); signalbox has not changed it", path, err)
+	if err := checkContent(ctx, path); err != nil {
+		return nil, err
 	}
 	if err := private.CreateFile(path, env.uid); err != nil && !errors.Is(err, os.ErrExist) {
 		return nil, err
