@@ -32,9 +32,10 @@ the hook events, board columns, retention, attention rules, the definition of an
 
 ### 1.3 Tasks this document covers
 
-M1-12 (reducer), M1-17 (registration), M1-18 (worktrees and resolver), M1-21 (overlaps), M1-23 (pull requests),
-M1-26 (identity), M1-34 and M1-36 (columns and cards), M1-48 (`ApplyLifecycle`), M2-06 (runner upsert and
-heartbeat), M2-18 (awaiting-input item), M2-45 and M2-46 (hook events), M2-71 (mark done).
+M1-08 (read model), M1-12 (reducer), M1-17 (registration), M1-18 (worktrees and resolver), M1-21 (overlaps), M1-23
+(pull requests), M1-26 (identity), M1-34 and M1-36 (columns and cards), M1-48 (`ApplyLifecycle`), M2-06 (runner upsert
+and heartbeat), M2-18 (awaiting-input item), M2-20 and M2-54 (cost of a card), M2-45, M2-46 and M2-49 (hook events),
+M2-71 (mark done).
 
 ### 1.4 Acceptance criteria
 
@@ -42,7 +43,8 @@ heartbeat), M2-18 (awaiting-input item), M2-45 and M2-46 (hook events), M2-71 (m
    M1-12 `should_match_documented_table_when_go_table_is_rendered` compares it with the Go table cell by cell.
 2. `done` is reached only by a merged pull request or by the operator, `canceled` only by a pull request closed
    unmerged or a removed worktree, `failed` only by a runner's report, and `needs_you` by no event.
-3. Every event has a row in the turn table of section 7.2. No turn event changes a stage.
+3. Every event has a row in the turn table of section 7.2. No turn event changes a stage. The sequences of section 7.4
+   end in the stated turn.
 4. Every stage has exactly one board column (section 9.1).
 5. Every rule RI, TI, SE and CW has a worked example (section 5).
 6. Each of the fourteen hook events names its lifecycle event or "None" (section 8).
@@ -62,7 +64,8 @@ for s in queued working needs_you in_review done failed canceled; do if ! grep -
 
 This file changes no data. The code built from it writes only Signalbox's own rows. A wrong stage is corrected by
 the next true event: a merge moves any unfinished, failed or canceled card to `done`, and a session on the wrong
-card moves at its next event (CW-4). No row is deleted, and nothing is written to the user's repository.
+card moves at its next event (CW-4). What such a session spent meanwhile stays counted on the wrong card (SE-9). No
+row is deleted, and nothing is written to the user's repository.
 
 ### 1.7 Terms
 
@@ -70,7 +73,8 @@ card moves at its next event (CW-4). No row is deleted, and nothing is written t
 |---|---|
 | finished | The stored stage is `done`, `failed` or `canceled`. |
 | pair | A canonical worktree path together with the branch checked out there, or with no branch. |
-| listed | The last complete and successful worktree list of the repository holds the pair. |
+| entry | One worktree in the output of `git worktree list`. The first entry is the main worktree. |
+| listed | The last complete and successful worktree list of the repository holds the pair, in an entry that is neither bare nor prunable and whose branch name passes validation. A detached entry that keeps a card by TI-5 lists the pair of that card. |
 | stored stage | What the reducer wrote. The wire shows `needs_you` in its place while an escalation is open. |
 | live session | `Session.endedAt` is null. |
 | hook session, runner session | `Session.source` is `hook` or `api`. A session with source `simulator` follows the rules of the kind it stands for (`spec.md` section 13.2). |
@@ -104,21 +108,36 @@ Worktree paths are absolute and canonical; file paths are relative to the reposi
 
 | Rule | Statement |
 |---|---|
-| TI-1 | One card per repository and pair. The branch in the key is the exact ref name, never a redacted text. The server makes `TaskCard.id`. The same key always gives the same card, also after the card is finished. |
-| TI-2 | The collector creates a card for each pair of a complete list, except: a bare or prunable entry, a branch name that fails validation, and TI-3. The new card has stage `working`, turn `none`, source `git`, harness `unmanaged`, a null agent and mode `advisory_only`. It is read-only. |
-| TI-3 | A worktree on `Repo.defaultBranch` gets a card only when a session attaches to it. |
+| TI-1 | One card per repository and pair. The branch in the key is the exact short name, such as `feat/login`: the ref without `refs/heads/`, never a redacted text. A HEAD on a ref outside `refs/heads/` has no branch name and counts as one that fails validation. The server makes `TaskCard.id`. The same key always gives the same card, also after the card is finished. |
+| TI-2 | The collector creates a card for each listed pair, except where TI-3 or TI-11 says otherwise. The new card has stage `working`, turn `none`, source `git`, harness `unmanaged`, a null agent and mode `advisory_only`. It is read-only. |
+| TI-3 | A worktree on `Repo.defaultBranch`, and a detached main worktree without a card, get a card only when a session attaches. |
 | TI-4 | A detached worktree is keyed by its path alone, unless TI-5 applies. `TaskCard.branch` is null. |
-| TI-5 | A worktree that leaves its branch for a detached HEAD keeps the card of that branch, and `TaskCard.branch` keeps the name. If it leaves the default branch and has no card, it still gets none without a session. |
-| TI-6 | A worktree that changes from one branch to another changes its card. The live hook sessions of the old card move to the card of the new pair, which is found or created. Then the old card gets `worktree_removed`. A renamed branch counts as such a change. A runner session stays with the card of its client key. A moved worktree is a removed and a new one. |
-| TI-7 | A detached worktree of TI-4 that gets a branch keeps its card, and the card takes the branch into its key. TI-6 applies instead when the new pair already has a card or the branch is the default branch. |
+| TI-5 | A worktree that leaves its branch for a detached HEAD keeps the card of that branch, and `TaskCard.branch` keeps the name. This ends when another worktree has the branch checked out; TI-11 then applies. |
+| TI-6 | A worktree that changes from one branch to another changes its card. The live hook sessions of the old card move to the card of the new pair, which is found, or created if a session moves or TI-2 allows it. Then the old card gets `worktree_removed`, unless TI-11 applies. A renamed branch counts as such a change. A runner session stays with the card of its client key. |
+| TI-7 | A detached worktree of TI-4 that gets a branch keeps its card, and the card takes the branch into its key, also when it is the default branch. TI-6 applies instead when the new pair already has a card. |
 | TI-8 | When a pair is listed again after it was gone, its old card gets `worktree_returned`. No second card is made. |
-| TI-9 | Only a complete, successful list changes a card. After a failed, timed-out or cut list nothing is created or canceled. A locked worktree whose directory is gone is still listed. |
+| TI-9 | Only a complete, successful list changes a card. After a failed, timed-out or cut list nothing is created or canceled. A prunable entry counts as gone: somebody deleted its directory without git. A locked worktree whose directory is gone is not marked prunable and stays listed. |
 | TI-10 | A runner's upsert finds its card by the table of section 3.2. |
+| TI-11 | A card follows its branch to another worktree. When a listed pair has no card, and an unfinished card of the same branch is not listed any more, that card takes the new path into its key and no second card is made. It gets no event, or `worktree_returned` if it had got `worktree_removed`. A detached worktree that moves has no branch to follow: it is a removed and a new one. |
+| TI-12 | The pull request of a card is the one attached to it, `TaskCard.pullRequest`. A pull request is attached to at most one card. The poll takes the first of these: the card that has it already, found by its number; the listed card on its head branch; a card on its head branch that is not listed any more, the newest `TaskCard.startedAt` first. |
+
+**Default.** TI-3 for a detached main worktree. During a stopped rebase git reports `detached` and not the branch
+(checked), and no card and no stored value says that it was `main`. With this rule the daemon needs neither, also
+after a start in the middle. A card that a session causes there is keyed by the path (TI-4). It takes the branch when
+the rebase ends (TI-7), so no canceled card is left behind.
 
 **Default.** TI-5. git reports a worktree as `detached` while a rebase is stopped (checked with git 2.56.1), and a
-rebase must not cancel a card. Without TI-5 it would, and a second card would appear for its duration.
+rebase must not cancel a card. Without TI-5 it would, and a second card would appear for its duration. The stored card
+that lists the path says which branch it was. git refuses to check out a branch that is being rebased elsewhere (exit
+128), so a branch that another worktree has was really left. `spec.md` section 7.3 gives `TaskCard.branch` this meaning.
 
-**Default.** TI-7. An agent that starts detached and creates its branch later is one piece of work.
+**Default.** TI-7. An agent that starts detached and creates its branch later is one piece of work. A card that takes
+the default branch this way and has no live session is not listed (section 9.2).
+
+**Default.** TI-11 and TI-12. A worktree that is moved, or made again elsewhere during the review, is the same piece of
+work: it keeps its card, its cost and its pull request. D-06 puts the path into the key; the path changes and the card
+does not. Of several pull requests of one branch a card shows an open one before an ended one, then the greatest
+number. `merges` names the card that had the pull request attached (M1-23).
 
 A card is created without a `stage_changed` event; the first event reports the first change after that. An
 unmanaged card reaches `in_review` as every card does, through `pull_request_opened`.
@@ -129,18 +148,19 @@ The first row that applies decides. `clientKey` wins over `taskId`, and `taskId`
 
 | Row | `clientKey` | `taskId` | `worktreePath` | Result |
 |---|---|---|---|---|
-| 1 | Known | Null, or the card of that key | Any | The card of the client key. |
-| 2 | Known | Any other id | Any | Refused with the validation error that names `taskId`. Nothing is stored. |
-| 3 | New | An existing card | Any | That card. The client key now belongs to it. |
-| 4 | New | Unknown id | Any | Refused with the not-found code. Nothing is stored. |
-| 5 | New | Null | In a registered repository (section 4.2) | The card of the pair, created if there is none (source `api`). |
-| 6 | New | Null | In no registered repository | Refused with the code that names `signalbox repo add`. Nothing is stored. |
+| 1 | Any | Null | Null | Refused with the validation error that names `worktreePath` (`spec.md` section 8.1). Nothing is stored. |
+| 2 | Known | Null, or the card of that key | Any | The card of the client key. |
+| 3 | Known | Any other id | Any | Refused with the validation error that names `taskId`. Nothing is stored. |
+| 4 | New | An existing card | Any | That card. The client key now belongs to it. |
+| 5 | New | Unknown id | Any | Refused with the not-found code. Nothing is stored. |
+| 6 | New | Null | In a registered repository (section 4.2) | The card of the pair, created if there is none (source `api`). |
+| 7 | New | Null | In no registered repository | Refused with the code that names `signalbox repo add`. Nothing is stored. |
 
-**Default.** In rows 1 and 3 a `worktreePath` that points elsewhere changes no card; it is stored as
+**Default.** In rows 2 and 4 a `worktreePath` that points elsewhere changes no card; it is stored as
 `Session.cwd`. A runner that starts work in another worktree or on another branch sends a new client key.
 
 This is the match key of M2-01 (repository with worktree or branch, else the client key) with its order written
-out. Whether a caller may attach to a card at all (rows 3 and 5) is decided by M2-01.
+out. Whether a caller may attach to a card at all (rows 4 and 6) is decided by M2-01.
 
 ## 4. Sessions and the resolver
 
@@ -152,35 +172,53 @@ out. Whether a caller may attach to a card at all (rows 3 and 5) is decided by M
 | SE-2 | A new session id in the same worktree, after `/clear`, a fork or in a second terminal, is a new session on the same card. The same id again, for example after a resume, is the same session. A session that has ended is live again as soon as an event gives it a turn (section 7.2). |
 | SE-3 | One card can have several live sessions. `TaskCard.turnState` combines them as `spec.md` section 7.3 says. |
 | SE-4 | A session ends at the events of the table below, and at nothing else. |
-| SE-5 | `TaskCard.agent` and `TaskCard.harness` come from the latest session. In this order: a top-level session before a subagent, a live one before an ended one, the newest `Session.startedAt`, the greater id. |
+| SE-5 | `TaskCard.agent` and `TaskCard.harness` come from the latest session attached to the card. In this order: a top-level session before a subagent, a live one before an ended one, the newest `Session.startedAt`, the greater id. When every session has moved away, the card keeps the values of the last one. The agent is null and the harness `unmanaged` only when none ever attached. |
 | SE-6 | A subagent session is created only by a tool event with an `agent_id`, or by a SubagentStop whose agent type is set and is not the session's own. |
-| SE-7 | An upsert creates a runner session with turn `idle`. A heartbeat that names a session no upsert of its client key named is refused with the validation error that names `harnessSessionId`. Nothing is stored; the runner sends an upsert first. |
+| SE-7 | The first upsert that names a runner session stores it with turn `idle`; no `session_start` is sent, so a queued card stays queued. If the client key named another session before, M2-06 first sends `session_end` for that one. Then it sends the event of the reported stage. A null stage sends no event and changes nothing. |
+| SE-8 | A heartbeat that names a session no upsert of its client key named is refused with the validation error that names `harnessSessionId`. Nothing is stored; the runner sends an upsert first. |
+| SE-9 | A card counts what a session spent while it was attached to the card (section 4.3). That stays with the card when the session leaves or ends. |
 
 | Session | Ends at |
 |---|---|
 | Hook session | SessionEnd, or `worktree_removed` of its card |
-| Subagent session | Its SubagentStop, a `turn_stopped` of its parent without background work, or the end of its parent |
+| Subagent session | Its SubagentStop, the end of its parent, or an event which shows that the turn of its parent is over: `turn_stopped` without background work, `interrupt`, `stop_failure`, `prompt_submitted` while that turn is still `running`, or `session_start` from a SessionStart |
 | Runner session | An upsert of the same client key that names another `harnessSessionId`, `runner_failed`, its card becoming finished, or `worktree_removed` |
 
-SE-7 protects the cost: counters are cumulative per session, and a session made from a mistyped id would count the
+SE-8 protects the cost: counters are cumulative per session, and a session made from a mistyped id would count the
 same spend twice.
+
+**Default.** SE-5, the order that picks the latest session. `spec.md` section 16 leaves it to this document.
+
+**Default.** A runner session ends when its card finishes: no later event would end it.
+
+**Default.** A subagent session ends with the turn of its parent. Otherwise a subagent that was cut off keeps its card
+`running` for ever. **Unverified**: whether SubagentStop fires when an interrupt or an API error cuts a subagent off; the
+hooks reference says that it runs when a subagent has finished responding. A background subagent can outlive that
+turn: its next PreToolUse or PostToolBatch makes the same session live again. A late event (section 7.1) ends no
+subagent session, and an end that comes from the parent's turn leaves the subagent's open gates alone: their waiter
+decides (M2-08).
 
 **Default.** No session ends by time in V1. A Claude Code process that was killed sends no SessionEnd: in a running
 turn its card becomes stale and then offline (M2-18), after a finished turn it stays idle.
 
 ### 4.2 From a working directory to a card
 
-The resolver runs on every hook event and for rows 5 and 6 of section 3.2. It compares paths and may look for a
-`.git` entry. It never runs git in the reported directory.
+The resolver runs on every hook event and for rows 6 and 7 of section 3.2. It compares paths and may look for a
+`.git` entry. It never runs git in the reported directory, and it starts no process (M1-18): it answers from the last
+lists and says when CW-2 asks for an enumeration. The caller (M2-45, M2-06) then runs the worktree pass of M1-18 for each
+registered repository, one pass at a time per repository, and asks again. The collectors spec (M0-15) gives the
+deadline of a worktree list, and the hook spec (M2-39) how long the hook waits.
 
 | Rule | Statement |
 |---|---|
 | CW-1 | Resolve symlinks in the directory, then take the enumerated worktree with the longest path that is the directory or a parent of it. Compare whole path segments: `/src/shop-2` is not inside `/src/shop`. |
-| CW-2 | Enumerate the registered repositories once and match again when nothing matched, or when a directory below the matched root, down to the reported one, holds a `.git` entry. If that inner directory is still no enumerated worktree, the answer is "not registered". It is remembered for that path until the next pass of the collector, so repeated events do not enumerate again. |
+| CW-2 | Enumerate the registered repositories once and match again when nothing matched, or when a directory below the matched root, down to the reported one, holds a `.git` entry. If that inner directory is still no enumerated worktree, the answer is "not registered". For 10 s the same path starts no further enumeration. A worktree that a pass lists in the meantime matches at once. |
 | CW-3 | "Not registered" for a session without a card: the event is ignored. The answer is empty, nothing is stored or gated. One log warning per path names `signalbox repo add <path>`, and `signalbox doctor` repeats it. V1 has no UI for it. |
-| CW-4 | A session whose directory resolves to another card moves to it. Its turn state and its cost go with it; its open escalations stay with the card they were opened on. |
+| CW-4 | A session whose directory resolves to another card moves to it with its turn state. What it spent before stays with the old card (SE-9), and so do its open escalations. |
 | CW-5 | "Not registered" for a session that has a card: it keeps the card. |
 | CW-6 | An event with an `agent_id` resolves for the subagent session only. A subagent in another worktree attaches there; the parent does not move. |
+| CW-7 | The enumeration of CW-2 failed or timed out for a repository and gave no match. The answer is "unknown", not "not registered". A session that has a card keeps it. For any other session nothing is stored and no hint is logged; a gating event gets the answer of a daemon that cannot decide, by the fail mode of the hook (M2-39). An upsert is refused with a code that allows another try. A repository whose pass before this one failed too does not count here: its health entry shows the failure (M1-20). |
+| CW-8 | The reported directory is null or gone. A session that has a card keeps it. For any other session the answer is "unknown", as in CW-7. An upsert with a path that is gone falls under row 7 of section 3.2. |
 
 CW-2 matters for a worktree that was just created inside another one, such as `.claude/worktrees/x`: without it
 the session would attach to the outer worktree. It also keeps a submodule and a nested clone apart: each has its
@@ -188,8 +226,31 @@ own common directory (checked with git 2.56.1 for a submodule) and needs its own
 
 **Default.** CW-5. A session that enters a directory outside every registered repository stays gated.
 
+**Default.** CW-7, CW-8 and the 10 s of CW-2. A failed list must not turn off the gate of a registered repository without
+a sign, and one broken repository must not hold up every directory that nobody registered.
+
 The branch comes from the last list, so after a branch switch an event can reach the old card until the next pass
 of the collector. The session then moves with TI-6.
+
+### 4.3 What a card costs
+
+A sender reports counters that are cumulative per session, and a session can work on several cards. Each spend event
+adds its increase over the previous one of the same session, or over 0, to the card the session is on when the
+daemon records it. This holds for the cost and for each token class. The parts of a session add up to its newest
+counters. One session in the main checkout, as an example:
+
+| Report | The session is on | Total of the session | Added to that card |
+|---|---|---|---|
+| 1 | `main` | 1.00 USD | 1.00 USD |
+| 2 | `feat/x`, a branch made in the same checkout | 4.00 USD | 3.00 USD |
+| 3 | `main`, after the merge of `feat/x` | 4.50 USD | 0.50 USD |
+| 4 | `feat/y` | 6.00 USD | 1.50 USD |
+
+The merged card keeps 3.00 USD, so the cost per merged task (M2-54) counts that work and no other. The budget of
+`feat/y` (M2-20) sees 1.50 USD.
+
+**Default.** SE-9. `spec.md` section 7.3 states the same rule. The limit of it: a turn that changes the card in the
+middle counts for the card it ends on, because a transcript is read after the turn (M2-53).
 
 ## 5. Worked examples
 
@@ -209,11 +270,11 @@ linked worktree on `feat/login`.
 | E-9 | A detached worktree: `git worktree add --detach /src/shop-try` | A card with a null branch and the title "shop-try". | TI-4 |
 | E-10 | In E-9, `git switch -c feat/try` | The same card, now with the branch `feat/try`. | TI-7 |
 | E-11 | A rebase stops on a conflict in `/src/shop-login` for three passes | The card of `feat/login` stays, in its stage. | TI-5 |
-| E-12 | In `/src/shop-login`, `git switch -c feat/cart` while a session runs | A new card for `feat/cart` with the session. The card of `feat/login` is `canceled`, or stays `in_review` if its pull request is open. | TI-6 |
+| E-12 | In `/src/shop-login`, `git switch -c feat/cart` while a session runs | A new card for `feat/cart` with the session. The card of `feat/login` keeps what the session spent there. It is `canceled`, or stays `in_review` if its pull request is open. | TI-6, CW-4, SE-9 |
 | E-13 | In E-12, `git switch feat/login` | The old card is `working` again, with its old id. | TI-1, TI-8 |
 | E-14 | `git worktree list` times out | No card changes. | TI-9 |
 | E-15 | A runner sends its first upsert with `/src/shop-login/web` and a new client key, then a retry of it | It attaches to the card of `feat/login`. The retry returns the same card. | TI-10, CW-1 |
-| E-16 | The runner's heartbeat names `run-2`, but its upsert named `run-1` | Refused. After an upsert that names `run-2`, `run-1` has ended and the heartbeat is accepted. | SE-4, SE-7 |
+| E-16 | The runner's heartbeat names `run-2`, but its upsert named `run-1` | Refused. After an upsert that names `run-2`, `run-1` has ended and the heartbeat is accepted. | SE-4, SE-7, SE-8 |
 | E-17 | A session reports the subdirectory `/src/shop-login/web/src` | The card of `feat/login`. | CW-1 |
 | E-18 | A session reports `/work/shop/web`, a path through the symlink of E-2 | The card of `/src/shop`. | CW-1 |
 | E-19 | Two sessions run in `/src/shop-login`, one idle and one in a turn | One card with two sessions, turn state `running`. | SE-3 |
@@ -223,6 +284,14 @@ linked worktree on `feat/login`.
 | E-23 | A session starts in `/src/other`, which nobody registered | No session, no card, one log line. | CW-3 |
 | E-24 | The session of E-17 changes into a worktree of another registered repository, then into a directory outside every repository | It moves to the other card, and stays there. | CW-4, CW-5 |
 | E-25 | A subagent works in `/src/shop-try`, its parent in `/src/shop-login` | Two cards, one session on each. | CW-6, SE-6 |
+| E-26 | The directory `/src/shop-login` is deleted by hand, without `git worktree remove` | git still lists it, with its branch and marked prunable. The card of `feat/login` is `canceled`. | TI-9 |
+| E-27 | A rebase of `main` stops in `/src/shop`, and the daemon starts while it lasts | No card. If a session attaches, there is one with a null branch and the title "shop". It takes the branch `main` when the rebase ends. | TI-3, TI-4, TI-7 |
+| E-28 | `git worktree move /src/shop-login /src/shop-auth` while the pull request of `feat/login` is open | The same card with the new path, still `in_review` with its pull request. The merge moves this one card to `done`. | TI-11, TI-12 |
+| E-29 | One session in `/src/shop` creates `feat/x`, its pull request merges, and the person runs `git switch main` | The session is on the card of `main`. The card of `feat/x` is `done` and still shows its agent, its harness and what the work on it cost. | TI-6, SE-5, SE-9 |
+| E-30 | The person presses Esc while a subagent works in the foreground, and no SubagentStop comes | The turn of the parent is `idle`, the subagent session has ended, and the card shows "idle". | SE-4 |
+| E-31 | A runner restarts on a queued card and sends an upsert with a new session id and the stage `queued` | The old session ends and the new one is `idle`. The card stays `queued`, without a timeline event. | SE-7 |
+| E-32 | A session starts in a new worktree, and the worktree list times out | Nothing is stored and no hint is logged. The next event after 10 s enumerates again. | CW-7 |
+| E-33 | The worktree of a session was removed, and the session still sends SessionEnd | The event reaches the card the session is on. | CW-8 |
 
 ## 6. Lifecycle events and stages
 
@@ -233,24 +302,27 @@ Hooks, collectors, runners and the operator route send events. Only the reducer 
 
 | Event | Sent when | Sent by | Carries |
 |---|---|---|---|
-| `session_start` | SessionStart with source startup, resume, clear or fork. Also before the first event of a session that the card does not have, and when a session moves to the card. | Hook endpoint (M2-45, M2-46) | Session, whether it moved here |
+| `session_start` | SessionStart with source startup, resume, clear or fork. Also before the first event of a hook session that the card does not have, and when a session moves to the card. Never for a runner session (SE-7). | Hook endpoint (M2-45, M2-46) | Session, whether it moved here |
 | `session_compacted` | SessionStart with source compact | M2-46 | Session |
-| `prompt_submitted` | UserPromptSubmit | M2-46 | Session, prompt id |
+| `prompt_submitted` | UserPromptSubmit, unless the daemon blocks the prompt (section 7.2) | M2-46 | Session, prompt id |
 | `tool_activity` | PreToolUse, PostToolUse, PostToolUseFailure or PostToolBatch | M2-46, M2-48 | Session, prompt id, hook event |
 | `turn_stopped` | Stop | M2-46 | Session, prompt id, whether background work is listed |
 | `stop_failure` | StopFailure | M2-46 | Session, prompt id |
-| `interrupt` | Interrupt | M2-46 | Session, prompt id |
-| `session_end` | SessionEnd; for a subagent session, any end of section 4.1 | M2-46 | Session |
+| `interrupt` | Interrupt. Also when the answer of the daemon to a hook ends the turn (section 7.2). | M2-46, M2-49 | Session, prompt id |
+| `session_end` | SessionEnd; for a subagent session, any end of section 4.1; for a runner session, an upsert that names another one (SE-7) | M2-46, M2-06 | Session |
 | `heartbeat` | A runner's heartbeat was accepted | M2-06 | Session |
 | `runner_queued` | An upsert with `ReportedStage` `queued` | M2-06 | Session |
 | `runner_working` | An upsert with `ReportedStage` `working` | M2-06 | Session |
 | `runner_failed` | An upsert with `ReportedStage` `failed` | M2-06 | Session |
-| `pull_request_opened` | The poll finds an open pull request of the card, a draft included, and the stored stage is `queued` or `working`. On a finished card only when the pull request is new to the card or was reopened. | M1-23 | Number |
+| `pull_request_opened` | The poll finds an open pull request of the card (TI-12), a draft included, and the stored stage is `queued` or `working`. On a finished card only when the pull request is new to the card or was reopened. | M1-23 | Number |
 | `pull_request_merged` | The pull request of the card is merged and was not at the last poll | M1-23 | Number |
 | `pull_request_closed` | It is closed without a merge and was not at the last poll | M1-23 | Number |
-| `worktree_removed` | The pair of the card was listed and is not any more (TI-6, TI-9). Sent once. | M1-18 | Nothing more |
-| `worktree_returned` | The pair of the card was not listed and is again (TI-8). Sent once. | M1-18 | Nothing more |
+| `worktree_removed` | The pair of the card was listed and is not any more (TI-6, TI-9), and TI-11 does not apply. Sent once. | M1-18 | Nothing more |
+| `worktree_returned` | The pair of the card was not listed and is again (TI-8, TI-11). Sent once. | M1-18 | Nothing more |
 | `operator_marks_done` | The operator marks the card done | M2-71 | Actor |
+
+**Default.** A draft pull request moves the card to In Review. The column then means "has an open pull request", not
+"ready for review"; `PullRequest.draft` tells the two apart, and a merge review waits until the draft ends (M2-13).
 
 ### 6.2 The stage grid
 
@@ -321,13 +393,17 @@ other open escalations keep their own end rules (M2-01). Enforcement is no lifec
 | Closed, then reopened | `working` | `pull_request_opened` `pull_request_closed` `pull_request_opened` | `in_review` |
 | A runner from the queue to review, which then finishes quietly | `queued` | `runner_working` `heartbeat` `pull_request_opened` `runner_queued` | `in_review` |
 | A failed runner that retries | `working` | `runner_failed` `runner_working` `runner_queued` `runner_working` | `working` |
+| A runner that restarts while it waits | `queued` | `heartbeat` `session_end` `runner_queued` `heartbeat` | `queued` |
 | A session on a queued card, compacted in mid-turn | `queued` | `session_start` `prompt_submitted` `session_compacted` | `working` |
 | Marked done, then used again | `working` | `operator_marks_done` `session_start` `prompt_submitted` | `done` |
 
 ## 7. Turn state
 
-A turn belongs to one session. The session row keeps the prompt id of its current or last turn. Turn state never
-decides a stage. An idle card is still `working` or `in_review`.
+A turn belongs to one session. Turn state never decides a stage. An idle card is still `working` or `in_review`.
+
+The session row keeps the prompt id of its current or last turn. Two events write it: `prompt_submitted`, and
+`tool_activity` from PreToolUse or PostToolBatch. No other event does, so a report that arrives late cannot put an old id
+back. An event without a prompt id leaves the stored one.
 
 ### 7.1 Late events
 
@@ -337,10 +413,13 @@ An event or a session without a prompt id is never late.
 | Event | Late when |
 |---|---|
 | `turn_stopped`, `stop_failure`, `interrupt` | Its prompt id differs from the prompt id of the session: a newer prompt has started. |
-| `tool_activity` from PostToolUse or PostToolUseFailure | The turn is not `running` and its prompt id is that of the turn that ended last. These two hooks may run asynchronously (M2-46). |
+| `tool_activity` from PostToolUse or PostToolUseFailure | Its prompt id differs from the prompt id of the session, or the two are equal and the turn is not `running`. These two hooks may run asynchronously (M2-46). |
 
 `tool_activity` from PreToolUse or PostToolBatch is never late. It restarts a turn that goes on after its end was
-reported: after a usage limit, or when another Stop hook blocked the stop.
+reported: after a usage limit, or when another Stop hook blocked the stop. It also corrects a missed prompt: when the
+daemon did not see it, the first tool call stores the new prompt id. One gap remains. If the daemon misses both the end
+of a turn and the next prompt, and that prompt calls no tool, its Stop counts as late: the turn shows `running` until
+the next prompt and is flagged stale (M2-18).
 
 **Unverified.** That StopFailure and Interrupt carry `prompt_id`. The hooks reference lists it as a common field.
 
@@ -355,14 +434,14 @@ as a result means that the session ends: `Session.endedAt` is set, and its row k
 | `session_start` | The session starts, resumes or is new to the daemon | `idle` | `idle` | `idle` | `idle` |
 | `session_start` | The session moved here from another card | unchanged | unchanged | unchanged | unchanged |
 | `session_compacted` | Always | unchanged | unchanged | unchanged | unchanged |
-| `prompt_submitted` | Always; it closes a turn whose end never came | `running` | `running` | `running` | `running` |
+| `prompt_submitted` | Always when it is sent; it closes a turn whose end never came | `running` | `running` | `running` | `running` |
 | `tool_activity` | Not late | `running` | `running` | `running` | `running` |
 | `turn_stopped` | Background work is listed | `waiting_background` | `waiting_background` | `waiting_background` | `waiting_background` |
 | `turn_stopped` | No background work is listed | `idle` | `idle` | `idle` | `idle` |
 | `stop_failure` | Not late | `idle` | `idle` | `idle` | `idle` |
 | `interrupt` | Not late | `idle` | `idle` | `idle` | `idle` |
 | `session_end` | Always; it closes a turn whose end never came | `none` | `none` | `none` | `none` |
-| `heartbeat` | The card is not finished, and the session is the latest its client key named | `running` | `running` | `running` | `running` |
+| `heartbeat` | The card is not finished, the session is the latest its client key named, and its last report is not `queued` | `running` | `running` | `running` | `running` |
 | `heartbeat` | Otherwise | unchanged | unchanged | unchanged | unchanged |
 | `runner_queued` | The card is not finished after the event | `idle` | `idle` | `idle` | `idle` |
 | `runner_queued` | The card is finished after the event | unchanged | unchanged | unchanged | unchanged |
@@ -382,6 +461,15 @@ both are absent, the turn becomes `idle`. **Unverified** until spike S1 records 
 `waiting_background` ends with the next prompt, tool activity or the session end. A development server or a repeating
 schedule therefore keeps a session in this state, and it gets no awaiting-input item.
 
+**A prompt the daemon blocks** starts no turn (M2-49). The event only marks liveness, and no lifecycle event is sent for
+it. A prompt that another hook blocks, or that the person withdraws while the hooks check it, looks accepted to the
+daemon. The turn then shows `running` until the next event that ends it, and is flagged stale (M2-18).
+
+**Default.** When the answer of the daemon to a hook ends the turn (M2-49), the daemon sends `interrupt` for the
+session of that hook event. A Stop or an Interrupt that follows does no harm. If the turn goes on after all, its
+next PreToolUse or PostToolBatch sets it to `running` again. **Unverified** until spike S4: which output ends a
+turn, and whether a Stop or an Interrupt follows it.
+
 `stop_failure` and `interrupt` also write their reason to `TaskCard.lastAction`, for example "Interrupted" (M2-46).
 
 ### 7.3 What ends a runner's turn
@@ -395,6 +483,30 @@ stage, so a runner that opened its pull request and exited is not flagged. On a 
 the card back to Queued, which reads as "waiting for a runner". An `idle` member of `ReportedStage` would
 say this more clearly; adding it changes `spec.md` section 6 and is possible without a break until M1-05.
 
+A heartbeat after a `queued` report leaves the turn as it is. So a runner may send its last counters after the report,
+and one that waits in the queue may show that it is alive. The next `working` report starts the turn again. The
+daemon keeps the last report of the session for this (section 14).
+
+### 7.4 Sequences of turns
+
+P1 and P2 are prompt ids, P1 the older one. The hook event stands after the prompt id where it matters.
+
+| Turn sequence | Events in order | Turn after |
+|---|---|---|
+| One plain turn | `prompt_submitted` P1, `tool_activity` P1 PreToolUse, `turn_stopped` P1 | `idle` |
+| The daemon misses the prompt P2 | `prompt_submitted` P1, `turn_stopped` P1, `tool_activity` P2 PreToolUse, `turn_stopped` P2 | `idle` |
+| A report of P1 arrives during P2 | `prompt_submitted` P1, `turn_stopped` P1, `prompt_submitted` P2, `tool_activity` P1 PostToolUse, `turn_stopped` P2 | `idle` |
+| A report of P1 arrives after P1 ended | `prompt_submitted` P1, `turn_stopped` P1, `tool_activity` P1 PostToolUse | `idle` |
+| A report of P1 arrives after P2 ended | `prompt_submitted` P1, `turn_stopped` P1, `prompt_submitted` P2, `turn_stopped` P2, `tool_activity` P1 PostToolUse | `idle` |
+| The Interrupt of P1 arrives during P2 | `prompt_submitted` P1, `prompt_submitted` P2, `interrupt` P1 | `running` |
+| The turn goes on after its Stop | `prompt_submitted` P1, `turn_stopped` P1, `tool_activity` P1 PreToolUse | `running` |
+| The daemon ends the turn, and a Stop follows | `prompt_submitted` P1, `tool_activity` P1 PreToolUse, `interrupt` P1, `turn_stopped` P1 | `idle` |
+| Background work wakes the session | `prompt_submitted` P1, `turn_stopped` P1 background, `prompt_submitted` P2 | `running` |
+| The daemon starts in mid-turn | `tool_activity` P1 PostToolUse, `turn_stopped` P1 | `idle` |
+| A runner reports `queued`, then its last counters | `runner_working`, `heartbeat`, `runner_queued`, `heartbeat` | `idle` |
+| A runner waits, then starts | `runner_queued`, `heartbeat`, `runner_working`, `heartbeat` | `running` |
+| A runner that reports no stage | `heartbeat` | `running` |
+
 ## 8. Hook events
 
 The thirteen events of finding V1-13 and the product spec's Notification. A hook reports an event and never a stage.
@@ -403,7 +515,7 @@ The thirteen events of finding V1-13 and the product spec's Notification. A hook
 |---|---|---|---|
 | `SessionStart` | `session_start`; with source `compact`: `session_compacted` | The session | `/clear` sends SessionEnd for the old id and SessionStart for a new one. |
 | `SessionEnd` | `session_end` | The session and its subagents | Its open gates expire with `session_ended` (M2-46). |
-| `UserPromptSubmit` | `prompt_submitted` | The session | It starts a turn. It does not prove that a person typed: scheduled tasks, `/loop`, a background subagent that reports back and a message from another session send it too. |
+| `UserPromptSubmit` | `prompt_submitted`; None when the daemon blocks the prompt | The session | It starts a turn. It does not prove that a person typed: scheduled tasks, `/loop`, a background subagent that reports back and a message from another session send it too. |
 | `PreToolUse` | `tool_activity` | The session, or the subagent session of its `agent_id` | Sent whatever the gate decides. |
 | `PermissionRequest` | None | None | It may open an escalation (M2-59). |
 | `PostToolUse` | `tool_activity` | As PreToolUse | Can be late (section 7.1). |
@@ -442,13 +554,13 @@ stage a client does not know goes to Working (M1-34).
 ### 9.2 How long a card is listed
 
 **Default.** No card row is ever deleted in V1 except by `purge`; this table says when the snapshot and the task list
-leave a card out. The review asks for a period and names none.
+leave a card out. The first row that applies decides. The review asks for a period and names none.
 
 | Card | Listed |
 |---|---|
+| On the default branch (TI-3, TI-7) | While a session is live, an escalation is open or a hold on the task is in force. So the card of `main`, which is `canceled` whenever a session makes a branch there, does not fill the Done column. |
 | Not finished, `stopped` included | Always. A stopped card is still locked out; hiding it would hide that. |
 | Finished | Until 7 days after the later of `completedAt` and the newest `Session.lastEventAt` of the card, and as long as it has an open escalation |
-| On the default branch (TI-3) | While a session is live or an escalation is open |
 
 The reason for 7 days: a Monday review still shows last week's results, and the snapshot, which is sent on every
 connect, stays bounded. Metrics do not depend on it; they count merges and spend, not listed cards. The period is a
@@ -466,10 +578,10 @@ card until its next snapshot, so no removal event is needed.
 
 ### 9.4 The awaiting-input item
 
-The scheduler (M2-18) opens it when all of these hold. The card has a hook session, or a simulated one in its
-place; its turn state has been `idle` for 60 s since a turn ended; it is not finished; the item was not opened
-before in this idle period. A session that has started and has had no turn does not count. A runner that needs an
-answer sends a `question`.
+The scheduler (M2-18) opens it when all of these hold. The card has a hook session, or a simulated one in its place;
+its turn state has been `idle` for 60 s since a turn ended; it is not finished; no hold is in force over it, because
+a held session cannot take a prompt (M2-49); the item was not opened before in this idle period. A session that has
+started and has had no turn does not count. A runner that needs an answer sends a `question`.
 
 | Member | Value | Why |
 |---|---|---|
@@ -486,11 +598,15 @@ answer sends a `question`.
 | `Escalation.allowedActions` | Empty | There is no channel. |
 | `Escalation.unresolvableReason` | "Answer in the terminal" | What the operator can do. |
 
+One event can do several of the following. The first row that applies gives the outcome.
+
 | What ends it | Status and outcome |
 |---|---|
-| The turn state of the card leaves `idle`: the next prompt or tool activity | `expired`, `superseded` |
+| The card becomes finished, or its last live session moves to another card | `expired`, `superseded` |
 | The last live session of the card ends | `expired`, `session_ended` |
-| The card becomes finished, or the session moves to another card | `expired`, `superseded` |
+| The turn state of the card becomes `running` or `waiting_background`: the next prompt or tool activity | `expired`, `superseded` |
+
+**Default.** No item while a hold is in force. "Answer in the terminal" would be wrong there: the prompt is blocked.
 
 **Default.** The item does not stop the operator from marking the card done. M2-71 refuses that while an
 escalation is open, and this item offers no action, so a card whose session was killed while idle could never be
@@ -538,27 +654,40 @@ product spec, the review nor the plan gives.
 | Default | Where | Source | What changes otherwise |
 |---|---|---|---|
 | The GitHub remote is `origin`; a moved repository is a new one | 2 | This document | A remote name is a new nullable member of `RepoRegisterRequest`. A move needs a new route. |
-| A detached HEAD does not end a card; a detached card takes its first branch | 3.1 | This document | The collector has to read git's rebase state, or a rebase cancels cards. |
+| A detached HEAD does not end a card; a detached card takes its first branch; a detached main worktree has no card without a session | 3.1 | This document | The collector has to read git's rebase state, or a rebase cancels cards. |
+| `TaskCard.branch` keeps the name while the worktree is detached | 3.1 | This document; it narrows `spec.md` section 7.3 to a card that is keyed by its path | A null branch on the wire needs a second stored branch for the key, and a card in a rebase loses its name. |
+| A card follows its branch to another worktree; a pull request belongs to one card | 3.1 | This document. D-06 keys a card by path and branch and names no case in which the path changes. | Two cards for one branch, both in review and both done at one merge, with the cost split between them. |
 | `worktreePath` is not compared when a client key or a task id matched | 3.2 | This document | A refusal for a runner that changed directory. |
+| The order that picks the latest session, and that a card keeps the agent and harness of its last one | 4.1 | This document; `spec.md` section 16 leaves the order to it | Another order shows another agent when several sessions work on one card. If nothing is kept, a merged card reads "No agent attached". |
+| A runner session ends when its card finishes; a subagent session ends with the turn of its parent | 4.1 | This document | Sessions that stay live for ever, and cards that show a running turn. |
 | No session ends by time | 4.1 | This document | A limit such as 24 h would end killed sessions, and also a long background wait. |
 | A session outside every registered repository keeps its card | 4.2 | This document | The session leaves the card, and its tool calls are no longer gated. |
+| When the worktree list fails, the answer is "unknown" and not "not registered"; an unknown path is looked up at most every 10 s | 4.2 | This document | A failed list turns the gate off for a new session, without a sign. The time is a number. |
+| What a session spent stays with the card it was spent on | 4.3 | This document | The whole cost moves with the session: a merged card shows no cost, and the next card can be paused for money spent on another one. |
+| A draft pull request moves a card to In Review | 6.1 | This document. The plan says "an open pull request", and the merge review leaves drafts out (M2-13). | The card stays in Working until the draft is ready, and `pull_request_opened` is sent then. In Review means "ready for review". |
 | The seven results of section 6.3, above all: a removed worktree does not cancel a card in review | 6.3 | This document. D-07 names a removed worktree as a cause of `canceled` and does not mention an open pull request. | One cell each. |
+| When the daemon's own answer ends a turn, it sends `interrupt` itself | 7.2 | This document | Without a Stop or an Interrupt from Claude Code, a stopped session shows a running turn, then stale and offline. |
 | A runner that is finished reports `queued` | 7.3 | This document | An `idle` member in `ReportedStage`, before M1-05. |
-| Finished cards are listed for 7 days | 9.2 | This document; the review asks for a period | A number. |
-| The awaiting-input item does not block "mark done" | 9.4 | This document | A card with a killed idle session cannot be closed by the operator. |
+| Finished cards are listed for 7 days; a card on the default branch only while it has a live session, an open escalation or a hold | 9.2 | This document; the review asks for a period | The period is a number. Without the second rule the Done column fills with canceled cards of `main`. |
+| The awaiting-input item does not block "mark done", and does not open while a hold is in force | 9.4 | This document | A card with a killed idle session cannot be closed by the operator. A paused card asks for an answer that its session cannot take. |
 
 ## 13. Unverified statements
 
 | Unverified statement | Where | Settled by |
 |---|---|---|
 | StopFailure and Interrupt carry `prompt_id` | 7.1 | Spike S1 (M0-42). Without it those two events are never late, and a delayed one could end a newer turn until its next tool call. |
+| SubagentStop fires when an interrupt or an API error cuts a subagent off | 4.1 | Spike S1 (M0-42). The tables end the subagent session either way. |
+| Which hook output ends a turn, and whether a Stop or an Interrupt follows it | 7.2 | Spike S4 (M0-42). The daemon's own `interrupt` holds either way. |
 | The Stop payload lists background work in `background_tasks` and `session_crons` | 7.2 | Spike S1 (M0-42). Without it `waiting_background` is never set and such a session gets an awaiting-input item. |
 | The PreToolUse hooks of a parallel batch run at the same time | 8 | Spike checklist M0-07, gate M0-42. No table changes. |
 
 Checked on this machine with git 2.56.1 and SQLite 3.54.1, in temporary repositories: the common directory from a
 linked worktree, a subdirectory and a symlink (RI-1); two clones (RI-3); `git remote get-url origin` without a remote
 exits 2 (RI-4); a bare repository with a linked worktree (RI-6); the list during a stopped rebase, after a switch, a
-rename, a move, a removal and a new `worktree add` (TI-5 to TI-8); a submodule's own common directory (CW-2).
+rename, a move, a removal and a new `worktree add` (TI-5 to TI-8, TI-11); a branch in a stopped rebase, which no other
+worktree can check out (TI-5); the main worktree in a stopped rebase, which is only `detached` (TI-3); a directory
+deleted by hand, which is listed with its branch and `prunable`, or without that mark when locked (TI-9); a submodule's
+own common directory (CW-2); the sums of section 4.3.
 
 ## 14. Hand-over
 
@@ -569,19 +698,26 @@ Values that the rules need and the wire does not carry. M0-13 chooses the final 
 | `pair_listed` | `tasks` | `worktree_removed` and `worktree_returned` are sent once, also after a restart. |
 | `pull_request_state` | `tasks` | open, merged or closed at the last poll, so that the poller sends a change once. |
 | `turn_prompt_id` | `sessions` | Late events (section 7.1). |
+| `reported_stage` | `sessions` | The last stage a runner reported, for the heartbeat row of section 7.2. |
 | `turn_changed_at` | `sessions` | The 60 s of section 9.4. `Session.lastEventAt` does not serve: a Notification updates it. |
 
 | To | What it takes from here |
 |---|---|
 | M0-11 | The snapshot and the task list leave cards out as section 9.2 says. |
-| M0-13 | The four values above. The unique key over repository, path and branch must treat a null branch as a value: a plain SQLite unique index accepted two rows with a null branch. |
+| M0-13 | The five values above. A spend event names the card of the session at that time, and the cost of a card is the sum of the increases of its events (section 4.3), not the newest counters of the sessions attached now. A purge of one repository removes the earlier events of a session that moved to another; the increase of the next event must stay right, for example as a stored value of its own. The key of a card can change (TI-7, TI-11). The unique key over repository, path and branch must treat a null branch as a value: a plain SQLite unique index accepted two rows with a null branch. |
 | M0-15 | The default lockfile list. A list result that says whether it is complete. |
-| M1-12 | The event names and both tables. Its state needs the prompt ids, the session's source and "moved here". Ending runner sessions on a finished stage is one more effect. |
-| M1-18 | TI-5 to TI-8 and the `.git` rule of CW-2, which its card does not list. TI-5 narrows "a detached worktree is keyed by its path". |
-| M1-23 | A merged or closed pull request is found by number for a card in review whose worktree is gone. Which merged pull request that was never seen open belongs to a card is its own rule. |
-| M2-01 | The order of section 3.2. The exception of section 9.4 for M2-71. |
-| M2-06 | SE-7 and section 7.3, which belongs in the runner guide. |
-| M2-46 | A subagent session also ends with its parent (section 4.1). |
+| M1-08 | The cost of section 4.3. A card without an attached session keeps its agent and harness (SE-5). |
+| M1-12 | The event names and both tables. Its state needs the prompt ids, the last reported stage, the session's source and "moved here". Sections 6.5 and 7.4 are test cases. Ending runner sessions on a finished stage is one more effect. |
+| M1-18 | TI-3, TI-5 to TI-8 and TI-11, and the `.git` rule of CW-2, which its card does not list. TI-5 narrows "a detached worktree is keyed by its path" and "record a detached HEAD with a null branch". The resolver tells its caller when an enumeration is needed and starts no process itself. |
+| M1-23 | TI-12. A card that keeps its branch by TI-5 is still polled by that branch; only a card with a null branch is skipped. A merged or closed pull request is found by number for a card in review whose worktree is gone. Which merged pull request that was never seen open belongs to a card is its own rule. |
+| M2-01 | The order of section 3.2. The exception of section 9.4 for M2-71. The budget breaker (M2-20) reads the cost of section 4.3. |
+| M2-06 | SE-7, SE-8 and section 7.3, which belongs in the runner guide. An upsert during a failed enumeration (CW-7). |
+| M2-18 | The conditions and the order of section 9.4. |
+| M2-39 | The answer to a gating event when the resolver says "unknown" (CW-7, CW-8), and the time for an enumeration. |
+| M2-45 | It runs the enumeration of CW-2 and asks the resolver again. |
+| M2-46 | The ends of a subagent session (section 4.1). A blocked prompt sends no lifecycle event. |
+| M2-49 | It sends `interrupt` after an answer that ends a turn (section 7.2). |
+| M2-54 | Cost per merged task is the cost of section 4.3 of the card that `merges` names. |
 
 ## 15. Findings and decisions addressed
 

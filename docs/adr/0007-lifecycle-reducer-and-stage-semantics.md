@@ -33,8 +33,8 @@ stages, the order of two writes would decide whether a merged card stays merged.
 5. `done` means that the pull request was merged or the operator marked the card. `canceled` means that the pull
    request was closed unmerged or the worktree is gone. `failed` is a runner's report. `failed` and `canceled` are
    shown in the Done column with a badge.
-6. Only the GitHub poller reports pull request state. While a pull request is open it decides the stage: a removed
-   worktree does not cancel the card.
+6. Only the GitHub poller reports pull request state. While a pull request is open, a removed worktree and a runner's
+   `queued` or `working` leave the card in review. A runner's `failed` and the operator's "mark done" still move it.
 7. A merge wins over `failed` and `canceled`, so the result does not depend on which source came first.
 8. A session that is idle for about 60 s gets one awaiting-input item, not one per Stop.
 

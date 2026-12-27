@@ -434,7 +434,7 @@ and never leave the daemon:
 | The hash of an ingest credential or of the operator session secret | A secret. |
 | The request hash and stored response of an idempotency key | Internal to replay. |
 | The audit log | Append-only record; no read route in V1. |
-| Spend events | The card carries the sum of the newest values of its sessions (section 7.3); metrics are computed from the events. |
+| Spend events | The card carries the sum of what its sessions spent on it (section 7.3); metrics are computed from the events. |
 | Recorded merges | Metrics are computed from them. |
 
 The tool input of a pinned call is not in this list: the daemon stores the redacted copy and the hash that the
@@ -444,7 +444,7 @@ wire carries, and nothing else of it (M2-48).
 
 The daemon composes a `TaskCard` from the task row, the sessions of the task, its checks and its open
 escalations (M1-08). A card exists without a session: `agent` is then null and `sessions` is empty. `cost` is
-added up from the spend events of the task's sessions (section 7.3). The same composition feeds the snapshot,
+added up from the spend events recorded for the task (section 7.3). The same composition feeds the snapshot,
 the stream and the read routes, so the three never differ.
 
 ### 4.4 Stored, derived and runtime values
@@ -896,7 +896,7 @@ registered repository, worktree and branch (D-06; `lifecycle.md`).
 | `id` | `TaskID` | no | server | kept | Made by the server when the card is created. |
 | `repoId` | `RepoID` | no | server | kept | The repository of the worktree. |
 | `source` | `Source` | no | server | new | Which path created the card. A card the watcher created keeps `git` after a session attaches. |
-| `branch` | `string` | yes | collector | changed | Short branch name. Null for a detached HEAD. |
+| `branch` | `string` | yes | collector | changed | Short branch name. Null for a card that is keyed by its path, which is a detached worktree. A card keeps its branch name while its worktree is detached, for example during a rebase (`lifecycle.md` section 3.1). |
 | `worktreePath` | `string` | no | collector | kept | Canonical absolute path of the worktree. Display only. |
 | `headSha` | `CommitSHA` | yes | collector | kept | HEAD of the worktree as the daemon read it. Null before the first read or when it failed. |
 | `harness` | `string` | no | ingest | changed | The harness of the latest session (section 3.2). `unmanaged` until a session attaches. Moved here from `AgentIdentity`. |
@@ -1054,12 +1054,13 @@ Cost provenance (D-15; review V1-08). A client labels the figure by `source`: an
 estimated, and `none` as "cost unknown".
 
 A sender reports counters that are cumulative per session (section 3.4), and several sessions attach to one
-card over time (D-06). The card therefore carries a sum. For each session of the task, ended ones included,
-the daemon takes the newest spend event; `costMicroUsd` and each class of `tokens` are the sum over its
-sessions of these newest values. A new session never lowers the figures of the card, and a session that
-starts again at 0 is not refused. That the card carries this sum, and which `source` it then names, is a
-**default** of this document (section 13.2). The store spec sets the key of a spend event (M0-13); the plan
-already rules out the task alone as that key, for the same reason (M1-07).
+card over time (D-06). The card therefore carries a sum: `costMicroUsd` and each class of `tokens` add up what
+each session, ended ones included, spent while it was attached to the task. That is the increase of its
+counters over the spend events recorded for the task (`lifecycle.md` section 4.3). A session that moves to
+another card leaves its earlier spend behind. A new session never lowers the figures of the card, and a
+session that starts again at 0 is not refused. That the card carries this sum, and which `source` it then
+names, is a **default** of this document (section 13.2). The store spec sets the key of a spend event (M0-13);
+the plan already rules out the task alone as that key, for the same reason (M1-07).
 
 Two sessions must not count the same tokens. A runner that drives a Claude Code session whose hooks report to
 the same daemon leaves `tokens` and `costMicroUsd` null in its heartbeats, because the daemon already
@@ -2124,7 +2125,7 @@ changes it there.
 | `TaskCard.sessions` lists at most the 20 newest live sessions | 7.3 | This document | Another cap is a number. Without a cap a card has no size bound. |
 | The four identity values the daemon reads stay inside `agent`, so a card without a session does not show them | 7.3 | The card of M1-26 keeps them there and wants no new wire field after the freeze; the board of M1-36 shows no login marker on a card with a null agent. Review V3-20 puts the warning on the repository. | Moving `gitAuthorName`, `gitAuthorEmail`, `githubActor` and `isPersonalAccount` to the card, or the last two to `PullRequest`, shows them for an unmanaged worktree. That changes `AgentIdentity`, `TaskCard`, section 10.1, the card of M1-26 and the null-agent tests of M1-08 and M1-36, and it is breaking after the freeze. |
 | A hook session whose evidence nobody derives yet has the badge `unverified`; a simulated session counts as the kind of session it stands for | 7.3 | This document. M2-17 and M2-51 give the rules of a live daemon; neither names the time before M2-51 or a simulated session. | Another interim badge changes fixtures and the unit tests of M2-51. No shape changes. |
-| The cost of a card is the sum over its sessions of each session's newest counters; `Cost.source` and `MetricMoney.source` name the weakest source that contributes | 7.3 | This document. The plan lets counters start again with a new session (M1-07) and leaves the key of a spend event to the store spec (M0-13). | With counters per task, a second or a restarted runner session on a card is refused; `TaskUpsertResponse` would then have to return the stored totals. |
+| The cost of a card is the sum over its sessions of what each spent while it was attached to the card; `Cost.source` and `MetricMoney.source` name the weakest source that contributes | 7.3 | This document. The plan lets counters start again with a new session (M1-07) and leaves the key of a spend event to the store spec (M0-13). | With counters per task, a second or a restarted runner session on a card is refused; `TaskUpsertResponse` would then have to return the stored totals. |
 | `sensitivePathsTouched` lists at most 50 paths | 7.5 | This document | A number. |
 | An unknown risk is a null blast radius on the card; `riskLevel` is never null | 7.5 | This document. The card of M1-01 words it as a nullable risk level with a reason. | With a nullable `riskLevel`, the type of an escalation allows a null level too, and the approval path of D-13 has to handle it. |
 | An escalation has at most 5 links and carries the tool input as JSON text | 7.6 | This document. The cap of five options is from the review and M2-07. | Another cap is a number. An input as a JSON value needs an untyped member, which the generator of ADR-0004 refuses. |

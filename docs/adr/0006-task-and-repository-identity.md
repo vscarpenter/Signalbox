@@ -31,8 +31,10 @@ Facts checked with git 2.56.1 in temporary repositories:
 3. Collectors create cards. Sessions and runners attach to them. A worktree on the default branch gets a card only
    when a session attaches.
 4. The daemon resolves the working directory on every event against the worktrees it enumerated, and never runs git in
-   a reported directory. A session follows its directory from card to card; `/clear` continues the card.
-5. A worktree that changes its branch changes its card. A worktree that only detaches keeps it.
+   a reported directory. A session follows its directory from card to card; `/clear` continues the card. What a session
+   spent stays with the card it was spent on.
+5. A worktree that changes its branch changes its card. A worktree that only detaches keeps it. A card follows its
+   branch to another worktree, and a pull request belongs to one card.
 6. For a runner the client key decides, then the task id, then the worktree path.
 7. An event from a repository that is not registered is ignored, with one log line that names the command to add it.
 
@@ -43,7 +45,9 @@ The rules, the tables and an example for each are in
 
 - One piece of work has one card, whichever producer sees it first.
 - Successive branches in one worktree stay apart, so merged counts and cost per merged task are not mixed.
-- A branch rename and a moved worktree look like a change of branch: the old card ends and a new one starts.
+- A branch rename looks like a change of branch: the old card ends and a new one starts.
+- The path in the key of a card can change, when its worktree moves. The id of the card does not.
+- A session that works on two branches in one turn is counted for the card it ends that turn on.
 - The daemon must enumerate worktrees before an event can find its card. An event from a worktree that is not listed
   yet costs one extra enumeration.
 - A moved repository has to be registered again, and its history stays with the old entry.
