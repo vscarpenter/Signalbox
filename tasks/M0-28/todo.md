@@ -44,7 +44,7 @@ The list with owners is in `spec.md`.
 - [x] Ask `net/http` what it answers by itself with the chosen settings
 - [x] Task spec, committed alone
 - [x] Part 1, routing and errors: stubs, tests, red run; then the code
-- [ ] Part 1, server, listener, recovery: stubs, tests, red run; then the code
+- [x] Part 1, server, listener, recovery: stubs, tests, red run; then the code
 - [ ] Part 1, shutdown: stubs, tests, red run; then the code
 - [ ] Part 2, request id and body limit: stubs, tests, red run; then the code
 - [ ] Every rule broken on purpose in a copy, and a test notices
@@ -79,11 +79,29 @@ nothing. Exit 1, 11 tests fail, among them:
   ["stream.go:4: HandleFunc" "stream.go:5: Handle"]`
 - `should_drop_headers_of_the_planned_answer_when_an_error_is_written`: `status = 200, want 404`
 
+Step 2, server, listener and recovery: the stub of `Listen` opens a free loopback port whatever the address is, the server
+has no settings, and a panic is swallowed. Exit 1, 17 tests fail, among them:
+
+- `should_refuse_to_listen_when_address_is_not_loopback`: `Listen("0.0.0.0:0") = 127.0.0.1:34637, <nil>, want the error
+  "not a literal loopback IP address with a port"`
+- `should_return_the_error_of_the_system_when_the_port_is_busy`: `error = <nil>, want the one of net.Listen for a busy
+  port`
+- `should_return_internal_error_envelope_when_handler_panics`: `status = 200, want 500`
+- `should_abort_and_add_nothing_when_handler_panics_after_a_part_of_the_answer`: `panic that reaches net/http = <nil>, want
+  net/http: abort Handler`
+- `should_cut_the_connection_when_handler_panics_after_a_part_of_the_answer`: `answer = 200 "part", want the client to see
+  that it was cut`
+- `should_set_the_default_write_deadline_when_a_request_arrives`: `deadlines = [], want only 2026-12-27 09:01:30 +0000 UTC`
+- `should_cut_the_answer_when_the_default_write_deadline_has_passed`: `answer = 200 "meta", want none`
+- `should_set_header_and_idle_timeouts_and_no_write_timeout_when_server_is_built`: `header timeout 0s, idle timeout 0s,
+  want 5s and 2m0s`
+
 ## Green run
 
 The same command after the commit with the code, exit 0:
 
 - Step 1: all tests pass.
+- Step 2: all tests of both tiers pass.
 
 ## Open decisions
 
@@ -91,8 +109,8 @@ The same command after the commit with the code, exit 0:
 
 ## Last verified state
 
-Step 1 of part 1, routing and errors: its tests pass under the race detector.
+Steps 1 and 2 of part 1: the tests of both tiers pass under the race detector.
 
 ## Next action
 
-Part 1: the server with its listener and the recovery.
+Part 1: the shutdown.

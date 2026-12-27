@@ -1,15 +1,66 @@
 package api
 
-import "net/http"
+import (
+	"net/http"
+	"runtime/debug"
 
+	"github.com/vscarpenter/Signalbox/internal/domain"
+)
+
+// PanicReport describes a panic of a handler. It can hold secrets.
 type PanicReport struct {
-	Value any
+	Value any // what recover returned
 	Stack []byte
 }
 
+// recoverPanics answers a panic with an envelope that says nothing about it, and
+// reports it. When a part of the answer is out already, nothing can correct it.
+// The connection is then cut, so that the client does not take the part for the
+// whole.
 func (s *Server) recoverPanics(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		defer func() { recover() }()
-		next.ServeHTTP(w, r)
+		answer := &trackedAnswer{ResponseWriter: w}
+		defer func() {
+			value := recover()
+			if value == nil {
+				return
+			}
+			if value == http.ErrAbortHandler { // the handler asks for a cut connection
+				panic(value)
+			}
+			s.options.ReportPanic(PanicReport{Value: value, Stack: debug.Stack()})
+			if answer.started {
+				panic(http.ErrAbortHandler)
+			}
+			writeError(answer, domain.ErrorCodeInternalError, "The daemon failed to answer this request.")
+		}()
+		next.ServeHTTP(answer, r)
 	})
+}
+
+// trackedAnswer notes whether a part of the answer was sent. Whatever else a
+// writer can do, http.ResponseController finds through Unwrap.
+type trackedAnswer struct {
+	http.ResponseWriter
+	started bool
+}
+
+func (a *trackedAnswer) Unwrap() http.ResponseWriter { return a.ResponseWriter }
+
+func (a *trackedAnswer) WriteHeader(status int) {
+	a.ResponseWriter.WriteHeader(status)
+	if status >= http.StatusOK { // the final status is still to come after a 1xx
+		a.started = true
+	}
+}
+
+func (a *trackedAnswer) Write(p []byte) (int, error) {
+	a.started = true
+	return a.ResponseWriter.Write(p)
+}
+
+// FlushError is here because a flush sends the status when nothing else has.
+func (a *trackedAnswer) FlushError() error {
+	a.started = true
+	return http.NewResponseController(a.ResponseWriter).Flush()
 }
