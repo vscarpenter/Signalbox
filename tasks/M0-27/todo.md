@@ -97,8 +97,12 @@ Each fuzzed text is filtered as a text and in a document, twice each, and compar
   M0-14. One difference was seen before and taken out of the comparison: that walker writes a carriage return as `\r`,
   this one as `\u000d`, as the text of section 9.5 says.
 - Cost at 131072 bytes, 33 shapes of text: none took more than the 2.1 s of section 9.2. The slowest took 1.8 s: URLs with a
-  password of one character, then passes that run out. A tool input of 26 MiB took at most 0.45 s, for an array of numbers:
-  the walker reads the rest of the document behind the bound, to find out whether it is malformed.
+  password of one character, then passes that run out.
+- Cost of a tool input of 26 MiB, corrected after the review: 2.7 s at most. That is a first value which is the slowest text
+  found (2.2 s) and an array of numbers behind the bound (0.4 s), which the walker reads to find out whether the document is
+  malformed. The 0.45 s that stood here was measured without such a value in front. A member name of 26 MiB, all of it raw
+  refused characters, took 1.3 s, and 3.9 s behind that value. Since the fix of R-6 it takes 0.2 s and 2.5 s. Each number is
+  the best of three runs, while other tasks used the machine.
 
 ### The patterns against the documents of the issuers
 
@@ -129,6 +133,31 @@ The unchanged control passed.
 All exit 0: `gofmt -l cmd internal tools` (prints nothing), `go vet ./...`, `go build ./...`,
 `go test -race -count=1 ./...`, `CGO_ENABLED=0 go build -o /dev/null ./cmd/signalbox`, `go mod tidy -diff`,
 `make fmt-check`, `make vet`, `make test`, `make test-nocgo`.
+
+## Review
+
+An independent agent reviewed `21f11be` on 2026-12-27 and found no blocking fault: four important points and four minor ones.
+The fixer reproduced each one in a scratch clone before changing anything.
+
+| Finding | Severity | Action | Evidence |
+| --- | --- | --- | --- |
+| R-1: no test sees when the 4096-byte tail is measured on the unfiltered part | important | fixed: a second case in `should_leave_no_half_secret_when_the_bound_cuts_a_value` | The code was right, so the case was green from the start. With the length of the unfiltered part, every older test passes and the new case fails. |
+| R-2: part 1 does not stand alone | important | fixed: `Report.merge`, the walks of the concurrency test and a fuzz target `FuzzJSON` stand beside the walker. The split follows (deviation 1). | The tests of the plain filter use nothing of the walker. |
+| R-3: a value in escaped quotes stays | important | deferred to M0-50 | Six forms with escaped quotes and two with a backslash behind the value stay with an empty report. |
+| R-4: strings in an array under a secret-like name stay | important | deferred to M0-50 | The array, the members of an object, and the pair of name and value stay. |
+| R-5: a match takes the name of the next assignment | minor | deferred to M0-50 | Both forms stay. The two controls, with a space and with an unquoted value, are hidden. |
+| R-6: a whole member name is written before the limit is looked at | minor | fixed: the loop stops once the end of a marker fits behind the limit | Red: `600003 bytes written, want at most 65552`. A name that holds the marker across the limit guards the place where the loop stops. |
+| R-7: a zero `Redactor` lets every secret through | minor | fixed: every method panics | Red: 38 of 38 secrets of the corpus stayed, and there was no panic with a message that names `redact.New`, for a zero and for a nil `Redactor`. |
+| R-8: section 9.2 does not name the second shortcut | minor | deferred to M0-50 | Text only. The code stays. |
+
+The four deferred points change approved rules. Their forms are under "For the security baseline".
+
+Eight changes to the fixes, one at a time in a copy: seven fail a test. The one that passes lets the loop stop two bytes
+earlier, where the end of a marker still fits.
+
+The whole package after the fixes, at `4852db3`: every check under "Project checks" and the scan exit 0, every statement is
+covered, and nothing but the standard library is used. `FuzzRedact` ran for 60 seconds, exit 0, 39,154 executions, and
+`FuzzJSON` for 60 seconds, exit 0, 95,466 executions.
 
 ## Deviations
 
@@ -194,8 +223,9 @@ text in this file looks like a secret. "Value" is a value of ten letters and dig
    counts. Suggestion: name it in section 9.2, no change to the code. The 2.1 s that section 9.2 has as the slowest text
    found needs this shortcut.
 
-Not one of the review findings, and for M0-50 to look at as well: the prefixes `ABIA` and `ACCA` (see "The patterns against
-the documents of the issuers").
+Not findings of the review, and for M0-50 to look at as well: the prefixes `ABIA` and `ACCA` (see "The patterns against the
+documents of the issuers"), and the 2.1 s that section 9.7 has for the slowest payload of 26 MiB. Here it took up to 2.7 s
+(see "Other checks"). M2-39 sets a time limit from that number.
 
 ## For the tasks that use the package
 
