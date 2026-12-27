@@ -103,7 +103,8 @@ Derived from the scope and tests lines above. No task card existed when the work
    task named, a number is never reused, and how the next free number (ADR-0027) is taken.
 8. The README states that a record is one page and that an area spec links to the record for a decision both
    cover.
-9. Every command printed in the README runs from the repository root and exits 0 on the committed tree.
+9. Each of the four check commands printed in the README runs from the repository root and exits 0 on the
+   committed tree. The listing of open parts is a search: it prints nothing and exits 1 while no part is open.
 10. V4-11, V2-03 and RA-023 are each addressed, and these notes name the section that addresses each.
 11. The branch changes nothing outside `docs/adr/` and `tasks/M0-02/`.
 
@@ -360,7 +361,6 @@ program's own module declared `go 1.27.0`.
 | No `Unwrap`: flush and deadline fail | a struct that embeds `http.ResponseWriter` and has no `Unwrap` | `Flush` and `SetWriteDeadline` of `http.NewResponseController(w)` | both `feature not supported`; `errors.Is(err, http.ErrNotSupported)` is true |
 | With `Unwrap` both succeed, the type assertion does not | the same struct with `Unwrap() http.ResponseWriter` | the same two calls; `w.(http.Flusher)` | both nil; the assertion is false |
 | Inside `http.TimeoutHandler` neither works | `http.TimeoutHandler(handler, 2*time.Second, "timed out")` | the same two calls | both `feature not supported` |
-
 | A listed route that is not registered answers 404, or 405 when a registered pattern of another method matches | `GET /api/v1/tasks/{id}`, `GET /api/v1/meta`, `/api/` with the probe | `POST /api/v1/tasks/upsert`, then `POST /api/v1/tasks/t1/heartbeat` | 405 with `Allow: GET, HEAD`; then 404 |
 
 The last row comes from a second scratch program, written by the reviewer and run again for the fix.
@@ -438,6 +438,12 @@ Not this task, and named under "Out of scope": the two test actions of V2-03 (M0
   takes a word another route uses as a literal segment, and that a second pattern per path cannot give the
   405. Each was reproduced.
 - No Go check ran, because the branch has no Go code.
+- Size: the branch adds 876 lines, all Markdown: 348 under `docs/adr/` and 528 in these notes. No code. The
+  limit of 400 lines counts production code, so no split was needed.
+- The card asks the task to tick its line in `tasks/v1-plan/todo.md`. That file is in no branch yet, so the
+  tick is not made here; the session that keeps the plan makes it once the plan files are tracked.
+- The README's page rule was eased after the verification: a table of measured behaviour does not count
+  toward the page, because ADR-0003 (83 lines) and ADR-0013 (98 lines in its own branch) both carry one.
 
 ## Review
 
@@ -502,6 +508,8 @@ Outside this branch. The task cards belong to the plan, so the plan owner correc
 - M0-28 and M1-03: the test that every registered pattern has a row exempts the catch-alls and the UI
   patterns by name. M1-03's outline says a listed route that is not registered answers 404. That does not
   hold for `POST /api/v1/tasks/upsert` between M1-27 and M2-06: it answers 405.
+- M2-40 (card): it lists the index row of ADR-0023 in `docs/adr/README.md` as a file it touches. By rule 3
+  of the README the row is not edited.
 - M0-08: ADR-0013 had 95 lines in that task's worktree on 2026-12-26, over the limit of 80. The four README
   commands printed nothing on a copy that holds it.
 

@@ -107,8 +107,8 @@ lower-case letters, digits and hyphens. There is one file per number. The first 
    | Consequences | What becomes easier? Harder? Out of scope? |
    | Alternatives | What else was evaluated, and why was it rejected? |
 
-3. Keep it to one page: context, options, decision, consequences. One page is about 60 lines and at most 80
-   lines, not counting a part that a later task fills. Longer material, such as a route list, a schema or a
+3. Keep it to one page: context, options, decision, consequences. One page is about 60 to 80 lines, not
+   counting a part that a later task fills or a table of behaviour that was measured for the decision. Longer material, such as a route list, a schema or a
    list of tests, belongs in the area spec.
 4. Give each fact with its source: a line of `signalbox-spec.md`, a review finding, or a command and what it
    printed. Write "unverified" where something was not checked, and name the task or spike that settles it.

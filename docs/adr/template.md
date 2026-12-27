@@ -1,4 +1,4 @@
-<!-- Copy this file to docs/adr/NNNN-short-title.md, replace every line below, and delete this comment.
+<!-- Copy this file to docs/adr/NNNN-short-title.md, fill in every line below, keep the four headings, and delete this comment.
      The number, the title and the rules are in docs/adr/README.md. Keep the record to one page. -->
 # ADR-NNNN: Title as in the index
 
