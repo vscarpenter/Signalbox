@@ -1,12 +1,16 @@
 # M0-23 · Data directory, instance lock and runtime file
 
-Risk: high. The layout of the directory and the order of the address sources are a public interface, and the modes keep
-the database, the logs and later the hashes of the operator sessions from other users of the machine.
+Risk: high. The layout of the directory and the form of the runtime file are a public interface, and the modes keep the
+database, the logs and later the hashes of the operator sessions from other users of the machine.
 
-Area spec: [`tasks/store-schema-v1/spec.md`](../store-schema-v1/spec.md), sections 2.1 to 2.5 (directory, files,
-permissions, lock and runtime file, address) and 3.4 (rows 1 and 2: the messages). The reasons are in
+Area spec: [`tasks/store-schema-v1/spec.md`](../store-schema-v1/spec.md), sections 2.1 to 2.4 (directory, files,
+permissions, lock and runtime file) and 3.4 (rows 1 and 2: the messages). The reasons are in
 [ADR-0009](../../docs/adr/0009-data-directory-and-process-model.md). This file repeats what the task builds. Where it
 differs from the area spec, the area spec is right.
+
+Split on 2026-12-27: the function of section 2.5 of the area spec, which picks an address from four sources, moves to a
+follow-up task. With it `internal/datadir` had 407 lines by `wc -l`, over the limit of 400, and the card of this task
+names this function as the point to split at. The orchestrating session numbers the follow-up. It merges before M0-35.
 
 Approval: standing approval from the owner of 2026-12-26 (plan section 1); reviewed independently together with the change.
 
@@ -29,7 +33,6 @@ that daemon listens, so that two daemons never share a database and no other loc
 | `(*Dir).RemoveRuntime()` | Removes `runtime.json`. No error if there is none, so that a start that fails can call it. |
 | `(*Dir).Close()` | Releases the lock. |
 | `ReadRuntime(dir)` | The content of `runtime.json`, or an error that is `ErrNoRuntimeFile`, whatever the cause. It reads this file and nothing else. |
-| `ResolveAddress(flagValue, dir)` | The address and its source: the flag value, else `SIGNALBOX_ADDR`, else the runtime file in `dir`, else `127.0.0.1:4310`. |
 | `SetPathGuard(check)` | For tests only: from then on `Resolve` and `Open` ask `check` about each path and fail with its error. |
 
 On disk, in the directory with mode 0700:
@@ -47,16 +50,17 @@ On disk, in the directory with mode 0700:
 ```
 
 Errors that a caller can tell apart: `*RefusedError` with path and reason, `*LockHeldError` with the directory,
-`ErrNoRuntimeFile`, and `ErrBadAddress` for a flag value, a `SIGNALBOX_ADDR` or an argument of `WriteRuntime` that is not
-`host:port`. The first two have the words of section 3.4 of the area spec.
+`ErrNoRuntimeFile`, and `ErrBadAddress` for an argument of `WriteRuntime` that is not `host:port`. The first two have the
+words of section 3.4 of the area spec.
 
-`internal/testutil/homeguard`: `New(t)` returns a temporary directory, points `HOME` and `SIGNALBOX_HOME` into it, clears
-`SIGNALBOX_ADDR`, and sets a path guard until the test ends. A path outside that directory fails the test, and `Resolve`
-or `Open` returns an error before anything on disk is touched.
+`internal/testutil/homeguard`: `New(t)` returns a temporary directory, points `HOME` and `SIGNALBOX_HOME` into it,
+and sets a path guard until the test ends. A path outside that directory fails the test, and `Resolve` or `Open` returns
+an error before anything on disk is touched.
 
-**The address function.** `SIGNALBOX_ADDR` and the four sources are built and tested although no V1 command calls
-`ResolveAddress` (point 46 of [`tasks/cross-review-2/todo.md`](../cross-review-2/todo.md)). The owner has not struck
-them. `repo` and `status` will call `ReadRuntime` alone.
+**The address.** `repo` and `status` will call `ReadRuntime` and no other source (section 2.5 of the area spec). Nothing
+in this task reads `SIGNALBOX_ADDR` or knows the default address. Point 46 of
+[`tasks/cross-review-2/todo.md`](../cross-review-2/todo.md), whether the function with the four sources is built although
+no V1 command calls it, goes with the follow-up. The owner has not struck it.
 
 ## Constraints
 
@@ -70,8 +74,7 @@ them. `repo` and `status` will call `ReadRuntime` alone.
 - Assumption: only the last directory of the path is created. If its parent is missing, `Open` fails and names the path.
   The area spec does not say. A chain of directories would need modes of its own, and `SIGNALBOX_HOME='~/x'`, which no
   shell expands, would make a directory named `~`.
-- Assumption: a flag value that is not `host:port` is an error, as the area spec says for `SIGNALBOX_ADDR`. `host:port`
-  has a host and a number from 1 to 65535.
+- Assumption: `host:port` has a host and a number from 1 to 65535. The area spec gives the form and no limits.
 
 ## Edge Cases
 
@@ -98,12 +101,13 @@ them. `repo` and `status` will call `ReadRuntime` alone.
 
 | Item | Task |
 |---|---|
+| The address from a flag, `SIGNALBOX_ADDR`, the runtime file or the default `127.0.0.1:4310`, with its source | The follow-up task named above |
 | The database file, its modes, the store handles, `wal-check.db`, the check of `backups/` and `shadow/` | M0-24 |
 | Backups | M0-25 |
 | `shadow/`, and its removal by the purge | M1-16, M2-62 |
 | The log file | M1-11 |
 | The session file | M2-03 |
-| The socket, its path and the client | M2-04, which also removes the default address |
+| The socket, its path and the client | M2-04 |
 | `serve`: flags, start-up order, busy port, signals, the calls of `WriteRuntime` and `RemoveRuntime`, simulate mode | M0-35 |
 | Commands that read the runtime file | M1-17, M1-44 |
 | Refusing an empty `--data-dir ""` as a usage error | M0-35, M1-17, M1-44 |
@@ -144,27 +148,22 @@ Tests are in `internal/datadir`, in the integration tier unless marked "unit". A
    remains. `should_write_runtime_file_with_mode_0600_when_umask_is_permissive`. A second write puts a new file in place,
    so no reader sees a part: `should_put_a_new_file_in_place_when_the_runtime_file_is_written_again`. A write that fails
    leaves nothing new: `should_leave_no_temporary_file_when_the_runtime_file_cannot_be_replaced`,
-   `should_write_nothing_when_the_address_has_no_bound_port`.
+   `should_write_nothing_when_the_address_is_not_host_and_port`.
 9. After `RemoveRuntime` and `Close` only the lock file is left, and a second `RemoveRuntime` is no error.
    `should_remove_runtime_file_when_shutdown_completes`
 10. A closed handle changes no runtime file. `should_leave_runtime_file_alone_when_handle_is_closed`
 11. The directory comes from the flag, then `SIGNALBOX_HOME`, then the home directory, is absolute, and resolving creates
     nothing. Unit: `should_prefer_flag_then_environment_then_home_when_directory_is_resolved`,
     `should_return_error_when_there_is_no_home_directory`
-12. The address comes from the flag, then `SIGNALBOX_ADDR`, then the runtime file, then `127.0.0.1:4310`, with its source.
-    Unit: `should_prefer_flag_then_environment_then_runtime_file_then_default_when_address_is_resolved`. With a real file
-    and a port that is not the default: `should_resolve_address_from_runtime_file_when_no_flag_or_env_is_set`
-13. A flag value or a `SIGNALBOX_ADDR` that is not `host:port` is an error and does not fall through. Unit:
-    `should_return_error_when_a_given_address_is_not_host_and_port`
-14. A malformed runtime file means "no runtime file", and the address falls back to the default.
-    `should_fall_back_to_default_address_when_runtime_file_is_malformed`. A member that the reader does not know does not
-   make it malformed: `should_ignore_members_when_the_reader_does_not_know_them`.
-15. A path outside the temporary directory fails the test that has the guard, and nothing is created there.
+12. A missing, unreadable or malformed runtime file means "no runtime file".
+    `should_report_no_runtime_file_when_it_is_malformed`. A member that the reader does not know does not make it
+    malformed: `should_ignore_members_when_the_reader_does_not_know_them`.
+13. A path outside the temporary directory fails the test that has the guard, and nothing is created there.
     `should_fail_test_run_when_resolved_directory_is_outside_the_temp_root`. The guard of an outer test holds again when
     an inner one ends: `should_guard_the_outer_directory_again_when_an_inner_test_ends`.
-16. No test listens on or dials port 4310, and none touches the real home directory. Check: read the tests; run the
+14. No test listens on or dials port 4310, and none touches the real home directory. Check: read the tests; run the
     compiled tests with a `HOME` of their own and see that it stays empty.
-17. The package builds with cgo off for Linux and macOS.
+15. The package builds with cgo off for Linux and macOS.
 
 That two opens in one process conflict under `flock` is an assumption of the area spec (its section 11). The red run
 without a lock and the green run settle it for Linux. For macOS the scheduled job of M2-65 does.
