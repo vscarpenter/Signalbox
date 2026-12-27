@@ -111,8 +111,8 @@ The findings of the review of M0-28 that are about this part. The others are in 
 
 ## Differences from the card and the area specs
 
-- The shutting-down envelope. The card gives it to every request after step 1. Once step 3 has begun, `net/http` closes a
-  connection on which a request arrives and calls no handler. So the envelope exists between step 1 and step 3, and
+- The shutting-down envelope. The card gives it to every request after step 1. Once step 3 has begun, `net/http` closes
+  a connection on which a request arrives and calls no handler. So the envelope exists between step 1 and step 3, and
   later the client sees a closed connection. Section 4 of `routes.md` says so now (R-11).
 - Step 2 cancels the long-lived context first and then calls the closers. The card names them in the other order. A
   closer that waits for its streams would block otherwise.
@@ -163,8 +163,8 @@ Not checked: macOS, where the read of a connection that the drain closed may giv
 
 ## Last verified state
 
-`b3579ed`, the code. The fixer ran the checks and the trials above on it. The commit after it changes only this file. The review read this code
-before its fixes. Nobody but the fixer has read the fixes and the split yet.
+`b3579ed`, the code. The fixer ran the checks and the trials above on it. The commits after it change only this file.
+The review read this code before its fixes. Nobody but the fixer has read the fixes and the split yet.
 
 ## Next action
 
