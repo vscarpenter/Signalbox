@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -98,6 +99,47 @@ func TestShutdownWithoutRequests(t *testing.T) {
 			t.Errorf("steps = %q, want %q", got, want)
 		}
 	})
+	t.Run("should_run_every_final_closer_when_a_closer_panics", func(t *testing.T) {
+		const secret = "the text of the panic"
+		for _, broken := range []string{"stream 1", "last 1"} {
+			t.Run(broken, func(t *testing.T) {
+				var steps record
+				var reports []PanicReport
+				run := func(name string) {
+					steps.add(name)
+					if name == broken {
+						panicWith(secret)
+					}
+				}
+				s := testServer(t, Options{
+					ReportPanic:  func(report PanicReport) { reports = append(reports, report) },
+					CloseStreams: []func(){func() { run("stream 1") }, func() { run("stream 2") }},
+					CloseLast:    []func() error{func() error { run("last 1"); return nil }, func() error { run("last 2"); return nil }},
+				})
+				var first error
+				func() {
+					defer func() {
+						if value := recover(); value != nil {
+							t.Errorf("the panic %q left Shutdown", value)
+						}
+					}()
+					first = s.Shutdown(t.Context())
+				}()
+				if first == nil || strings.Contains(first.Error(), secret) {
+					t.Errorf("error = %v, want one that does not repeat the panic", first)
+				}
+				if second := s.Shutdown(t.Context()); second == nil || second != first {
+					t.Errorf("error of a later call = %v, want the first one, %v", second, first)
+				}
+				if got, want := steps.all(), []string{"stream 1", "stream 2", "last 1", "last 2"}; !slices.Equal(got, want) {
+					t.Errorf("steps = %q, want %q", got, want)
+				}
+				if len(reports) != 1 || reports[0].Value != secret || !strings.Contains(string(reports[0].Stack), "api.panicWith") {
+					t.Errorf("reports = %v, want one with the panic and its stack", reports)
+				}
+			})
+		}
+	})
 	t.Run("should_run_each_step_once_when_shutdown_is_called_again", func(t *testing.T) {
 		failed := errors.New("the store did not close")
 		var steps record
@@ -119,6 +161,16 @@ func TestShutdownWithoutRequests(t *testing.T) {
 		}
 		if got := steps.all(); !slices.Equal(got, []string{"streams", "last"}) {
 			t.Errorf("steps = %q, want each once", got)
+		}
+	})
+	t.Run("should_return_the_first_result_when_a_later_call_has_no_time_left", func(t *testing.T) {
+		failed := errors.New("the store did not close")
+		s := testServer(t, Options{CloseLast: []func() error{func() error { return failed }}})
+		s.Shutdown(t.Context())
+		for range 100 { // a choice at random would pass once
+			if err := s.Shutdown(passedDeadline()); !errors.Is(err, failed) {
+				t.Fatalf("error = %v, want the one of the closer", err)
+			}
 		}
 	})
 	t.Run("should_return_its_own_deadline_error_when_a_second_shutdown_waits", func(t *testing.T) {

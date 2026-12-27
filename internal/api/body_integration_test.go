@@ -67,6 +67,13 @@ func TestBodyLimitOnAConnection(t *testing.T) {
 			t.Error("the connection stays open, want it closed after the answer")
 		}
 	})
+	t.Run("should_answer_at_once_when_a_body_over_the_limit_never_comes", func(t *testing.T) {
+		conn := startWithBodyLimit(t, (&bodyReader{read: readText}).serve)
+		status, body, err := conn.ask(postHead + "Content-Length: 1025\r\n\r\n")
+		if err != nil || status != http.StatusRequestEntityTooLarge || envelopeCode(t, body) != domain.ErrorCodePayloadTooLarge {
+			t.Errorf("answer = %d %q %v, want 413 %s", status, body, err, domain.ErrorCodePayloadTooLarge)
+		}
+	})
 	t.Run("should_not_ask_for_the_body_when_its_declared_length_is_over_the_limit", func(t *testing.T) {
 		const expect = "Expect: 100-continue\r\nContent-Length: "
 		conn := startWithBodyLimit(t, (&bodyReader{read: readText}).serve)

@@ -4,6 +4,7 @@ import (
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/vscarpenter/Signalbox/internal/domain"
@@ -46,8 +47,8 @@ func wantPayloadTooLarge(t *testing.T, answer *httptest.ResponseRecorder, limit 
 	}
 }
 
-// wantJSON checks status and media type, and decodes the body into target. A
-// member that target does not have is an error.
+// wantJSON checks the status and the headers of every error answer, and decodes
+// the body into target. A member that target does not have is an error.
 func wantJSON(t *testing.T, answer *httptest.ResponseRecorder, status int, target any) {
 	t.Helper()
 	if answer.Code != status {
@@ -55,6 +56,9 @@ func wantJSON(t *testing.T, answer *httptest.ResponseRecorder, status int, targe
 	}
 	if got := answer.Result().Header.Get("Content-Type"); got != "application/json" {
 		t.Errorf("Content-Type = %q, want application/json", got)
+	}
+	if got := answer.Result().Header.Values("Cache-Control"); !slices.Equal(got, []string{"no-store"}) {
+		t.Errorf("Cache-Control = %q, want no-store", got)
 	}
 	if err := json.Unmarshal(answer.Body.Bytes(), target, json.RejectUnknownMembers(true)); err != nil {
 		t.Errorf("body %q: %v", answer.Body, err)
@@ -69,6 +73,7 @@ func TestWriteError(t *testing.T) {
 			answer.Header().Set(name, "planned")
 		}
 		answer.Header().Set("Content-Type", "text/plain")
+		answer.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		answer.Header().Set("X-Other", "kept")
 
 		writeError(answer, domain.ErrorCodeNotFound, "Nothing is here.")

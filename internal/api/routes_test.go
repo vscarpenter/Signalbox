@@ -79,6 +79,8 @@ func TestUnknownPath(t *testing.T) {
 			for _, path := range []string{
 				"/api", "/api/", "/api/v1//meta", "/api/./x", "/api/v1/../v1/meta", "/api/../x", "/api/v1/meta/",
 				"/api/v1/%2e%2e/v1/meta", "/api/v1/x%2F", "/api%2Fv1/meta", "/%61pi/v1/meta", "/api//",
+				// To the mux, each of these is a value for the wildcard of a row.
+				"/api/v1/tasks/%2e%2e", "/api/v1/tasks/x%2F", "/api/v1/tasks/%2Fx",
 			} {
 				t.Run(method+" "+path, func(t *testing.T) {
 					wantError(t, ask(router, method, path), http.StatusNotFound, domain.ErrorCodeNotFound)

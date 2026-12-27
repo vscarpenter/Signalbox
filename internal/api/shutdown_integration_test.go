@@ -239,20 +239,26 @@ func TestShutdownDeadline(t *testing.T) {
 		}
 	})
 	t.Run("should_end_a_handler_that_waits_for_a_body_when_drain_deadline_passes", func(t *testing.T) {
-		entered, read := make(chan struct{}), make(chan error, 1)
-		work := func(_ http.ResponseWriter, r *http.Request) {
-			close(entered)
-			_, err := io.ReadAll(r.Body)
-			read <- err
-		}
-		s := testServer(t, Options{}, route{method: "POST", path: "/api/v1/work", bodyLimit: 1 << 10, handler: work})
-		io.WriteString(dial(t, start(t, s)), openPost)
-		receive(t, entered, "the request")
-		if err := receive(t, inBackground(passedDeadline(), s), "Shutdown"); !errors.Is(err, context.DeadlineExceeded) {
-			t.Errorf("Shutdown = %v, want the error of the deadline", err)
-		}
-		if err := receive(t, read, "the end of the read"); err == nil {
-			t.Error("the handler read a whole body, want an error")
+		cancelled, cancel := context.WithCancel(t.Context())
+		cancel()
+		for _, ended := range []context.Context{passedDeadline(), cancelled} {
+			t.Run(ended.Err().Error(), func(t *testing.T) {
+				entered, read := make(chan struct{}), make(chan error, 1)
+				work := func(_ http.ResponseWriter, r *http.Request) {
+					close(entered)
+					_, err := io.ReadAll(r.Body)
+					read <- err
+				}
+				s := testServer(t, Options{}, route{method: "POST", path: "/api/v1/work", bodyLimit: 1 << 10, handler: work})
+				io.WriteString(dial(t, start(t, s)), openPost)
+				receive(t, entered, "the request")
+				if err := receive(t, inBackground(ended, s), "Shutdown"); !errors.Is(err, ended.Err()) {
+					t.Errorf("Shutdown = %v, want %v", err, ended.Err())
+				}
+				if err := receive(t, read, "the end of the read"); err == nil {
+					t.Error("the handler read a whole body, want an error")
+				}
+			})
 		}
 	})
 	t.Run("should_return_when_a_handler_ignores_its_context", func(t *testing.T) {

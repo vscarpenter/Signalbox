@@ -9,7 +9,9 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/vscarpenter/Signalbox/internal/clock"
 	"github.com/vscarpenter/Signalbox/internal/domain"
 )
 
@@ -22,8 +24,13 @@ type panicRun struct {
 
 func runPanicking(t *testing.T, handler http.HandlerFunc) panicRun {
 	t.Helper()
+	return runPanickingWith(t, clock.System(), handler)
+}
+
+func runPanickingWith(t *testing.T, now clock.Clock, handler http.HandlerFunc) panicRun {
+	t.Helper()
 	run := panicRun{answer: httptest.NewRecorder()}
-	options := Options{ReportPanic: func(report PanicReport) { run.reports = append(run.reports, report) }}
+	options := Options{Clock: now, ReportPanic: func(report PanicReport) { run.reports = append(run.reports, report) }}
 	s := testServer(t, options, route{method: "GET", path: "/api/v1/panic", handler: handler})
 	func() {
 		defer func() { run.passed = recover() }()
@@ -34,6 +41,11 @@ func runPanicking(t *testing.T, handler http.HandlerFunc) panicRun {
 
 // panicWith is named in the stack of the panics below.
 func panicWith(value any) { panic(value) }
+
+// brokenClock stands for a mistake in the middleware.
+type brokenClock struct{ clock.Clock }
+
+func (brokenClock) Now() time.Time { panic("no time") }
 
 func TestRecovery(t *testing.T) {
 	t.Run("should_return_internal_error_envelope_when_handler_panics", func(t *testing.T) {
@@ -75,6 +87,13 @@ func TestRecovery(t *testing.T) {
 			t.Errorf("reported value = %v, want the error of a nil panic", run.reports[0].Value)
 		}
 	})
+	t.Run("should_return_internal_error_envelope_when_the_middleware_panics", func(t *testing.T) {
+		run := runPanickingWith(t, brokenClock{}, say("not reached"))
+		wantError(t, run.answer, http.StatusInternalServerError, domain.ErrorCodeInternalError)
+		if len(run.reports) != 1 || run.reports[0].Value != "no time" || run.passed != nil {
+			t.Errorf("reports = %v, panic that reaches net/http = %v, want one report and none", run.reports, run.passed)
+		}
+	})
 	t.Run("should_return_internal_error_when_an_error_answer_cannot_be_written", func(t *testing.T) {
 		for name, handler := range map[string]http.HandlerFunc{
 			"code without a status": func(w http.ResponseWriter, _ *http.Request) { writeError(w, "NO_SUCH_CODE", "x") },
@@ -96,12 +115,15 @@ func TestRecovery(t *testing.T) {
 func TestRecoveryAborts(t *testing.T) {
 	t.Run("should_abort_and_add_nothing_when_handler_panics_after_a_part_of_the_answer", func(t *testing.T) {
 		for name, part := range map[string]struct {
-			send func(http.ResponseWriter)
-			want string
+			send   func(http.ResponseWriter)
+			status int
+			want   string
 		}{
-			"text":   {func(w http.ResponseWriter) { io.WriteString(w, "part") }, "part"},
-			"status": {func(w http.ResponseWriter) { w.WriteHeader(http.StatusOK) }, ""},
-			"flush":  {func(w http.ResponseWriter) { http.NewResponseController(w).Flush() }, ""},
+			"text":   {func(w http.ResponseWriter) { io.WriteString(w, "part") }, http.StatusOK, "part"},
+			"status": {func(w http.ResponseWriter) { w.WriteHeader(http.StatusOK) }, http.StatusOK, ""},
+			"status 101, final like a 200": {func(w http.ResponseWriter) { w.WriteHeader(http.StatusSwitchingProtocols) },
+				http.StatusSwitchingProtocols, ""},
+			"flush": {func(w http.ResponseWriter) { http.NewResponseController(w).Flush() }, http.StatusOK, ""},
 		} {
 			t.Run(name, func(t *testing.T) {
 				run := runPanicking(t, func(w http.ResponseWriter, _ *http.Request) {
@@ -111,8 +133,8 @@ func TestRecoveryAborts(t *testing.T) {
 				if run.passed != http.ErrAbortHandler {
 					t.Errorf("panic that reaches net/http = %v, want %v", run.passed, http.ErrAbortHandler)
 				}
-				if got := run.answer.Body.String(); got != part.want || run.answer.Code != http.StatusOK {
-					t.Errorf("answer = %d %q, want 200 %q", run.answer.Code, got, part.want)
+				if got := run.answer.Body.String(); got != part.want || run.answer.Code != part.status {
+					t.Errorf("answer = %d %q, want %d %q", run.answer.Code, got, part.status, part.want)
 				}
 				if len(run.reports) != 1 || run.reports[0].Value != "late" {
 					t.Errorf("reports = %v, want one with the value of the handler", run.reports)

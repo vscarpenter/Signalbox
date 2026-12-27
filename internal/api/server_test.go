@@ -91,23 +91,25 @@ func (r *deadlineRecorder) SetWriteDeadline(deadline time.Time) error {
 
 func TestDefaultWriteDeadline(t *testing.T) {
 	t.Run("should_set_the_default_write_deadline_when_a_request_arrives", func(t *testing.T) {
-		arrival := time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC)
-		time90 := arrival.Add(90 * time.Second)
-		for _, path := range []string{"/api/v1/slow", "/api/v1/none", "/api//"} {
-			manual := clock.NewManual(arrival)
-			answer := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
-			slow := func(http.ResponseWriter, *http.Request) {
-				if !slices.Equal(answer.deadlines, []time.Time{time90}) {
-					t.Errorf("the handler starts with the deadlines %v, want %v", answer.deadlines, time90)
-				}
-				manual.Advance(time.Minute)
+		manual := clock.NewManual(time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC))
+		var answer *deadlineRecorder
+		var want time.Time
+		slow := func(http.ResponseWriter, *http.Request) {
+			if !slices.Equal(answer.deadlines, []time.Time{want}) {
+				t.Errorf("the handler starts with the deadlines %v, want %v", answer.deadlines, want)
 			}
-			s := testServer(t, Options{Clock: manual}, route{method: "GET", path: "/api/v1/slow", handler: slow})
+			manual.Advance(time.Minute)
+		}
+		s := testServer(t, Options{Clock: manual}, route{method: "GET", path: "/api/v1/slow", handler: slow})
+		for _, path := range []string{"/api/v1/slow", "/api/v1/none", "/api//"} {
+			manual.Advance(time.Hour) // the server has run for a while when a request arrives
+			answer = &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+			want = manual.Now().Add(90 * time.Second)
 
 			s.http.Handler.ServeHTTP(answer, httptest.NewRequest("GET", path, nil))
 
-			if !slices.Equal(answer.deadlines, []time.Time{time90}) {
-				t.Errorf("%s: deadlines = %v, want only %v", path, answer.deadlines, time90)
+			if !slices.Equal(answer.deadlines, []time.Time{want}) {
+				t.Errorf("%s: deadlines = %v, want only %v", path, answer.deadlines, want)
 			}
 		}
 	})

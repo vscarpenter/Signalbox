@@ -3,12 +3,15 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json/v2"
 	"errors"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/netip"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -82,11 +85,14 @@ func TestListen(t *testing.T) {
 		for _, address := range []string{"127.0.0.2:0", "[::1]:0"} {
 			s := testServer(t, Options{})
 			bound, err := s.Listen(address)
-			if errors.Is(err, ErrNotLoopback) {
-				t.Errorf("Listen(%q) = %v, want it accepted", address, err)
+			// macOS has only 127.0.0.1 of its range, and a system can be without IPv6.
+			if errors.Is(err, syscall.EADDRNOTAVAIL) || address == "[::1]:0" && errors.Is(err, syscall.EAFNOSUPPORT) {
+				t.Logf("this system does not have the address: %v", err)
+				continue
 			}
 			if err != nil {
-				continue // not every system has each of these addresses
+				t.Errorf("Listen(%q) = %v, want it accepted", address, err)
+				continue
 			}
 			s.listener.Close()
 			if got := netip.MustParseAddrPort(bound.String()).Addr(); got != netip.MustParseAddrPort(address).Addr() {
@@ -187,6 +193,25 @@ func TestPanicOnAConnection(t *testing.T) {
 					t.Errorf("reported value = %v, want the one of the handler", report.Value)
 				}
 			})
+		}
+	})
+	t.Run("should_return_internal_error_envelope_when_the_reporter_panics", func(t *testing.T) {
+		const secret = "the text of the panic"
+		s := testServer(t, Options{ReportPanic: func(report PanicReport) { panic(report.Value) }},
+			route{method: "GET", path: "/api/v1/panic", handler: func(http.ResponseWriter, *http.Request) { panic(secret) }})
+		address := start(t, s)
+		var logged bytes.Buffer
+		before := log.Writer()
+		log.SetOutput(&logged)
+		status, body, err := get(newClient(t), "http://"+address+"/api/v1/panic")
+		log.SetOutput(before) // net/http logs before it closes the connection, so nothing is still to come
+		if err != nil {
+			t.Errorf("no answer: %v", err)
+		} else if code := envelopeCode(t, body); status != http.StatusInternalServerError || code != domain.ErrorCodeInternalError {
+			t.Errorf("answer = %d %s, want 500 %s", status, code, domain.ErrorCodeInternalError)
+		}
+		if strings.Contains(logged.String(), secret) || strings.Contains(body, secret) {
+			t.Errorf("the text of the panic is in the log or the answer: %q, %q", logged.String(), body)
 		}
 	})
 	t.Run("should_return_internal_error_envelope_when_handler_panics_after_an_informational_status", func(t *testing.T) {
