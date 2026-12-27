@@ -247,8 +247,7 @@ func TestOriginCheck(t *testing.T) {
 			ownOrigin + "/", ownOrigin + "/api", ownOrigin + "?", "http://user@" + ownHost, ownOrigin + ".evil.example",
 			ownOrigin + " ", ownOrigin + ", http://evil.example", ownOrigin + " http://evil.example",
 		} {
-			for _, request := range []string{"GET /api/v1/meta", "HEAD /api/v1/meta", "GET /api/v1/stream",
-				"POST /api/v1/repos", "DELETE /api/v1/repos", "OPTIONS /api/v1/repos"} {
+			for _, request := range []string{"GET /api/v1/meta", "POST /api/v1/repos"} {
 				t.Run(fmt.Sprintf("%s from %q", request, origin), func(t *testing.T) {
 					method, target, _ := strings.Cut(request, " ")
 					g.wantRefusal(t, g.ask(method, target, with("Origin", origin)), "FORBIDDEN_ORIGIN")
@@ -259,6 +258,15 @@ func TestOriginCheck(t *testing.T) {
 					})
 					g.wantRefusal(t, answer, "FORBIDDEN_ORIGIN")
 				})
+			}
+		}
+	})
+	t.Run("should_refuse_every_method_when_origin_is_foreign", func(t *testing.T) {
+		for _, request := range []string{"HEAD /api/v1/meta", "GET /api/v1/stream", "PUT /api/v1/repos",
+			"PATCH /api/v1/repos", "DELETE /api/v1/repos", "OPTIONS /api/v1/repos", "TRACE /api/v1/meta"} {
+			method, target, _ := strings.Cut(request, " ")
+			for _, origin := range []string{"null", "http://evil.example"} {
+				g.wantRefusal(t, g.ask(method, target, with("Origin", origin)), "FORBIDDEN_ORIGIN")
 			}
 		}
 	})
@@ -342,7 +350,8 @@ func TestContentTypeCheck(t *testing.T) {
 				"", ";", "json", "application", "application/", "*/*", "application/*", "text/json", "application/jsonp",
 				"application/problem+json", "application/json/x", "application/json, text/plain", "application/json text/plain",
 				"text/plain, application/json", "text/plain; application/json", "application/json; charset", "application/json; =",
-				"application/json; charset=utf-16", "application/json; charset=", "application/json; charset=iso-8859-1",
+				"application/json; charset=utf-16", "application/json; charset=", `application/json; charset=""`,
+				"application/json; charset=iso-8859-1",
 				"application/json; charset=utf-8; charset=utf-16", "application/json; charset=utf-16; charset=utf-8",
 			} {
 				t.Run(fmt.Sprintf("%s %q", method, value), func(t *testing.T) {
@@ -400,6 +409,22 @@ func TestCheckOrder(t *testing.T) {
 		}
 		wantError(t, g.ask("POST", "/api/v1/repos", nil), 503, "SHUTTING_DOWN")
 		wantFirst(t)
+	})
+}
+
+func TestRefusalDeadline(t *testing.T) {
+	t.Run("should_have_the_default_write_deadline_when_a_request_is_refused", func(t *testing.T) {
+		manual := clock.NewManual(time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC))
+		s := testServer(t, Options{Clock: manual})
+		r := newRequest("GET", "/api/v1/meta", nil)
+		r.Host = "evil.example"
+		answer := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+		s.http.Handler.ServeHTTP(answer, r)
+		// Without one, a client that does not read its refusal keeps the connection.
+		if want := []time.Time{manual.Now().Add(90 * time.Second)}; !slices.Equal(answer.deadlines, want) {
+			t.Errorf("deadlines = %v, want %v", answer.deadlines, want)
+		}
+		wantError(t, answer.ResponseRecorder, 403, "HOST_NOT_ALLOWED")
 	})
 }
 

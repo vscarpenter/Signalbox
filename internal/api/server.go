@@ -124,8 +124,8 @@ func (s *Server) install(table []route) {
 	handler = s.refuseWhenStopping(handler)
 	handler = s.checkRequest(handler)
 	handler = s.setWriteDeadline(handler)
+	handler = setSecurityHeaders(handler) // before a step that could panic, for its 500
 	handler = s.recoverPanics(handler)    // around everything that could panic
-	handler = setSecurityHeaders(handler) // outside, so that the 500 has them too
 	handler = giveRequestID(handler)
 	s.http.Handler = handler
 }
