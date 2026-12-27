@@ -395,10 +395,9 @@ The session corrected them; that commit changes a comment and documents only.
 
 - **For the owner: section 8 of the area spec, the recovery plan, has changed at 24 places** since the commit that gate M0-18
   names (`0800fa5`). The list below has all of them, those of M0-24 included, and takes the place of the one in
-  `tasks/M0-24/todo.md`. No person has confirmed the plan, neither the old text nor the new one (section 8.5). Until one does,
-  nobody proposes a merge of store code into `main`.
-- What happens with a damaged database is an open question to the owner. The default holds: refuse, and change nothing but what
-  SQLite does with a journal.
+  `tasks/M0-24/todo.md`. **Answered on 2026-12-27**: the owner confirmed section 8 as it stands at `c419532`,
+  with these changes in it (section 8.5).
+- What happens with a damaged database is answered with it: refuse, and change nothing but what SQLite does with a journal.
 - The program `sqlite3` is an open row of the dependency sheet. Section 8.3 no longer needs it. See "Follow-ups".
 - The other decisions in `tasks/M0-24/todo.md` hold for this part too.
 

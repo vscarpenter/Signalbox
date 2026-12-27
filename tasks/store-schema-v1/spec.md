@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Status | Proposed. The owner approves it at gate M0-18; the record of that gate is the approval, not this file. |
-| Recovery plan | **Not confirmed.** A person confirms section 8 at gate M0-18. |
+| Recovery plan | **Confirmed by the owner on 2026-12-27**, as section 8 stands at commit `c419532` (section 8.5). |
 | Written | 2026-12-26, by task M0-13 |
 | Changed | 2026-12-27, by tasks M0-24 and M0-53, after the gate: sections 2.2, 2.3, 3.1 to 3.4, 8.1 to 8.3, 8.5, 9.2 and 12. [`tasks/M0-24/todo.md`](../M0-24/todo.md) has the list, and [`tasks/M0-53/todo.md`](../M0-53/todo.md) every change of section 8, word by word. |
 | Decisions assumed | D-03 (a), D-05 (a), D-06 (a), D-09 (a), D-11 (a), D-14 (a), D-15 (a): the defaults of the V1 plan |
@@ -1622,8 +1622,8 @@ that card that the set no longer holds. Besides the jobs of section 4, no other 
 
 ## 8. Recovery plan
 
-**Not confirmed.** A person reads this section at gate M0-18 and confirms it, or says what is missing. The owner's
-standing approval to go on with the plan does not count as that confirmation.
+**Confirmed by the owner on 2026-12-27**, as this section stands at commit `c419532`. Section 8.5 has the words. A change
+of what this plan says or promises goes to the owner again before it counts as confirmed.
 
 ### 8.1 Affected records
 
@@ -1801,13 +1801,15 @@ where it was issued.
 
 | Question for the person at M0-18 | Answer |
 |---|---|
-| Are the records of section 8.1 the ones whose loss would hurt, and is any missing? | Open |
-| Is it right that the daemon refuses a damaged database and changes nothing in it, except that SQLite first undoes an unfinished write if a `signalbox.db-journal` is there (section 3.4)? | Open |
-| Could you follow section 8.3 alone, at a bad moment? | Open |
-| Are the irreversible steps of section 8.4 acceptable, above all that nothing backs up a database between two updates? | Open |
+| Are the records of section 8.1 the ones whose loss would hurt, and is any missing? | Confirmed as it stands |
+| Is it right that the daemon refuses a damaged database and changes nothing in it, except that SQLite first undoes an unfinished write if a `signalbox.db-journal` is there (section 3.4)? | Confirmed as it stands |
+| Could you follow section 8.3 alone, at a bad moment? | Confirmed as it stands |
+| Are the irreversible steps of section 8.4 acceptable, above all that nothing backs up a database between two updates? | Confirmed as it stands |
 
-Until these have an answer, store work may go on locally, the confirmation is an open "Needs decision" note, and nobody
-suggests a merge of store code into `main`.
+On 2026-12-27 the session gave the owner a summary of this section with the four questions, named this file, and asked: "Do
+you confirm the recovery plan in section 8 as it stands, or would you change any of the four points?" The owner
+answered: "yes - I confirm the recovery plan in section 8 as it stands". That one answer is read as the answer to all
+four. It approves no merge into `main`, no restore on real data and no program of the dependency sheet.
 
 ## 9. Defaults and owner decisions
 
@@ -1870,8 +1872,10 @@ document, or changes it at M0-18.
 
 ### 9.3 Needs decision
 
-1. **Confirm the recovery plan** (section 8.5). Only a person can.
-2. **A damaged database**: refuse, as written, or move aside and start empty (section 3.4). The default is to refuse.
+Both points have the owner's answer of 2026-12-27 (section 8.5):
+
+1. **The recovery plan**: confirmed as it stands.
+2. **A damaged database**: refused, as written. The other way was to move it aside and start empty (section 3.4).
 
 ## 10. Findings and decisions
 
