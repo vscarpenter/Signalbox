@@ -3594,7 +3594,7 @@ One card per task, in execution order. Depends on, Unblocks and Covers were gene
   - D-03: Go 1.27, cgo-off builds, `gofmt` and `go vet` only; unlicensed and built from source.
 - **Size:** S (workflow and Makefile about 90 lines, tests about 170 lines). ADR-0026 is Markdown and is not counted.
 - **New dependencies:** none
-  - The jobs reuse the pinned `actions/checkout`, `actions/setup-go`, and `actions/setup-node` from the dependency sheet. A new action would need the owner's approval first.
+  - The jobs reuse the pinned `actions/checkout` and `actions/setup-go` from the dependency sheet, and `actions/setup-node` only when the record of gate M0-17 holds the owner's own answer for its row (plan section 4). A new action would need the owner's approval first.
 
 ### M2-66 · Write the operator documentation and the never-claim check
 
