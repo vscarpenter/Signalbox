@@ -560,42 +560,49 @@ a filter there; that a secret in a note is not in the stored answer holds withou
 Because the limit is checked first, a stored text can be longer than its limit: a match can be one character, as a password
 in a URL, and the marker has 10. No client may rely on a limit for a text it receives.
 
-The filter is slow. One pass of the patterns as listed took about 1.9 s for 1 MiB of code-like text on one core of the
+The filter is slow. One pass of the patterns as listed took about 2.0 s for 1 MiB of code-like text on one core of the
 development machine (run), so no request may give it a text without a limit. Most limits are 2000 characters or less, and the
 longest text that has one is a policy list in an audit row, about 160,000 bytes. Three texts have none: a tool input (section
 9.7), a patch (section 9.6) and a log value. **Default.** A log value over 131072 bytes is cut as section 9.7 cuts a string
 value.
 
-A text without a match costs one pass, a text with a match at least two (section 9.3). Measured again for the 16 rows
-(M0-50), as processor time on the same machine, on one line of code repeated, with the match at one place and the words of
-every pattern in the text, so that the first saving below does not help (run). With all cores of the machine busy the same text
-took up to twice as long (run).
+A line without a match costs one pass, a line with a match at least two (section 9.3). Measured again after the lines got
+passes of their own (M0-50), as processor time on the same machine while other work used some of it (run). The text is one
+statement of code, repeated once without line ends and once as lines of 53 characters. The match and the words of every
+pattern stand at its end. With all cores of the machine busy the same text took up to twice as long (run).
 
-| Text | Passes | 131072 bytes | 512 KiB | 1 MiB |
-|---|---|---|---|---|
-| No match | 1 | 0.2 s | 1.0 s | 1.9 s |
-| One match of the first 14 rows | 2 | 0.4 s | 1.6 s | 3.2 s |
-| One match of the last two rows | 2 | 0.4 s | 1.8 s | 3.5 s |
-| One of each | 3 | 0.6 s | 2.5 s | 4.7 s |
-| One text of family A (section 9.4) | 3 | 0.6 s | 2.3 s | 4.6 s |
-| Passes that run out | 5 | 0.8 s | 3.3 s | 6.8 s |
-| The slowest texts found: URLs with a password of one character, which the first pass makes twice as long, and behind them passes that run out or values that only the last two rows find | 4 or 5 | 2.5 s | 9.6 s | 18.5 s |
+| Text | Passes | 131072 bytes, one line | 512 KiB, one line | 1 MiB, one line | 1 MiB, lines |
+|---|---|---|---|---|---|
+| No match | 1 | 0.2 s | 1.0 s | 2.0 s | 0.03 s |
+| One match of the first 14 rows | 2 | 0.4 s | 1.7 s | 3.3 s | 0.03 s |
+| One match of the last two rows | 2 | 0.5 s | 1.9 s | 3.8 s | 0.03 s |
+| One of each | 3 | 0.6 s | 2.5 s | 5.2 s | 0.03 s |
+| One text of family A (section 9.4) | 3 | 0.6 s | 2.3 s | 5.3 s | 0.03 s |
+| Passes that run out | 5 | 0.9 s | 3.7 s | 7.4 s | 0.03 s |
+| The slowest texts found: URLs with a password of one character, which the first pass makes twice as long, and behind them passes that run out or values that only the last two rows find | 4 or 5 | 2.2 s | 8.4 s | 16.8 s | see below |
+
+In lines, only the last one has the words of a pattern, so the first saving below holds for all the others. Lines that all
+need the patterns cost as much as one long line: 1 MiB took 2.1 s if each line has the words and no match, 4.7 s if each has
+a match of the old and one of the new rows, and 3.3 s if the passes run out for each (run). The slowest text, cut into lines
+of 256 to 65536 bytes that each need as many passes, took as long as in one line or less (run).
 
 For the slowest text of 131072 bytes the first pass took 0.4 s, and each later one 0.4 s with the first 14 rows and 0.6 s
-with all 16. So five passes over it take 2.7 s at most, whatever stands behind the URLs. The time grows with the length and
-not with its square, also for a text of nothing but backslashes and quotes, or of names with such quotes behind them: from
-32768 to 131072 bytes, four times the length, it took 3 to 5 times as long (run).
+with all 16. So five passes over it take 2.7 s at most, whatever stands behind the URLs, and in one line or in many. The
+time grows with the length and not with its square, also for a text of nothing but backslashes and quotes, or of names with
+such quotes behind them: from 32768 to 131072 bytes, four times the length, it took 2 to 6 times as long (run). It does not
+grow with the square of the number of lines either: 40,000 lines of two letters took 0.02 s, and 160,000 took 0.08 s (run).
 
 The code saves time in two ways that change no result. A test compares text and counts with a filter that has neither.
 
-1. It looks for the fixed words of a pattern before it runs the pattern.
+1. It looks for the fixed words of a pattern before it runs the pattern: once in the text, and once more in each line.
 2. After an unquoted value that stays, the search goes on at the last name in that value and not at its first character
    (`lastName` in `internal/redact/patterns.go`). Every value that begins behind another name in the same run of characters
    ends where the run ends. So it has the same text behind it, and no digit if the longer value has none, and it stays for the
    same reason. Without this the time grows with the square of the length: `token=` repeated to 32 KiB took 5 to 6 s (run).
 
 That each line has passes of its own (section 9.3) saves time as well: a later pass reads only a line that the pass before
-it changed. That is a rule of the list and no shortcut, because it decides what happens when the passes run out.
+it changed. That is a rule of the list and no shortcut, because it decides what happens when the passes run out. The 206
+source and Markdown files of this repository, 3.4 MB, took 1.0 s, and 11.2 s with passes for the whole text (run).
 
 ### 9.3 Word start and value
 
@@ -612,7 +619,8 @@ it changed. That is a rule of the list and no shortcut, because it decides what 
 - Except for a key block and a value in single quotes without a backslash, no pattern replaces a `$` or a backtick. A
   variable or a command substitution, as in `TOKEN=$(...)`, stays readable for the person who approves the command, unless
   the passes run out for its line. Between two `\'` a shell runs a command, so there it stays too. It also stays behind a
-  `\'` that stands between single quotes without a backslash, because a shell ends the string at that quote.
+  `\'` that stands between single quotes without a backslash, because a shell ends the string at that quote, until an
+  apostrophe in the shell form begins the string again ("Quotes" below).
 - The row `private_key` runs first, once, and over the whole text. Then the text is cut at its line feeds, and the other 15
   rows filter each line on its own, in the order of the table ("Lines" below). One run of these rows over one line is a
   **pass**. Filtering a text means the first row and then all passes of all lines. A line feed belongs to no line. A
@@ -636,7 +644,9 @@ the value begins behind such a quote and ends like this:
 - In a shell, a value between single quotes cannot hold one. For an apostrophe the shell form ends the string, adds an
   escaped quote and opens the string again: a quote, a backslash and two quotes. If the opening quote is a single one
   without a backslash, and not itself the end of that form, these four characters are a quote inside the value, also
-  directly behind a backslash. Behind them the shell reads the string again, so no command begins there.
+  directly behind a backslash. Behind them the shell reads the string again, so no command begins there. A string of
+  another language that ends with two `\'` and its closing quote looks the same. Then these quotes stay, or the text up to
+  the next quote on the line goes with the value. No letter of the value stays (run).
 - A quote inside the value does not end it. The next other quote of the same kind does, also with a number of backslashes that
   fits neither case: then an outer string ends there.
 - The search for that quote ends at a line end and at a `$` or a backtick. Between single quotes without a backslash it goes
@@ -658,7 +668,8 @@ the value begins behind such a quote and ends like this:
 **Lines. Default.** Each line has its own passes, and the last two rows wait for their own line only. With passes for the
 whole text, lines that have nothing to do with each other would use up one another's passes. Three lines that need two, two
 and one hid a whole file (review of M0-50). If both may use as many passes as they need, filtering line by line and
-filtering the whole text give the same text and the same counts, for four reasons:
+filtering the whole text give the same text and the same counts. 1,040,000 built texts of one to 30 lines showed no
+difference (run). There are four reasons:
 
 1. No row except `private_key` matches a line feed, and no search for the end of a value goes over one:
 
@@ -708,11 +719,11 @@ Why 5 (run): most secrets need one pass that replaces something, and one that fi
 need two and one. With the first 14 rows, of 16.1 million texts with two forms in one another, and of 6 million with three
 to six, none needed more, and a search that changed texts step by step came to three and one at most.
 
-With all 16 rows (M0-50), 2.2 million texts with two forms in one another needed three and one at most. Of 1 million texts
-with three to six forms, 273 needed four and one, and 3 needed five and one. The passes run out for these 3, and the text
-becomes the marker. That is safe, and rarer than one in 300,000 even among texts built for it, while a sixth pass would add
-0.6 s to the slowest text of 131072 bytes. So the number stays. No number is enough for every text: family C of section 9.4
-needs one pass more for every 15 bytes, and 2000 bytes of it ask for 133 passes that replace something.
+With all 16 rows (M0-50), 3.1 million lines with two forms in one another needed three and one at most. Of 1 million lines
+with three to six forms, 421 needed four and one, and 2 needed five and one. The passes run out for these 2, and the line
+becomes the marker. That is safe, and one in 500,000 even among lines built for it, while a sixth pass would add 0.6 s to
+the slowest text of 131072 bytes. So the number stays. No number is enough for every text: family C of section 9.4 needs one
+pass more for every 15 bytes, and 2000 bytes of it ask for 133 passes that replace something.
 
 ### 9.4 The pattern list
 
@@ -858,8 +869,9 @@ section 5), and finding V3-30 asks for the decision:
   breaks no match, and the lines and the counts of a hunk stay right.
 - The cut comes first so that `maxPatchBytes` bounds the work. Bytes that are not UTF-8 are replaced before the cut (the
   collectors spec, heading "Diff files and patches"), so the filter reads at most that many bytes. M0-15 sets that
-  number: a cap of 1 MiB would add about 1.9 s to the answer if nothing matches, about 3.5 s with a match, and 18.5 s
-  for the slowest text found (section 9.2).
+  number: a cap of 1 MiB would add under 0.1 s to the answer for lines of code, also if a few of them have a match. In
+  one line it would add about 2 s if nothing matches, about 4 s with a match, and 17 s for the slowest text found (section
+  9.2).
 - If the filter reports the kind `private_key`, if the filtered text still holds an end line of such a block, or if the
   passes ran out for a line (section 9.3), the answer is `available: false` with a fixed reason that says which, and no
   patch. A block spans lines, and a patch with missing lines would show the reviewer something that is not in the file. The
@@ -876,9 +888,8 @@ The daemon stores the redacted copy and the hash, and nothing else of the input 
 1. It takes SHA-256 over the raw input, as received, before the filter. That is `inputHash`. The approval lets pass only a
    call with this hash.
 2. It filters the input with the walker of section 9.5, member by member, each line of a string value with its own passes
-   (section 9.3).
-   The walker stops at the first of two limits: 131072 bytes of string values read, or 65536 bytes written. A value counts
-   once, however many passes it needs.
+   (section 9.3). The walker stops at the first of two limits: 131072 bytes of string values read, or 65536 bytes written. A
+   value counts once, however many passes it needs.
 3. If the first limit ends inside a value, the last 4096 bytes of the filtered text of that value are replaced by the marker.
    A secret that the limit cut in two may match no pattern; it then stands at that end, unchanged.
 4. It cuts the result at 65536 bytes, never inside a marker, and sets `inputTruncated` if anything is missing.
@@ -889,13 +900,14 @@ These four steps are for a Claude Code call, which cannot be refused. The tool i
 written does not apply to it. The copy is stored whole, also where markers make it longer than 65536 bytes (section
 9.2), and its `inputTruncated` is false.
 
-**Default.** The bound. The body may have 32 MiB, and one pass of the filter would need about 50 s for that (section 9.2,
-multiplied), while the first exchange of a gated call is answered at once (M2-48). With the bound, a payload of 26 MiB took
-through the walker about 0.4 s without a match, 0.5 s with a match of the first 14 rows and one of the last two, 0.9 s when
-the passes ran out and 2.5 to 2.8 s for the slowest text found (M0-50, processor time, run). By the numbers of section 9.2 it
-is about 3.1 s at most: 2.7 s for five passes, and 0.4 s to read the rest of the payload. The card of M2-44 starts with 2 s
-for the first answer, which is less, and a busy machine can take twice as long. M2-39 sets that number, and it has to leave
-room for the slowest case.
+**Default.** The bound. The body may have 32 MiB, and one pass of the filter would need about 60 s for that if it is one
+line (section 9.2, multiplied), while the first exchange of a gated call is answered at once (M2-48). With the bound, a
+payload of 26 MiB took through the walker under 0.1 s if its first string value holds lines of code, whether or not one of
+them has a match or runs out. With that value in one line it took about 0.4 s without a match, 0.8 s with a match of the
+first 14 rows and one of the last two, 1.1 s when the passes ran out and 2.8 s for the slowest text found (M0-50, processor
+time, run). By the numbers of section 9.2 it is about 3.1 s at most: 2.7 s for five passes, and 0.4 s to read the rest of
+the payload. The card of M2-44 starts with 2 s for the first answer, which is less, and a busy machine can take twice as
+long. M2-39 sets that number, and it has to leave room for the slowest case.
 
 For an input with at most 131072 bytes of string values the copy is the one that a walker without the bound would write (run).
 In a longer one, what stands behind the bound is not seen: neither a match that ends there, nor a text there that would use up
@@ -949,9 +961,12 @@ In this list, "a lower-case name" is also a name in capitals or a flag without a
   - An apostrophe that is put together from both kinds of quotes: a single, a double, a single, a double and a single one.
   - Two levels of single quotes in a shell. An `export` inside `bash -c` inside `ssh` has its value between two groups of a
     quote, a backslash, two quotes, a backslash, a quote, a backslash, three quotes, a backslash and two quotes. It stays
-    whole. An apostrophe inside a value that stands one level deep is such a group too, and the part behind it stays.
+    whole. An apostrophe inside a value that stands one level deep is such a group too, and the part behind it stays. The
+    same holds if one of the two levels is a string that writes the quote as `\'`, as in JavaScript (run).
   - A string that doubles the backslashes and does not escape this kind of quote. In `"const password = 'abcdef\\'ghijkl';"`
-    the part `ghijkl` stays, because the quote inside has two backslashes and counts as the closing one.
+    the part `ghijkl` stays, because the quote inside has two backslashes and counts as the closing one. The JSON text of a
+    shell command does the same to an apostrophe in the shell form. The walker of section 9.5 reads the decoded string, so
+    only a text that is filtered as it stands, such as a log line, is concerned.
   - A JSON body with a space behind the colon, as `printf %q` of bash writes it: `\"password\":\ \"two\ words\"`. A
     backslash stands in front of the space, so nothing assigns the value to the name.
 - The part of an unquoted value behind a listed token that stands inside it, after a lower-case name. The part in front stays
