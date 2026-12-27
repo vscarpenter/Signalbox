@@ -7,10 +7,11 @@ import (
 	"github.com/vscarpenter/Signalbox/internal/domain"
 )
 
-// PanicReport describes a panic of a handler. It can hold secrets.
+// PanicReport describes a panic of a handler or of a closer. It can hold secrets.
 type PanicReport struct {
-	Value any // what recover returned
-	Stack []byte
+	RequestID string // empty for a closer
+	Value     any    // what recover returned
+	Stack     []byte
 }
 
 // recoverPanics answers a panic with an envelope that says nothing about it, and
@@ -28,7 +29,7 @@ func (s *Server) recoverPanics(next http.Handler) http.Handler {
 			if value == http.ErrAbortHandler { // the handler asks for a cut connection
 				panic(value)
 			}
-			s.report(PanicReport{Value: value, Stack: debug.Stack()})
+			s.report(PanicReport{RequestID: requestID(r.Context()), Value: value, Stack: debug.Stack()})
 			if answer.started {
 				panic(http.ErrAbortHandler)
 			}
