@@ -71,6 +71,7 @@ func TestIDOrder(t *testing.T) {
 		}
 	})
 	t.Run("should_keep_creation_order_when_the_counter_is_full", testFullCounter)
+	t.Run("should_keep_creation_order_when_the_counter_is_full_and_the_clock_is_behind", testFullCounterBehind)
 	t.Run("should_keep_creation_order_when_the_clock_moves_back", func(t *testing.T) {
 		settable := &settableClock{now: exampleTime}
 		generator := NewIDGenerator(settable, seededRandom(), false)
@@ -111,6 +112,21 @@ func testFullCounter(t *testing.T) {
 	wantPrefix(t, ids[4095], "repo_01a2b32f-2d92-7fff-")
 	wantPrefix(t, ids[4096], "repo_01a2b32f-2d93-7000-")
 	wantPrefix(t, ids[4097], "repo_01a2b32f-2d93-7001-")
+}
+
+// testFullCounterBehind fills the counter while the clock is an hour behind
+// the last id. The time has to move on from the last id and not from the clock.
+func testFullCounterBehind(t *testing.T) {
+	settable := &settableClock{now: exampleTime}
+	generator := NewIDGenerator(settable, seededRandom(), false)
+	ids := []string{string(generator.NewRepoID())}
+	settable.now = exampleTime.Add(-time.Hour)
+	for range 4096 {
+		ids = append(ids, string(generator.NewRepoID()))
+	}
+	wantAscending(t, ids)
+	wantPrefix(t, ids[4095], "repo_01a2b32f-2d92-7fff-")
+	wantPrefix(t, ids[4096], "repo_01a2b32f-2d93-7000-")
 }
 
 func TestIDText(t *testing.T) {

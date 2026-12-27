@@ -83,18 +83,53 @@ func TestNullableFields(t *testing.T) {
 	})
 }
 
-func TestCutOffJSON(t *testing.T) {
-	t.Run("should_keep_the_syntax_error_when_json_is_cut_off", func(t *testing.T) {
-		for _, text := range []string{`{"id":`, `{"at":"20`, `{"cost":`, `{"tokens":`, `{"tokens":{"input":1`} {
-			err := json.Unmarshal([]byte(text), new(everyPrimitive))
-			var valueErr *ValueError
-			if errors.As(err, &valueErr) {
-				t.Errorf("%s: error = %v, want no ValueError", text, err)
-			}
-			var syntaxErr *jsontext.SyntacticError
-			if !errors.As(err, &syntaxErr) {
-				t.Errorf("%s: error = %v, want a syntax error", text, err)
+func TestRefusedMember(t *testing.T) {
+	t.Run("should_point_at_the_member_when_its_value_is_refused", func(t *testing.T) {
+		tests := []struct{ text, want string }{
+			{`{"id":[1]}`, "/id"},
+			{`{"at":{"a":1}}`, "/at"},
+			{`{"cost":-1}`, "/cost"},
+			{`{"tokens":[1]}`, "/tokens"},
+			{`{"tokens":` + tokenJSON("cacheRead", `-1`) + `}`, "/tokens/cacheRead"},
+			// Without a number there, the pointer stops at the object.
+			{`{"tokens":` + tokenJSON("cacheRead", `null`) + `}`, "/tokens"},
+			{`{"tokens":` + tokenJSON("cacheRead", ``) + `}`, "/tokens"},
+		}
+		for _, tt := range tests {
+			err := json.Unmarshal([]byte(tt.text), new(everyPrimitive))
+			var semanticErr *json.SemanticError
+			if !errors.As(err, &semanticErr) || string(semanticErr.JSONPointer) != tt.want {
+				t.Errorf("%s: error = %v, want one with the pointer %s", tt.text, err, tt.want)
 			}
 		}
+	})
+}
+
+// wantSyntaxError decodes a body that breaks at the value of each primitive in
+// turn. Each rest is the text behind the colon.
+func wantSyntaxError(t *testing.T, rests []string) {
+	t.Helper()
+	for _, member := range []string{"id", "at", "cost", "tokens"} {
+		for _, rest := range rests {
+			text := `{"` + member + `":` + rest
+			err := json.Unmarshal([]byte(text), new(everyPrimitive))
+			var valueErr *ValueError
+			var syntaxErr *jsontext.SyntacticError
+			if errors.As(err, &valueErr) || !errors.As(err, &syntaxErr) {
+				t.Errorf("%#q: error = %v, want a syntax error and no ValueError", text, err)
+			}
+		}
+	}
+}
+
+func TestBrokenJSON(t *testing.T) {
+	t.Run("should_keep_the_syntax_error_when_json_is_cut_off", func(t *testing.T) {
+		wantSyntaxError(t, []string{``, `"20`, `tru`, `[`, `[1,`, `{"a`, `{"input":1`})
+	})
+	t.Run("should_keep_the_syntax_error_when_json_is_malformed", func(t *testing.T) {
+		wantSyntaxError(t, []string{
+			`}`, `tru}`, `"\q"}`, `[1 2]}`, `{"a" 1}}`,
+			`{"a":1,"a":2}}`, "\"\xff\"}", // a duplicate member and invalid UTF-8
+		})
 	})
 }

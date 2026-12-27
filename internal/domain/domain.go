@@ -28,16 +28,17 @@ type ValueError struct {
 
 func (e *ValueError) Error() string { return "invalid " + e.Type + ": " + e.Problem }
 
-// decodeString reads a JSON string for a value of the type typeName.
+// decodeString reads one whole JSON value for the type typeName. It must be a string.
 func decodeString(dec *jsontext.Decoder, typeName string) (string, error) {
-	token, err := dec.ReadToken()
+	value, err := dec.ReadValue()
 	if err != nil {
 		return "", err
 	}
-	if token.Kind() != '"' {
+	if value.Kind() != '"' {
 		return "", &ValueError{Type: typeName, Problem: "must be a string"}
 	}
-	return token.String(), nil
+	text, err := jsontext.AppendUnquote(nil, value)
+	return string(text), err
 }
 
 // decodeInteger reads a JSON integer from 0 to maxInteger for a value of the

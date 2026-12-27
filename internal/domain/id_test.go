@@ -91,6 +91,12 @@ func TestParseID(t *testing.T) {
 			}
 		}
 	})
+	t.Run("should_read_the_id_when_its_json_text_has_an_escape", func(t *testing.T) {
+		const want = "task_" + exampleUUID
+		if got, err := decodeOver(TaskID(""), `"\u0074ask_`+exampleUUID+`"`); err != nil || got != want {
+			t.Errorf("decoded = %q, %v, want %q", got, err, want)
+		}
+	})
 }
 
 func testForeignPrefix(t *testing.T) {

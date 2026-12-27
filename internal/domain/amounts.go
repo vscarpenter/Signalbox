@@ -33,9 +33,11 @@ type TokenCounts struct {
 }
 
 func (c *TokenCounts) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	// KindInvalid means that the text ends or breaks here. The read below then
-	// returns the reason.
-	if kind := dec.PeekKind(); kind != '{' && kind != jsontext.KindInvalid {
+	if dec.PeekKind() != '{' {
+		// Broken JSON is a syntax error, and only reading the value shows it.
+		if err := dec.SkipValue(); err != nil {
+			return err
+		}
 		return &ValueError{Type: "TokenCounts", Problem: "must be an object"}
 	}
 	// The pointers tell a class that is missing from one that is 0.

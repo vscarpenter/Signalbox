@@ -52,6 +52,8 @@ Output: the new package `internal/domain`. Names in the first column are fixed b
   package sets it to nil without calling the decoder.
 - A syntax error keeps its type (`jsontext.SyntacticError`), so M1-04 can tell `INVALID_JSON` from
   `VALIDATION_FAILED`. A broken rule is a `ValueError`, which `errors.As` finds inside the JSON error.
+- A decoder reads a value of the wrong kind to its end before it refuses it. So JSON that breaks inside that value is
+  a syntax error too, and so is a duplicate member or invalid UTF-8 there.
 - `ValueError` never repeats the input. An id field can hold anything a sender puts there, and errors reach logs.
 
 ## Constraints
@@ -75,10 +77,12 @@ Output: the new package `internal/domain`. Names in the first column are fixed b
 | An id of the other mode | Accepted. The lookup finds nothing (area spec, section 3.2). |
 | Timestamp with an offset, or finer than a millisecond | Converted to UTC; the finer digits are cut off, not rounded. |
 | Timestamp whose UTC year is not 0 to 9999 | Refused when decoding and an error when encoding: the wire form has four year digits. An offset can cause it, as in `9999-12-31T23:59:59-01:00`. |
-| Timestamp text that `time.Parse` accepts although RFC 3339 does not | Accepted, because section 3.3 of the area spec names `time.Parse(time.RFC3339, s)` as the parser. Seen on go1.27.5: a comma before the fraction, an hour of one digit, the offsets `+24:00` and `+23:60`. It comes out in the one wire form. No v1 request carries a timestamp. |
+| Timestamp text that `time.Parse` accepts although RFC 3339 does not | Accepted, because section 3.3 of the area spec names `time.Parse(time.RFC3339, s)` as the parser. Seen on go1.27.5: a comma before the fraction, an hour of one digit, and an offset with the hour 24 or the minute 60, for example `+24:00`, `+24:01` and `+23:60`. It comes out in the one wire form. No v1 request carries a timestamp. |
 | Money or a token count that is negative, above 9007199254740991, a fraction (`1.0` too), has an exponent, or is quoted | Refused. Sections 3.1 and 3.4 of the area spec set the range. |
+| Money or a token count of `-0` | Accepted and read as 0. It is not negative, and it comes out as `0`. |
 | Encoding money or a count out of range | Not checked. Only a sum can get there, and an error would take the whole response with it. Decoding and the columns keep single values in range. |
 | Encoding an id that was never set | Not checked: it is written as `""`. Decoding refuses it. |
+| Encoding a `Timestamp` that was never set | Not checked: it is written as `1970-01-01T00:00:00.000Z`, which looks like a real time. A time that can be unknown is a `*Timestamp`. |
 | A token class that is absent or `null` | Refused, and the error names the member. Section 3.6 of the area spec reads an absent member as `null`, and none of the four is nullable. After decoding nobody could tell it from 0. |
 | An unknown member beside the four classes | The caller's options decide: ignored by default, refused with `RejectUnknownMembers(true)`. |
 | A failed decode | The target keeps its value. |
@@ -112,7 +116,7 @@ All tests are unit tests in `internal/domain`.
 |---|---|---|
 | 1 | An id of one type is refused by the parser and the decoder of every other type, and the error names the expected prefix. | `should_reject_id_when_prefix_does_not_match_its_type` |
 | 2 | Only the canonical spelling of a version 7 UUID is accepted behind the prefix. | `should_reject_id_when_uuid_part_is_not_canonical` |
-| 3 | Ids of one generator sort as strings in the order they were made: over advancing times, inside one millisecond, past a full counter, and when the clock moves back or is before 1970. | `should_sort_ids_by_creation_time_when_generated_with_the_manual_clock`, `should_keep_creation_order_when_the_counter_is_full`, `should_keep_creation_order_when_the_clock_moves_back`, `should_keep_creation_order_when_the_clock_is_before_1970` |
+| 3 | Ids of one generator sort as strings in the order they were made: over advancing times, inside one millisecond, past a full counter, and when the clock moves back or is before 1970. | `should_sort_ids_by_creation_time_when_generated_with_the_manual_clock`, `should_keep_creation_order_when_the_counter_is_full`, `should_keep_creation_order_when_the_counter_is_full_and_the_clock_is_behind`, `should_keep_creation_order_when_the_clock_moves_back`, `should_keep_creation_order_when_the_clock_is_before_1970` |
 | 4 | Unix millisecond 1798302543250, counter 0 and random value 1 give `repo_01a2b32f-2d92-7000-8000-000000000001`, the example of the area spec. | `should_write_the_layout_of_the_wire_spec_when_time_and_random_bytes_are_known` |
 | 5 | Every id of a generator with the marker starts with `sim-`; the parser accepts both forms, and they are two values. | `should_put_sim_marker_on_every_id_when_generator_is_built_for_simulate_mode` |
 | 6 | Ids are distinct under concurrency; they repeat with the same random bytes and clock readings; without a source they are random. | `should_return_distinct_ids_when_generated_concurrently_at_one_clock_instant`, `should_repeat_ids_when_random_bytes_and_clock_readings_repeat`, `should_make_random_ids_when_no_random_source_is_given` |
@@ -122,13 +126,15 @@ All tests are unit tests in `internal/domain`.
 | 10 | A year that four digits cannot hold is refused in both directions. | `should_reject_timestamp_when_its_utc_year_has_no_four_digit_form` |
 | 11 | An instant survives storage as Unix milliseconds, also one with a monotonic reading. | `should_return_the_same_instant_when_timestamp_round_trips_through_unix_milliseconds` |
 | 12 | 1.25 dollars is `MicroUSD(1250000)` and encodes as `1250000`. | `should_marshal_money_as_integer_micro_usd_when_value_is_a_fractional_dollar` |
-| 13 | Money that is not an integer in range is refused; both ends of the range pass. | `should_reject_money_when_json_number_has_a_fraction_or_is_quoted`, `should_reject_money_when_it_is_out_of_range` |
+| 13 | Money that is not an integer in range is refused; both ends of the range pass, and `-0` is 0. | `should_reject_money_when_json_number_has_a_fraction_or_is_quoted`, `should_reject_money_when_it_is_out_of_range`, `should_return_the_same_amount_when_it_is_at_an_end_of_the_range`, `should_read_zero_when_the_integer_is_minus_zero` |
 | 14 | A token count that is negative, not an integer, absent or `null` is refused, and the error names the member. | `should_reject_negative_token_count_when_decoding`, `should_reject_token_counts_when_a_class_is_missing_or_not_an_integer` |
 | 15 | The four classes keep their values and member names in a round trip. | `should_round_trip_token_counts_when_every_class_differs` |
 | 16 | Unknown members of the token counts follow the caller's options. | `should_follow_the_options_of_the_caller_when_token_counts_have_an_unknown_member` |
 | 17 | Every refusal in the tables is a `ValueError` that names the type and does not repeat the input, and the target keeps its value. | Asserted in each rejection test by one helper |
 | 18 | `null` in a pointer field of each primitive gives nil without an error. | `should_leave_a_nullable_field_nil_when_json_is_null` |
-| 19 | A cut-off body stays a syntax error. | `should_keep_the_syntax_error_when_json_is_cut_off` |
+| 19 | JSON that is cut off or malformed at or inside the value of a primitive stays a syntax error, whatever kind the value has. | `should_keep_the_syntax_error_when_json_is_cut_off`, `should_keep_the_syntax_error_when_json_is_malformed` |
+| 20 | The JSON pointer of a refusal names the member. For an absent or `null` token class it names the object around it. | `should_point_at_the_member_when_its_value_is_refused` |
+| 21 | An id whose JSON text has an escape is read as the text it stands for. | `should_read_the_id_when_its_json_text_has_an_escape` |
 
 Checks, from the repository root. Each exits 0, and the last two print nothing:
 

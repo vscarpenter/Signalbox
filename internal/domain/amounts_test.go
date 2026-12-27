@@ -36,6 +36,15 @@ func TestMicroUSD(t *testing.T) {
 			`-1`, `9007199254740992`, `9223372036854775808`, `-9223372036854775809`, strings.Repeat("9", 100),
 		})
 	})
+	t.Run("should_read_zero_when_the_integer_is_minus_zero", func(t *testing.T) {
+		if amount, err := decodeOver(MicroUSD(7), `-0`); err != nil || amount != 0 {
+			t.Errorf("money = %d, %v, want 0", amount, err)
+		}
+		want := TokenCounts{Input: 5, Output: 5, CacheRead: 0, CacheWrite: 5}
+		if counts, err := decodeOver(TokenCounts{}, tokenJSON("cacheRead", `-0`)); err != nil || counts != want {
+			t.Errorf("token counts = %+v, %v, want %+v", counts, err, want)
+		}
+	})
 }
 
 // tokenJSON returns the four classes as JSON, with text in place of the value
