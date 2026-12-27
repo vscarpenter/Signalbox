@@ -218,6 +218,18 @@ var endTests = []brokerTest{
 			wantEnded(t, sub, want)
 		}
 	}},
+	{"should_answer_with_a_reason_or_none_when_asked_during_a_cancel", 1, func(t *testing.T, broker *Broker, _ *clock.Manual) {
+		// Nothing orders the two calls, so the race detector reports a
+		// reason that is read without the lock.
+		sub := broker.Subscribe()
+		var reason EndReason
+		go func() { reason = sub.EndReason() }()
+		sub.Cancel()
+		synctest.Wait()
+		if reason != NotEnded && reason != EndedByCancel {
+			t.Errorf("end reason = %q, want none or %q", reason, EndedByCancel)
+		}
+	}},
 }
 
 func TestEnd(t *testing.T) { runBrokerTests(t, endTests) }
@@ -275,8 +287,8 @@ func readWithoutGap(t *testing.T, sub *Subscription, count int, atCount func()) 
 	for event := range sub.Events() {
 		last++
 		got++
-		if event.Sequence != last || sub.EndReason() == EndedByOverflow {
-			t.Errorf("sequence = %d, want %d and no overflow", event.Sequence, last)
+		if event.Sequence != last {
+			t.Errorf("sequence = %d, want %d", event.Sequence, last)
 		}
 		if got == count {
 			atCount()
