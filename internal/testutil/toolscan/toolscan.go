@@ -29,15 +29,30 @@ type Tool struct {
 }
 
 // CallSites lists, as "file:line", each place outside of the runner that names
-// the tool. It looks at every package with a file that imports internal/proc,
-// and there at all files but the tests, for three things: the constant, the name
-// itself, which Go accepts for a proc.Tool, and a conversion of anything but a
-// literal to proc.Tool, whichever tool that gives.
+// the tool, or that lets another package name it. It looks at every package with
+// a file that imports internal/proc, and there at all files but the tests, for:
 //
-// Four forms still get past it: a name that is put together without a
-// conversion, as in proc.Spec{Tool: "g" + "h"}; a constant of a package that
-// does not import internal/proc; a conversion that calls the type by another
-// name; and a Spec whose Path is another program than its Tool.
+//   - the constant, and the name itself, which Go accepts for a proc.Tool
+//   - the type proc.Tool, whichever tool it is for. A parameter, a field or a
+//     variable of this type takes a plain "gh" from a package without the import,
+//     and a conversion takes any text. Only the conversion of a literal, as in
+//     proc.Tool("git"), is left out.
+//   - a type that is declared as proc.Spec, or as a pointer, list or map of it,
+//     because a package that knows its name can write a Spec without the import
+//
+// These forms still get past it:
+//
+//   - a name that is put together, as in proc.Spec{Tool: "g" + "h"}
+//   - a constant of a package that does not import internal/proc
+//   - in such a package, a proc.Tool that it reaches without the name of a type:
+//     the field of a Spec that it gets from a function, a variable or a struct of
+//     another package, or the parameter of a function that is handed on, as in
+//     var Find = proc.Find
+//   - a type parameter: a conversion to one, and a generic type of proc.Spec
+//   - a Tool that reflection writes, as encoding/json does
+//   - a Spec of another tool that starts gh all the same, by its Path or because
+//     that program does
+//   - a package in a directory testdata, which another one can import
 func CallSites(tree fs.FS, tool Tool) ([]string, error) {
 	var sites []string
 	err := fs.WalkDir(tree, ".", func(name string, entry fs.DirEntry, err error) error {
@@ -58,36 +73,32 @@ func CallSites(tree fs.FS, tool Tool) ([]string, error) {
 	return sites, err
 }
 
+// skipped reports whether the scan leaves out the file or directory name.
 func skipped(name string) bool {
 	base := path.Base(name)
-	return name == "web/node_modules" || base == "testdata" || strings.HasSuffix(base, "_test.go") ||
-		strings.HasPrefix(base, ".") && name != "."
+	return name == "web/node_modules" || base == "testdata" || strings.HasPrefix(base, ".") && name != "."
 }
 
 // callSitesInPackage looks at the files of one directory. An import in one of
-// them counts for all, because a file without it can pass "gh" to a function of
-// the package that takes a proc.Tool.
+// them counts for all, because a file without it can give "gh" to a variable of
+// the package that is a proc.Tool.
 func callSitesInPackage(tree fs.FS, dir string, tool Tool) ([]string, error) {
 	positions := token.NewFileSet()
 	files, err := parsePackage(tree, dir, positions)
 	if err != nil {
 		return nil, err
 	}
-	if !slices.ContainsFunc(files, func(file *ast.File) bool { return len(toolTypes(file)) > 0 }) {
+	if !slices.ContainsFunc(files, func(file *ast.File) bool { return len(typeNames(file, "Tool")) > 0 }) {
 		return nil, nil
 	}
 	var sites []string
 	for _, file := range files {
-		names := toolTypes(file)
-		ast.Inspect(file, func(node ast.Node) bool {
-			if namesTool(node, tool, names) {
-				at := positions.PositionFor(node.Pos(), false)
-				sites = append(sites, fmt.Sprintf("%s:%d", at.Filename, at.Line))
-			}
-			return true
-		})
+		for _, node := range callSitesInFile(file, tool) {
+			at := positions.PositionFor(node.Pos(), false)
+			sites = append(sites, fmt.Sprintf("%s:%d", at.Filename, at.Line))
+		}
 	}
-	return sites, nil
+	return slices.Compact(sites), nil // a line can have several reasons
 }
 
 // parsePackage reads the Go files of one directory, but not the tests.
@@ -99,7 +110,7 @@ func parsePackage(tree fs.FS, dir string, positions *token.FileSet) ([]*ast.File
 	var files []*ast.File
 	for _, entry := range entries {
 		name := path.Join(dir, entry.Name())
-		if entry.IsDir() || skipped(name) || path.Ext(name) != ".go" {
+		if entry.IsDir() || skipped(name) || path.Ext(name) != ".go" || strings.HasSuffix(name, "_test.go") {
 			continue
 		}
 		src, err := fs.ReadFile(tree, name)
@@ -115,38 +126,84 @@ func parsePackage(tree fs.FS, dir string, positions *token.FileSet) ([]*ast.File
 	return files, nil
 }
 
-// toolTypes returns what the type proc.Tool is called in file, for each import
-// of internal/proc.
-func toolTypes(file *ast.File) []string {
+// typeNames returns what the type name of internal/proc is called in file, for
+// each import of that package.
+func typeNames(file *ast.File, name string) []string {
 	var names []string
 	for _, spec := range file.Imports {
 		switch {
 		case text(spec.Path) != procImport:
 		case spec.Name == nil:
-			names = append(names, "proc.Tool")
+			names = append(names, "proc."+name)
 		case spec.Name.Name == ".":
-			names = append(names, "Tool")
+			names = append(names, name)
 		default:
-			names = append(names, spec.Name.Name+".Tool")
+			names = append(names, spec.Name.Name+"."+name)
 		}
 	}
 	return names
 }
 
-func namesTool(node ast.Node, tool Tool, toolTypes []string) bool {
-	switch node := node.(type) {
-	case *ast.Ident:
-		return node.Name == tool.Constant
-	case *ast.BasicLit:
-		return text(node) == tool.Program
-	case *ast.CallExpr:
-		if len(node.Args) != 1 || !slices.Contains(toolTypes, types.ExprString(ast.Unparen(node.Fun))) {
-			return false
+// callSitesInFile returns the nodes of file that CallSites reports, in their
+// order.
+func callSitesInFile(file *ast.File, tool Tool) []ast.Node {
+	tools, specs := typeNames(file, "Tool"), typeNames(file, "Spec")
+	// fine has the nodes that look like the type proc.Tool and are no call site:
+	// the type in the conversion of a literal and, beside a dot import, a field
+	// called Tool. The walk meets each of them after the node that puts it here.
+	fine := map[ast.Node]bool{}
+	var sites []ast.Node
+	ast.Inspect(file, func(node ast.Node) bool {
+		found := false
+		switch node := node.(type) {
+		case *ast.BasicLit:
+			found = text(node) == tool.Program
+		case *ast.Ident:
+			found = node.Name == tool.Constant || !fine[node] && isOne(node, tools)
+		case *ast.SelectorExpr:
+			found = !fine[node] && isOne(node, tools)
+			fine[node.Sel] = true
+		case *ast.CallExpr:
+			if len(node.Args) == 1 {
+				_, literal := ast.Unparen(node.Args[0]).(*ast.BasicLit)
+				fine[ast.Unparen(node.Fun)] = literal
+			}
+		case *ast.KeyValueExpr:
+			fine[node.Key] = true
+		case *ast.Field:
+			for _, name := range node.Names {
+				fine[name] = true
+			}
+		case *ast.TypeSpec:
+			found = isOne(element(node.Type), specs)
 		}
-		_, literal := ast.Unparen(node.Args[0]).(*ast.BasicLit)
-		return !literal
+		if found {
+			sites = append(sites, node)
+		}
+		return true
+	})
+	return sites
+}
+
+func isOne(expr ast.Expr, names []string) bool { return slices.Contains(names, types.ExprString(expr)) }
+
+// element returns the type that a pointer, a list or a map leads to, or the type
+// itself.
+func element(expr ast.Expr) ast.Expr {
+	for {
+		switch outer := expr.(type) {
+		case *ast.ParenExpr:
+			expr = outer.X
+		case *ast.StarExpr:
+			expr = outer.X
+		case *ast.ArrayType:
+			expr = outer.Elt
+		case *ast.MapType:
+			expr = outer.Value
+		default:
+			return expr
+		}
 	}
-	return false
 }
 
 // text returns the value of a string literal, or "" for a number.

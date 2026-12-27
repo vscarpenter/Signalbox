@@ -135,18 +135,35 @@ Rollback: revert the merge of M1-53, then the one of M1-52, then this one.
 | 6 | A `gh` that hangs is ended at its deadline | `should_return_timeout_error_when_gh_exceeds_its_deadline` (integration) |
 | 7 | A host without a rate limit is not taken for one that refuses | `should_report_a_failed_call_when_the_host_has_no_rate_limit`, `should_report_a_rate_limit_when_the_complaint_names_both` (unit) |
 | 8 | The fake isolates a test, refuses what section 2.2 says and reports it | `should_run_with_cleared_token_variables_when_tests_use_fake_gh`, `should_fail_the_test_when_a_call_breaks_a_rule` (integration, `internal/testutil/fakegh`) |
-| 9 | Outside `internal/collectors/ghrun` no code that is not a test starts `gh`, but for the forms named below | `should_fail_when_a_gh_call_site_exists_outside_ghrun` (unit), and the tables of `internal/testutil/toolscan` |
+| 9 | Outside `internal/collectors/ghrun` no code that is not a test starts `gh` or lets another package name it, but for the forms named below. The scan for git reports nothing here | `should_fail_when_a_gh_call_site_exists_outside_ghrun`, `should_not_find_this_package_when_git_is_scanned` (unit), and the tables of `internal/testutil/toolscan` |
 | 10 | The scans of `internal/proc`, `internal/clock` and `internal/testutil/homeguard` still pass | `make test` |
 
 The scan decides per directory. When one file there that is no test imports `internal/proc`, it looks at all files that
-are no tests, because Go accepts a plain `"gh"` for a `proc.Tool` also in a file without the import. It reports the name
-`GitHubCLI`, the literal `"gh"`, and a conversion `proc.Tool(x)` of anything but a literal, whichever tool that gives. A
-helper that takes the name as a text from another package is found by that conversion. A directory below the runner is
-another package and is looked at.
+are no tests, because Go accepts a plain `"gh"` for a `proc.Tool` also in a file without the import. A directory below
+the runner is another package and is looked at. The scan reports:
 
-Four forms still get past it, and a reviewer has to see them: a name that is put together without a conversion, as in
-`proc.Spec{Tool: "g" + "h"}`; a constant of a package that does not import `internal/proc`; a conversion that calls the
-type by another name; and a `Spec` whose `Path` is another program than its `Tool`.
+- the name `GitHubCLI` and the literal `"gh"`
+- the type `proc.Tool` in every place, whichever tool it is for: a parameter, a result, a field, a variable, a list,
+  another name for it, a conversion. A package without the import can give `"gh"` to such a parameter or field, and a
+  conversion takes any text. Only the conversion of a literal, such as `proc.Tool("git")`, is left out.
+- a type that is declared as `proc.Spec`, or as a pointer, list or map of it: a package that knows its name can write a
+  `Spec` without the import
+
+A `proc.Spec` as a parameter, a field or a result is not reported, because every runner needs one. The runner of
+another tool, which names only its own, is not reported either.
+
+These forms still get past it, and a reviewer has to see them. The comment of `toolscan.CallSites` has the same list, and
+each has a row in `should_miss_...` that fails when the scan finds it one day:
+
+- a name that is put together, as in `proc.Spec{Tool: "g" + "h"}`
+- a constant of a package that does not import `internal/proc`
+- in such a package, a `proc.Tool` that it reaches without the name of a type: the field of a `Spec` that it gets from a
+  function, a variable or a struct of another package, or the parameter of a function that is handed on, as in
+  `var Find = proc.Find`
+- a type parameter: a conversion to one, and a generic type of `proc.Spec`
+- a `Tool` that reflection writes, as `encoding/json` does
+- a `Spec` of another tool that starts `gh` all the same, by its `Path` or because that program does
+- a package in a directory `testdata`, which another one can import
 
 ## 8. Verification steps
 

@@ -177,6 +177,8 @@ var missedTests = []struct {
 	{"should_miss_the_conversion_when_the_type_is_a_type_parameter",
 		map[string]string{"a.go": declares("proc", "func as[T ~string](name string, _ T) T { return T(name) }\n\n"+
 			"func tool(name string) any { return as(name, proc.Git) }")}},
+	{"should_miss_the_spec_when_a_type_is_a_generic_one_of_it",
+		map[string]string{"a.go": declares("proc", "type list[T any] []T\n\ntype Specs = list[proc.Spec]")}},
 	{"should_miss_the_name_when_reflection_writes_it",
 		map[string]string{"a.go": "package a\n\nimport (\n\t\"encoding/json\"\n\n\t\"" + procImport + "\"\n)\n\n" +
 			"func read(data []byte, spec *proc.Spec) error { return json.Unmarshal(data, spec) }\n"}},

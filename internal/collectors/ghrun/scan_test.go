@@ -24,7 +24,7 @@ func TestCallSiteScan(t *testing.T) {
 			t.Fatalf("scan: %v", err)
 		}
 		for _, site := range sites {
-			t.Errorf("%s names gh, or makes a proc.Tool of a text: call a method of internal/collectors/ghrun instead", site)
+			t.Errorf("%s names gh or lets another package name it, see toolscan.CallSites: call a method of internal/collectors/ghrun instead", site)
 		}
 	})
 	t.Run("should_not_find_this_package_when_git_is_scanned", func(t *testing.T) {

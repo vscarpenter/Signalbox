@@ -55,7 +55,9 @@ the real `gh` in a test.
 - The canned answers are written by hand. Do not put a recording of a real answer there: it can hold a private
   name or a token.
 - Only `internal/collectors/ghrun` may start `gh`. A [scan of the source](../internal/collectors/ghrun/scan_test.go)
-  fails, with file and line, when other code that is not a test does.
+  fails, with file and line, when other code that is not a test does. It also reports a parameter, field or variable of
+  the type `proc.Tool` and another name for `proc.Spec`, because a third package could name `gh` there. The comment of
+  [`CallSites`](../internal/testutil/toolscan/toolscan.go) lists what it does not see.
 
 ## Time
 
