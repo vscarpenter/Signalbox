@@ -1,6 +1,9 @@
 package gitvectors
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/vscarpenter/Signalbox/internal/testutil/gitfix"
@@ -26,57 +29,83 @@ type Vector struct {
 	plant   func(*Repository)
 }
 
+const mainWorktree = gitfix.MainWorktree
+
 var (
-	status    = []string{"status", "--porcelain"}
-	diff      = []string{"diff"}
-	rawStatus = [][]string{status}
+	status = [][]string{{"status", "--porcelain"}}
+	diff   = [][]string{{"diff"}}
 )
 
 // All returns every vector that starts a program.
 func All() []Vector {
-	const (
-		main = gitfix.MainWorktree
-		side = LinkedWorktree
-	)
 	return []Vector{
 		{ID: "V1", Condition: "fsmonitor_is_set_at_local_scope", Programs: []string{"V1"},
-			Control: rawStatus, ControlDir: main},
+			Control: status, ControlDir: mainWorktree, plant: func(r *Repository) {
+				r.config(mainWorktree, "core.fsmonitor", r.command("V1"))
+			}},
 		{ID: "V2", Condition: "fsmonitor_is_set_at_worktree_scope", Programs: []string{"V2"},
-			Control: rawStatus, ControlDir: side},
+			Control: status, ControlDir: LinkedWorktree, plant: plantWorktreeScope},
 		{ID: "V3", Condition: "fsmonitor_is_set_in_a_submodule", Programs: []string{"V3"},
-			Control: rawStatus, ControlDir: main},
+			Control: status, ControlDir: mainWorktree, prepare: addSubmodule, plant: plantInSubmodule},
 		{ID: "V4", Condition: "a_post_index_change_hook_exists", Programs: []string{"V4"},
-			Control: rawStatus, ControlDir: main},
+			Control: status, ControlDir: mainWorktree, plant: func(r *Repository) {
+				r.check(os.Mkdir(r.Path("repo/.git/hooks"), 0o755))
+				r.check(os.Rename(r.program("V4"), r.Path("repo/.git/hooks/post-index-change")))
+			}},
 		{ID: "V5", Condition: "diff_external_is_set", Programs: []string{"V5"},
-			Control: [][]string{diff}, ControlDir: main},
+			Control: diff, ControlDir: mainWorktree, plant: func(r *Repository) {
+				r.config(mainWorktree, "diff.external", r.command("V5"))
+			}},
 		{ID: "V6", Condition: "a_textconv_driver_is_set", Programs: []string{"V6"},
-			Control: [][]string{diff, {"log", "-p"}}, ControlDir: main},
+			Control: append(diff[:1:1], []string{"log", "-p"}), ControlDir: mainWorktree, plant: func(r *Repository) {
+				r.attributes("* diff=V6")
+				r.config(mainWorktree, "diff.V6.textconv", r.command("V6"))
+			}},
 		{ID: "V7", Condition: "gitattributes_selects_a_clean_filter", Programs: []string{"V7"},
-			Control: rawStatus, ControlDir: main},
+			Control: status, ControlDir: mainWorktree, plant: func(r *Repository) {
+				r.attributes("* filter=V7")
+				r.config(mainWorktree, "filter.V7.clean", r.command("V7"))
+			}},
 		{ID: "V8", Condition: "info_attributes_selects_a_clean_filter", Programs: []string{"V8"},
-			Control: rawStatus, ControlDir: main},
+			Control: status, ControlDir: mainWorktree, plant: func(r *Repository) {
+				r.Write("repo/.git/info/attributes", "* filter=V8\n")
+				r.config(mainWorktree, "filter.V8.clean", r.command("V8"))
+			}},
 		{ID: "V9", Condition: "an_included_file_sets_a_clean_filter", Programs: []string{"V9"},
-			Control: rawStatus, ControlDir: main},
+			Control: status, ControlDir: mainWorktree, plant: func(r *Repository) {
+				r.attributes("* filter=V9")
+				r.include("filter.V9.clean", r.command("V9"))
+			}},
 		{ID: "V10", Condition: "a_smudge_filter_is_set",
 			Programs:   []string{"V10-gitattributes", "V10-include", "V10-info"},
 			Control:    [][]string{{"checkout", "HEAD", "--", "edited.txt", "staged.txt", "touched.txt"}},
-			ControlDir: main},
+			ControlDir: mainWorktree, plant: plantSmudgeFilters},
 		{ID: "V11", Condition: "index_entries_are_racily_clean", Programs: []string{"V11"},
-			Control: [][]string{{"diff-files", "--name-only"}}, ControlDir: main},
+			Control: [][]string{{"diff-files", "--name-only"}}, ControlDir: mainWorktree, plant: plantRacyEntries},
 		{ID: "V12", Condition: "a_promisor_object_is_missing", Programs: []string{"V12"},
 			Control:    [][]string{{"diff-tree", "-r", "--numstat", BaseRef, "HEAD"}},
-			ControlDir: main},
+			ControlDir: mainWorktree, plant: plantPromisor},
 		{ID: "V13", Condition: "show_signature_is_set", Programs: []string{"V13"},
-			Control: [][]string{{"log", "-1"}}, ControlDir: main},
+			Control: [][]string{{"log", "-1"}}, ControlDir: mainWorktree, plant: plantSignature},
 		{ID: "V14", Condition: "a_worktree_holds_a_planted_bare_repository", Programs: []string{"V14"},
-			Control: rawStatus, ControlDir: main + "/" + BareRepository},
+			Control: status, ControlDir: mainWorktree + "/" + BareRepository, plant: plantBareRepository},
 		{ID: "X1", Condition: "a_process_filter_is_set", Programs: []string{"X1"},
-			Control: rawStatus, ControlDir: main},
+			Control: status, ControlDir: mainWorktree, plant: func(r *Repository) {
+				r.attributes("* filter=X1")
+				r.config(mainWorktree, "filter.X1.process", r.command("X1"))
+			}},
 		{ID: "X2", Condition: "a_diff_driver_names_a_command", Programs: []string{"X2"},
-			Control: [][]string{diff}, ControlDir: main},
+			Control: diff, ControlDir: mainWorktree, plant: func(r *Repository) {
+				r.attributes("* diff=X2")
+				r.config(mainWorktree, "diff.X2.command", r.command("X2"))
+			}},
 		{ID: "X3", Condition: "a_hook_is_set_in_the_configuration", Programs: []string{"X3"},
+			// The setting that turns off the hooks of V4 does not turn off this one.
 			Control:    [][]string{{"-c", "core.hooksPath=/dev/null", "status", "--porcelain"}},
-			ControlDir: main},
+			ControlDir: mainWorktree, plant: func(r *Repository) {
+				r.config(mainWorktree, "hook.X3.event", "post-index-change")
+				r.config(mainWorktree, "hook.X3.command", r.command("X3"))
+			}},
 	}
 }
 
@@ -87,23 +116,131 @@ func OperatorPrograms() Vector {
 	return Vector{ID: "operator", Condition: "the_operator_has_programs_of_their_own",
 		Programs:   []string{"operator-filter", "operator-hook"},
 		Control:    [][]string{{"-c", "include.path=~/.gitconfig", "status", "--porcelain"}},
-		ControlDir: gitfix.MainWorktree}
+		ControlDir: mainWorktree, plant: func(r *Repository) {
+			r.attributes("* filter=operator")
+			r.globalConfig = r.Path(operatorConfig)
+			for key, value := range map[string]string{
+				"filter.operator.clean": r.command("operator-filter"),
+				"hook.operator.command": r.command("operator-hook"),
+				"hook.operator.event":   "post-index-change",
+			} {
+				r.Git(mainWorktree, "config", "--file", r.globalConfig, key, value)
+			}
+		}}
 }
 
 // HeldIndexLock is V15: another process holds index.lock in both worktrees. It
 // starts no program.
 func HeldIndexLock() Vector {
-	return Vector{ID: "V15", Condition: "index_lock_is_held"}
+	return Vector{ID: "V15", Condition: "index_lock_is_held", plant: func(r *Repository) {
+		r.Write("repo/.git/index.lock", "")
+		r.Write("repo/.git/worktrees/side/index.lock", "")
+	}}
 }
 
 // Plain is a repository with nothing planted in it.
 func Plain() Vector {
-	return Vector{ID: "none", Condition: "nothing_is_planted"}
+	return Vector{ID: "none", Condition: "nothing_is_planted", plant: func(*Repository) {}}
 }
 
 // Plant builds a repository with the vector in it. No planted program has run
 // in it yet.
 func (v Vector) Plant(t testing.TB) *Repository {
 	t.Helper()
-	return &Repository{Fixture: gitfix.New(t), Vector: v, t: t}
+	r := build(t, v.prepare)
+	r.Vector = v
+	v.plant(r)
+	return r
+}
+
+func plantWorktreeScope(r *Repository) {
+	r.config(mainWorktree, "extensions.worktreeConfig", "true")
+	for _, worktree := range Worktrees() {
+		r.Git(worktree, "config", "--worktree", "core.fsmonitor", r.command("V2"))
+	}
+}
+
+// addSubmodule makes a second repository in the fixture and a submodule of it.
+func addSubmodule(r *Repository) {
+	const library = "library"
+	r.Write(library+"/book.txt", Lines("book.txt", 5))
+	r.Git(library, "init", "--quiet", "--template=")
+	r.config(library, "maintenance.auto", "false")
+	r.Commit(library, "library")
+	r.Git(mainWorktree, "-c", "protocol.file.allow=always",
+		"submodule", "--quiet", "add", r.Path(library), library)
+}
+
+func plantInSubmodule(r *Repository) {
+	r.Git(LinkedWorktree, "-c", "protocol.file.allow=always", "submodule", "--quiet", "update", "--init")
+	for _, worktree := range Worktrees() {
+		submodule := filepath.Join(worktree, "library")
+		r.Write(filepath.Join(submodule, "book.txt"), Lines("book.txt", 6))
+		r.config(submodule, "core.fsmonitor", r.command("V3"))
+	}
+}
+
+// include sets a value in a file that the configuration of the repository
+// includes.
+func (r *Repository) include(key, value string) {
+	r.t.Helper()
+	const file = "repo/.git/included"
+	r.Git(mainWorktree, "config", "--file", r.Path(file), key, value)
+	r.config(mainWorktree, "include.path", filepath.Base(file))
+}
+
+func plantSmudgeFilters(r *Repository) {
+	r.attributes("edited.txt filter=attributes\nstaged.txt filter=included")
+	r.Write("repo/.git/info/attributes", "touched.txt filter=info\n")
+	r.config(mainWorktree, "filter.attributes.smudge", r.command("V10-gitattributes"))
+	r.config(mainWorktree, "filter.info.smudge", r.command("V10-info"))
+	r.include("filter.included.smudge", r.command("V10-include"))
+}
+
+// plantRacyEntries records times that are newer than the index. git compares
+// the content of such an entry, as it does when a file was staged within the
+// second in which git wrote the index.
+func plantRacyEntries(r *Repository) {
+	for _, worktree := range Worktrees() {
+		r.recordTimes(worktree, farAhead)
+	}
+	r.attributes("* filter=V11")
+	r.config(mainWorktree, "filter.V11.clean", r.command("V11"))
+}
+
+// plantPromisor removes the old content of committed.txt and names a remote
+// that could have it. The ssh command is the planted program, and the host does
+// not exist.
+func plantPromisor(r *Repository) {
+	id := strings.TrimSpace(string(r.Git(mainWorktree, "rev-parse", BaseRef+":committed.txt")))
+	r.check(os.Remove(r.Path("repo/.git/objects/" + id[:2] + "/" + id[2:])))
+	r.config(mainWorktree, "remote.origin.url", "ssh://host.invalid/owner/name.git")
+	r.config(mainWorktree, "remote.origin.promisor", "true")
+	r.config(mainWorktree, "extensions.partialClone", "origin")
+	r.config(mainWorktree, "core.sshCommand", r.command("V12"))
+}
+
+// plantSignature gives the last commit of each worktree a signature. git checks
+// one by starting gpg.program, and without a shell.
+func plantSignature(r *Repository) {
+	for _, worktree := range Worktrees() {
+		commit := string(r.Git(worktree, "cat-file", "commit", "HEAD"))
+		headers, message, _ := strings.Cut(commit, "\n\n")
+		r.Write("signed", headers+"\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n planted\n"+
+			" -----END PGP SIGNATURE-----\n\n"+message)
+		id := r.Git(worktree, "hash-object", "-t", "commit", "-w", "--no-filters", r.Path("signed"))
+		r.Git(worktree, "update-ref", "HEAD", strings.TrimSpace(string(id)))
+	}
+	r.config(mainWorktree, "log.showSignature", "true")
+	r.config(mainWorktree, "gpg.program", r.program("V13"))
+}
+
+func plantBareRepository(r *Repository) {
+	for _, worktree := range Worktrees() {
+		directory := filepath.Join(worktree, BareRepository)
+		r.Git(worktree, "init", "--quiet", "--bare", "--template=", BareRepository)
+		r.config(directory, "core.bare", "false")
+		r.config(directory, "core.worktree", r.Path(worktree))
+		r.config(directory, "core.fsmonitor", r.command("V14"))
+	}
 }
