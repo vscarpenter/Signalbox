@@ -127,8 +127,8 @@ Not applicable. The program writes one tracked file whose source is in the repos
 
 ## Acceptance criteria and verification steps
 
-All tests are in `internal/tools/gents`. Only the tests of rows 12 and 17 use the real registry; the others build a small
-one. The tests of row 17 are in the integration tier, all others in the unit tier.
+All tests are in `internal/tools/gents`. Only the tests of rows 12 and 17 use the real registry; the others build a
+small one. The tests of row 17 are in the integration tier, all others in the unit tier.
 
 | # | Criterion | Proved by |
 |---|---|---|
