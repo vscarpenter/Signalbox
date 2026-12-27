@@ -1,7 +1,7 @@
 # ADR-0007: Lifecycle reducer and stage semantics
 
 - Date: 2026-12-26
-- Status: Proposed
+- Status: Accepted
 - Deciders: Repository owner, at gate M0-18
 
 ## Context

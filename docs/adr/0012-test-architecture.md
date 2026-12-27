@@ -1,7 +1,7 @@
 # ADR-0012: Test architecture
 
 - Date: 2026-12-26
-- Status: Proposed
+- Status: Accepted
 - Deciders: Repository owner, at gate M0-18 (decision D-03 of the V1 plan for the test tools)
 
 ## Context

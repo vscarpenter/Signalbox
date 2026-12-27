@@ -1,7 +1,7 @@
 # ADR-0001: Single binary and embed layout
 
 - Date: 2026-12-26
-- Status: Proposed
+- Status: Accepted
 - Deciders: Repository owner, at gate M0-18 (decision D-05 of the V1 plan)
 
 ## Context
