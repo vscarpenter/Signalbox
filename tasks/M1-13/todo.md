@@ -36,6 +36,7 @@ person and of the system, so that parser and collector tests prove behavior agai
 - [x] Parser tests on real output; each shown to fail against a changed parser
 - [x] The four changes that M0-05 did not notice, in a copy
 - [x] `docs/testing.md`; project checks; self-review; staged diff inspected; commit
+- [x] Findings of the independent review: tests, red run, fixes, green run, checks
 
 ## Acceptance criteria
 
@@ -70,6 +71,14 @@ The first three were seen with git 2.56.1 on this machine. Each of the four has 
 - `maintenance.auto=false` in the configuration of the repository: `git commit` otherwise starts
   `git maintenance run --auto --quiet --detach`, which could still write while the test removes the directory.
 - The root has no symlinks, because git prints paths without them and macOS has its temporary directory behind one.
+
+Added after the review, each with a test:
+
+- `GIT_CEILING_DIRECTORIES` is the parent of the fixture, so git finds no repository above it (R-1). The variable is
+  a list without quoting, so `New` fails the test when the temporary directory has a `:` in its path.
+- `Write`, `AddWorktree` and the directory that git runs in go through an `os.Root`, so a symlink cannot lead out of
+  the fixture (R-2). An `os.Root` also refuses an absolute symlink that stays inside.
+- `TMPDIR` is the directory `tmp` of the fixture (R-5), and the root is absolute when `TMPDIR` is relative (R-6).
 
 The configuration file in a hostile `HOME` also sets another user name. That setting has no effect by itself, since
 `GIT_AUTHOR_NAME` and `GIT_COMMITTER_NAME` win over it. The hostile environment sets those to another person too.
@@ -114,6 +123,8 @@ Go 1.27.5 on linux/amd64, git 2.56.1.
 On the first run against the implementation one helper test failed because of a mistake in the test: its alias was
 named `show`, which is a git command. The alias was renamed.
 
+The review split the test functions named above (R-7). The names of the subtests did not change.
+
 ## Green run
 
 `go test -race -count=1 -tags=integration ./internal/testutil/gitfix/ ./internal/gitparse/`, exit 0, nothing
@@ -146,6 +157,9 @@ date, git's own template and first branch name, a skip when git is missing, an u
 the home directory, beside the fixture, in the temporary directory and in the package directory. The first round
 found one gap: nothing noticed `Branch` ignoring its commit. The test with three worktrees now does.
 
+After the review the script ran again on the fixed code, with the 12 helper changes of the reviewer and 10 that undo a
+fix or a part of one: a test failed for all 62, and the unchanged control passed.
+
 ## Checks
 
 All exit 0 in the worktree: `gofmt -l cmd internal` (prints nothing), `go vet ./...`, `go build ./...`,
@@ -162,18 +176,48 @@ rests on the git documentation, not on a run.
   `_integration`, but `docs/testing.md` asks for it.
 - The file name with a byte that is not UTF-8 is only in the index, not on disk, because not every file system can
   store it.
-- Size: 182 lines for the helper, 124 without comments and blank lines. Not counted toward the limit: 646 lines of
-  tests and 10 lines in `docs/testing.md`. The tests are longer than the card's estimate of 220 lines because of the
-  hostile environment, the four parser changes and the facts of M0-05.
+- Size after the review: 226 lines for the helper, 154 without comments and blank lines. Not counted toward the
+  limit: 834 lines of tests and 10 lines in `docs/testing.md`. The tests are longer than the card's estimate of 220
+  lines because of the hostile environment, the four parser changes, the facts of M0-05 and the review.
+
+## Review
+
+An independent reviewer read the two commits up to `d88870d`. Seven findings, none blocking. Each was reproduced
+before it was fixed.
+
+| Id | Severity | Action | Evidence |
+| --- | --- | --- | --- |
+| R-1 | IMPORTANT | Fixed | `should_not_reach_it_when_a_directory_has_no_repository_of_its_own` builds a fixture inside another repository. Red: `Commit` in `"."` succeeded and moved `HEAD` of the outer repository. A ceiling equal to the root also fails the test. |
+| R-2 | IMPORTANT | Fixed | `TestEscapeThroughSymlink`, six cases. Red: all six wrote outside. The hole was wider than reported: `AddWorktree` and `Git` followed the link as well. |
+| R-3 | IMPORTANT | Fixed | Five changes to the helper went unnoticed. `should_commit_on_the_branch_of_the_worktree_when_it_is_a_linked_one` catches the wrong id, the dropped message and mode 0755; `should_return_the_output_and_an_error_when_a_command_is_meant_to_fail` the lost output; `should_fail_the_test_when_a_file_cannot_be_written` the ignored error. The helper was right, so these tests were green from the start; each fails against its change. |
+| R-4 | NIT | Fixed in part | Red: `exit status 1: ` and no reason. The error now holds standard output when standard error is empty. `--quiet` stays: git 2.56.1 prints `nothing to commit` and `Aborting commit due to empty commit message.` with it and without it. |
+| R-5 | NIT | Fixed | `should_keep_temporary_files_in_the_fixture_when_git_makes_them`. Red: `/tmp/git-blob-62TV4L/a.txt`. |
+| R-6 | NIT | Fixed | `should_give_an_absolute_path_when_the_temp_dir_is_relative`. Red: `Path returns "relative/repo"`. |
+| R-7 | NIT | Fixed | The containers are split by topic. No function in the two packages is longer than 40 lines. |
+
+Red run, new tests against the old helper: `go test -count=1 -tags=integration ./internal/testutil/gitfix/`, exit 1,
+with 11 failing subtests: six for R-2, two for R-1 (the second is the `:` in the path), and one each for R-4, R-5 and
+R-6. Green run: the same command on the fixed helper, exit 0.
+
+All checks listed under "Checks" ran again on the fixed code, exit 0. So did
+`go test -race -count=20 -tags=integration ./internal/testutil/gitfix/ ./internal/gitparse/`, and both packages with
+`TMPDIR` inside a throwaway repository, whose `HEAD` and index did not change.
+
+### Follow-ups
+
+None deferred. For the tasks that use the helper:
+
+- M1-15 and M1-16: a fixture now holds `repo`, `home` and `tmp`. A test that plants an absolute symlink creates it
+  with `os.Symlink` on `Path`; the helpers refuse to go through it, wherever it leads.
 
 ## Resuming From Here
 
-- Last verified state: 2026-12-26, branch `test/git-fixture-helper`, on top of `6d27daf`. The implementer ran
-  everything above on the committed code; only this file changed after it. Nothing is pushed.
+- Last verified state: 2026-12-26, branch `test/git-fixture-helper`, on top of `6d27daf`. The review findings are
+  fixed and the checks above ran on the committed code; only this file changed after them. Nothing is pushed.
 - Open decisions: none that block. For later tasks:
   - The scan that allows `os/exec` only in `internal/proc` has to exempt `internal/testutil/`.
   - A fixture has no `.git/hooks` directory. `Write` creates it, but writes files without the executable bit, so a
     planted hook also needs `os.Chmod` on its `Path`.
   - The collectors spec will fix the command list. If it adds a flag, the commands in
     `realgit_integration_test.go` have to follow.
-- Next action: independent review and verification of the branch.
+- Next action: verification of the branch, then the merge into `develop`.
