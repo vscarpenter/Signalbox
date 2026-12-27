@@ -344,10 +344,17 @@ The runs of this task for the four points:
 | The four built texts, put together from the words of 9.4, on the reference filter | None: the filter did not change | 03:31: 20,000 texts for each of the first three, with other characters each time. Each has one replacement and takes two passes, and a second filtering changes nothing and counts nothing. The document comes back unchanged from two walks |
 | Family C with four levels (section 16) | None | 03:31: 73 bytes, and the passes run out; three levels settle. As a string value of a tool input, alone or inside a longer one, it leaves the marker alone |
 | The script of this task, with three new checks for V-9 to V-11 | 03:31, the text of `7ddd759`: 44 of 47 | The new text and these notes: 47 of 47 |
+| The character behind an unquoted value: space, tab, line feed, form feed, vertical tab (see below) | 03:37, the text of `322d637`: the model of the verifier replaces the value in front of a form feed or a vertical tab, the reference filter does not | 03:37, a copy of that model with the new words: both agree for all five, and for each of the 256 code points up to U+00FF. 03:39: none of the 300,000 built texts differs |
+| The script of this task, with one more check for that row | 03:37, the text of `322d637`: 47 of 48 | The new text and these notes: 48 of 48 |
 
 The words for V-9 (search and padding) explain all 31 texts. The third point, the marker under a member name, concerns
 the JSON walker, which that comparison does not run. V-12 concerns these notes only and has no test. With `6c53865` the
 branch has 1,777 insertions and 2 deletions, and the spec has 1,257 lines.
+
+One more point came up on the way, and the verifier did not report it. The last `assignment` row of section 9.4 said
+that "white space" may follow the value. The reference filter takes a space, a tab, a carriage return and a line feed
+only. The row now names these four, as every figure was run with them, and section 9.8 names the two characters that are
+left out.
 
 ## Follow-ups
 
@@ -372,11 +379,11 @@ branch has 1,777 insertions and 2 deletions, and the spec has 1,257 lines.
 
 ## Last verified state
 
-On 2026-12-27 at 03:33 PST, after round 4, on the text of `6c53865` and these notes: 39 of 39 of the script of this
-task, 44 of 44 with the checks of round 3 and 47 of 47 with those of round 4; 29 of 29, 21 of 21 and 15 of 15 for the
-wire contract; nothing printed by the record checks and by the four commands of section 2.6 of the spec, except the
-three file names of the first; no problem in the link check. Not run in this round: the Go checks of the repository and
-the planted faults, because no Go file changed since they ran on 2026-12-26 at 23:54 PST.
+On 2026-12-27 at 03:40 PST, after round 4, on the text of the commit behind `322d637`, which holds these notes: 39 of 39
+of the script of this task, 44 of 44 with the checks of round 3 and 48 of 48 with those of round 4; 29 of 29, 21 of 21
+and 15 of 15 for the wire contract; nothing printed by the record checks and by the four commands of section 2.6 of the
+spec, except the three file names of the first; no problem in the link check. Not run in this round: the Go checks of
+the repository and the planted faults, because no Go file changed since they ran on 2026-12-26 at 23:54 PST.
 
 ## Open decisions
 

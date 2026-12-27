@@ -635,7 +635,7 @@ In a table cell `\|` stands for `|`. `{NAME}` and `{UPPER}` stand for the name l
 | `assignment` | ``(?:\b{UPPER}\|--{NAME})=([^\s"'`;&\|()<>$]{6,})`` | The value of a shell assignment or a flag |
 | `assignment` | ``\b{NAME}["']?[ \t]*(?::=\|=>\|=\|:)[ \t]*"([^"`$\r\n]{6,})"`` | The value in double quotes |
 | `assignment` | `\b{NAME}["']?[ \t]*(?::=\|=>\|=\|:)[ \t]*'([^'\r\n]{6,})'` | The value in single quotes |
-| `assignment` | `\b{NAME}["']?[ \t]*(?::=\|=>\|=\|:)[ \t]*([A-Za-z0-9_+/=.~-]{8,})` | The value, only if it holds a digit and is followed by the end of the text, white space or one of `, ; " ' } ] ) &` |
+| `assignment` | `\b{NAME}["']?[ \t]*(?::=\|=>\|=\|:)[ \t]*([A-Za-z0-9_+/=.~-]{8,})` | The value, only if it holds a digit and is followed by the end of the text, a space, a tab, a carriage return, a line feed or one of `, ; " ' } ] ) &` |
 
 **Default.** JSON web tokens (`jwt`), credentials in URLs (`url_password`) and `Authorization: Basic` (`basic`), the three
 forms that finding V1-21 names, are in the list and not left as gaps. Each has a shape that ordinary text does not have.
@@ -775,8 +775,8 @@ So the operator sees the filtered copy and approves the raw call. Three limits f
   shell reads a variable or a command there. In single quotes it is replaced. As the value of a JSON member with a
   secret-like name it is replaced too, unless it holds `$(` or a backtick (section 9.5).
 - A password in a URL that holds `/`, `?`, `#`, a quote, a round bracket or an angle bracket stays; of one that holds `@`,
-  the part behind it stays. An unquoted value after a lower-case name stays whole if it holds a character such as `!`, and
-  from the `&` on if it holds `&`.
+  the part behind it stays. An unquoted value after a lower-case name stays whole if it holds a character such as `!` or
+  is followed by a form feed or a vertical tab, and from the `&` on if it holds `&`.
 - The body of a key block whose begin line is missing, as in the old and new text of an edit or in a hunk. A patch is
   withheld if it shows the end line (section 9.6), and not if it shows neither line.
 - A token split over lines or strings, encoded once more, or glued to a word, as in `\nTOKEN` inside a shell string.
