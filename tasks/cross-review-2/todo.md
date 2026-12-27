@@ -1487,8 +1487,8 @@ a verifier, and the letters in front name the group. No document was changed for
     well. The sheet does not say where ordinary system programs end and tools with a row begin. (for the owner, see
     "Open decisions")
 46. YF: After YF-2 no V1 command calls the four-step address function of M0-23. It is built and tested without a
-    caller unless the owner strikes it. (M0-23) Answered on 2026-12-27: the owner struck the function and
-    `SIGNALBOX_ADDR`; see "Open decisions" in `tasks/M0-23/todo.md`.
+    caller unless the owner strikes it. (M0-23) Answered on 2026-12-27: the owner struck `SIGNALBOX_ADDR`, and the
+    session dropped the function with it; see "Open decisions" in `tasks/M0-23/todo.md`.
 
 Not listed: 10 points of the verifiers that this round settled or that are about the run itself. One note was about
 scratch folders of the session. One sentence of section 16 of the security baseline lost a word that pointed at a
@@ -1910,7 +1910,8 @@ For the owner at gate M0-18:
 - YM-7. While live updates are paused, actions stay enabled and rest on the live store. Other choice: every action
   except the stop control is disabled while updates are paused.
 - YF-2. `repo` and `status` read `runtime.json` alone, and a set `SIGNALBOX_ADDR` has no effect on them. Other choice:
-  strike `SIGNALBOX_ADDR` and the four-step function, since no V1 command needs them.
+  strike `SIGNALBOX_ADDR` and the four-step function, since no V1 command needs them. Answered on 2026-12-27 with the
+  other choice; see point 46.
 - YF-3. git 2.45.0, the oldest version the sheet accepts, is tried once by hand in M0-19 and in no CI job. Other
   choice: a seventh CI job on that version, which needs an approved source for it on the runner.
 - YF-4. The dependency sheet gets a 52nd row, the program `sqlite3`, which is open until the owner approves or strikes

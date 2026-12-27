@@ -8,9 +8,10 @@ permissions, lock and runtime file) and 3.4 (rows 1 and 2: the messages). The re
 [ADR-0009](../../docs/adr/0009-data-directory-and-process-model.md). This file repeats what the task builds. Where it
 differs from the area spec, the area spec is right, except for the points under "Beyond the area spec".
 
-Split on 2026-12-27: the function of section 2.5 of the area spec, which picks an address from four sources, moves to a
-follow-up task. With it `internal/datadir` had 407 lines by `wc -l`, over the limit of 400, and the card of this task
-names this function as the point to split at. The orchestrating session numbers the follow-up. It merges before M0-35.
+Split on 2026-12-27: the function of section 2.5 of the area spec, which picked an address from four sources, was taken
+off this branch for a follow-up task. With it `internal/datadir` had 407 lines by `wc -l`, over the limit of 400, and the
+card of this task names this function as the point to split at. The function was dropped later that day, so there is no
+follow-up task; see "The address" below.
 
 Approval: standing approval from the owner of 2026-12-26 (plan section 1); reviewed independently together with the change.
 
@@ -60,7 +61,8 @@ an error before anything on disk is touched.
 **The address.** `repo` and `status` will call `ReadRuntime` and no other source (section 2.5 of the area spec). Nothing
 in this task reads `SIGNALBOX_ADDR` or knows the default address. Point 46 of
 [`tasks/cross-review-2/todo.md`](../cross-review-2/todo.md), whether the function with the four sources is built although
-no V1 command calls it, went with the follow-up. On 2026-12-27 the owner struck it, so there is no follow-up task.
+no V1 command calls it, went with the follow-up. On 2026-12-27 the owner struck the variable. The session reads that as
+striking the function too, so there is no follow-up task.
 
 ## Beyond the area spec
 
@@ -123,7 +125,7 @@ says more, and the area spec is not changed. Nobody has confirmed these points.
 
 | Item | Task |
 |---|---|
-| The address from a flag, `SIGNALBOX_ADDR`, the runtime file or the default `127.0.0.1:4310`, with its source | Nobody: struck by the owner on 2026-12-27 |
+| The address from a flag, `SIGNALBOX_ADDR`, the runtime file or the default `127.0.0.1:4310`, with its source | Nobody: dropped on 2026-12-27, see "The address" |
 | The database file, its modes, the store handles, `wal-check.db`, the check of `backups/` and `shadow/` | M0-24 |
 | Backups | M0-25 |
 | `shadow/`, and its removal by the purge | M1-16, M2-62 |

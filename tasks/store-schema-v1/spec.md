@@ -32,7 +32,7 @@ daemon can show it again after a restart. Task cards named here are in `tasks/v1
 
 | Task | Takes from here |
 |---|---|
-| M0-23 | Directory, modes, lock, runtime file and its reader: sections 2.1 to 2.5 |
+| M0-23 | Directory, modes, lock, runtime file and its reader: sections 2.1 to 2.4. Section 2.5 is for M1-17 and M1-44 |
 | M0-24 | The two handles, pragmas, start-up checks: section 3 |
 | M0-25 | Migration rules, backup, version refusal: sections 4.1 and 4.2 |
 | M0-31 | Migration 0001 (section 5.3), the scoped store API and the patch per source (section 7) |
@@ -169,7 +169,7 @@ no environment variable and no default address for them. With another source the
 running, or talk to whatever program happens to listen on a well-known port.
 
 Until 2026-12-27 this section also had a function that chose between a flag, the variable `SIGNALBOX_ADDR`, the runtime
-file and `127.0.0.1:4310`. No command of V1 called it, and the owner struck it with the variable.
+file and `127.0.0.1:4310`. No command of V1 called it. The owner struck the variable, and the function went with it.
 
 From M2-04 on the CLI and the hook use the socket in the data directory.
 

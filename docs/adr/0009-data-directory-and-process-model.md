@@ -25,7 +25,7 @@ belong to another program.
 3. The daemon writes a runtime file with its address after it listens, and removes it on a clean exit. The other
    commands find the daemon through the directory: `repo` and `status` read the runtime file and no other source. From
    M2-04 on they and the hook use the local socket in the directory. V1 has no address flag for them and no variable
-   with an address: the owner struck `SIGNALBOX_ADDR` on 2026-12-27, because no command used it.
+   with an address: no command used `SIGNALBOX_ADDR`, and the owner struck it on 2026-12-27.
 4. A taken port is an error. The daemon does not pick another one.
 5. The daemon runs in the foreground in V1. The hook never starts it.
 6. Simulate mode has its own directory and database. It never touches the default directory (D-05, option a).

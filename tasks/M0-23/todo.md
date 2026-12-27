@@ -13,8 +13,8 @@ approves: `develop` at `0800fa5`, where `1282665` is the last commit that change
 2.1 to 2.4 and rows 1 and 2 of section 3.4 of [`tasks/store-schema-v1/spec.md`](../store-schema-v1/spec.md).
 
 Split: the address resolver of section 2.5 was built here in `d0cfd1e` and then taken off the branch, for a follow-up
-task. "Deviations" says why. On 2026-12-27 the owner struck the resolver, so that task is not done; see "Open
-decisions".
+task. "Deviations" says why. On 2026-12-27 the owner struck the variable `SIGNALBOX_ADDR`, and the session dropped the
+resolver with it, so that task is not done; see "Open decisions".
 
 ## Goal
 
@@ -355,7 +355,8 @@ deleted 385 files of 500 and `d0b51e8` none. A trial merge onto `develop` at `3d
 - Point 46 of [`tasks/cross-review-2/todo.md`](../cross-review-2/todo.md), whether `SIGNALBOX_ADDR` and the function with
   the four sources are built at all. Answered: they are not. On 2026-12-27 the orchestrating session asked "should I drop
   `SIGNALBOX_ADDR` from version 1?", in one sentence with the question about git 2.45.0 (`tasks/M0-19/todo.md`), and the
-  owner answered "Yes" to both. That the function goes with the variable is the session's reading: point 46 names both.
+  owner answered "Yes". That the function goes with the variable is the session's reading: the question named the variable
+  alone, and the other choice of YF-2 in the same file strikes both.
 - The six points of [`spec.md`](spec.md#beyond-the-area-spec) that the area spec does not have, such as the refusal of a
   path that begins with `~`. Nobody has confirmed them.
 
