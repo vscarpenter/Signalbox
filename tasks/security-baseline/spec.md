@@ -22,7 +22,8 @@ text follow. Code that authenticates, redacts or decodes is built from it.
 
 **Default.** marks a choice that the plan, the review and the product spec leave open. Section 14 lists each one.
 **Unverified** marks a statement that this task could not check. Section 15 names the task that settles it. "Run" means a
-scratch program on go1.27.5, linux/amd64, on 2026-12-26 or 2026-12-27; `tasks/M0-14/todo.md` has the results.
+scratch program on go1.27.5, linux/amd64, on 2026-12-26 or 2026-12-27; `tasks/M0-14/todo.md` has the results, and
+`tasks/M0-29/` those for sections 4.1 to 4.5 that came with that task.
 
 Error codes and access classes are those of `routes.md`. This document invents none.
 
@@ -125,7 +126,7 @@ agent text, and the operator's attention.
 
 | Who | What stops them | From | What stays open |
 |---|---|---|---|
-| A page of another site in the operator's browser | Fetch metadata and `Origin` (section 4.3), JSON writes only (section 4.4), no CORS headers | M0-29 | A `GET` whose answer the page cannot read. An old browser sends it without either header. A newer one sends `Sec-Fetch-Site: none` when the operator opens an address by hand and that site redirects to the daemon (from the documents, not run). |
+| A page of another site in the operator's browser | Fetch metadata and `Origin` (section 4.3), JSON writes only (section 4.4), no CORS headers | M0-29 | A `GET` whose answer the page cannot read. An old browser sends it without either header. A newer one sends `Sec-Fetch-Site: none` when the operator opens an address by hand and that site redirects to the daemon (**unverified**). |
 | A page that rebinds its DNS name to loopback | The `Host` list (section 4.2) | M0-29 | - |
 | A page served by another local program, on another loopback port | `same-site` is refused, and its `Origin` has another port | M0-29 | The browser sends the session cookie to that program too (section 6.6). |
 | Another account on the machine | The session on TCP (section 6); the directory and the peer check on the socket (section 7) | M2-03, M2-04 | Before M2-03 every route answers any local account. |
@@ -211,7 +212,7 @@ write to the page without the JSON media type gets 415 here, before the static h
 | `Host` is not on the list, or the request target names a host | `HOST_NOT_ALLOWED` | 403 |
 | `Sec-Fetch-Site` names another site, or is sent twice | `FORBIDDEN_ORIGIN` | 403 |
 | `Origin` is not the daemon's own, or is sent twice | `FORBIDDEN_ORIGIN` | 403 |
-| A write without the JSON media type, with a charset other than UTF-8, or with two content types | `UNSUPPORTED_MEDIA_TYPE` | 415 |
+| A write without the JSON media type, with a charset other than UTF-8, with a `*` or a byte outside ASCII in the content type, or with two content types | `UNSUPPORTED_MEDIA_TYPE` | 415 |
 
 ### 4.2 Host
 
@@ -1209,6 +1210,7 @@ Values that the plan, the review and the product spec leave open. Each stands un
 
 | Statement | Where | Settled by |
 |---|---|---|
+| That a redirect after an address opened by hand keeps `Sec-Fetch-Site: none`. It is written here from the Fetch Metadata specification as known. | 3.2, 4.3 | M0-40 |
 | Whether `localhost` leads to `127.0.0.1` or to `[::1]`, on each platform | 4.2 | M2-04, M2-66 |
 | Whether macOS gives the peer's user without a new module, and its limit for a socket path | 7.1 | M2-04, M2-65 |
 | Whether Claude Code reports a removed hook | 3.3 | Spike S2, at gate M0-42 |

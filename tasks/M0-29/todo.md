@@ -222,9 +222,11 @@ internal/api/routes.go`, `grep -rn 'Access-Control' internal/api --include='*.go
 ## Notes for later tasks
 
 - Every task that adds a `GET`: it must not write. A page of another site can cause one that passes the checks (V-5).
-- M0-40: the first real browser. Check that the page's `fetch`, its `EventSource` and a write pass, and that a page of
-  another origin gets the 403.
-- M1-04: the operator decoder uses `hasJSONType` and does not read the content type a second time in its own way.
+  The one exception is the wait route (M2-09), which needs an ingest credential.
+- M0-40: the first real browser. Check that the page's `fetch` and its `EventSource` pass, that a JSON write to an
+  unknown path under `/api` gets the 404 and not a 403 or 415, and that a page of another origin gets the 403.
+- M1-04: `internal/api/decode` cannot call `hasJSONType`, which is not exported. Move it to where both can use it, and
+  do not read the content type a second time in another way.
 - M0-33 and every later task with a row: nothing to do for the checks. A test sends its requests with `newRequest`, or
   through `connection.send` with `Host: OWN`, and a write needs the JSON media type; without them the answer is 403 or
   415. `should_guard_every_row_when_the_real_table_is_walked` covers a new row by itself. It runs the handler once for
@@ -244,7 +246,8 @@ internal/api/routes.go`, `grep -rn 'Access-Control' internal/api --include='*.go
   with a write in another mode, also to its own origin. The answer is the 403. Under `--dev` the page comes from Vite
   without this policy, so the mistake would show only in the built binary.
 - M2-04: the list of `Host` belongs to the server and is set by `Listen`. The socket needs a list of its own.
-  Sections 4.2 to 4.4 of the baseline have the rules of this code since `5f3bb79`.
+  Sections 4.2 to 4.4 of the baseline have the rules of this code since `5f3bb79`, and the rule for `*` and bytes
+  outside ASCII since `144f1c6`.
 - M2-04, for `internal/client`, and every other client of the daemon: keep the connection alive, which is the default of
   Go's client, and read the answer also after a send that failed. A client that sends `Connection: close` can lose a
   refusal while it still sends a large body, because `net/http` then closes the connection without a pause. The 413 of
@@ -259,11 +262,12 @@ internal/api/routes.go`, `grep -rn 'Access-Control' internal/api --include='*.go
 
 ## Last verified state
 
-On 2026-12-27, by the orchestrating session: `7aba2a0`, with the checks above. After it only this file changed.
+On 2026-12-27, by the orchestrating session: `7aba2a0`, with the checks above. After it only documents changed.
 
 Not verified: macOS, a release of Go other than 1.27.5, and a real browser. What browsers send is taken from the area
 spec. M0-40 is the first task with a browser.
 
 ## Next action
 
-A reader who wrote none of it checks the commits after `ef35de4`. Then the merge into `develop`.
+The merge into `develop`. A reader who wrote none of it checked the commits from `144f1c6` to `e1b1899`: code, tests
+and numbers right, six errors in the texts, corrected in the last commit.
