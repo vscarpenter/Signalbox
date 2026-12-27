@@ -127,6 +127,7 @@ func TestBackslashesOfAQuote(t *testing.T) {
 		checkText(t, token+`="abcde\"`, token+`="`+Marker+`\"`, one)
 		checkText(t, token+`='abcdef\'`, token+`='`+Marker+`\'`, one)
 		checkText(t, token+`=\"abcdef\\\"gh$i\"`, token+`=\"`+Marker+`\\\"gh$i\"`, one)
+		checkText(t, token+`="ab\"cdef\" $HOME"`, token+`="`+Marker+`\" $HOME"`, one)
 		// These end the string around the value.
 		for _, back := range []string{`"`, `\\"`, `\\\\"`} {
 			checkText(t, `x "`+token+`=\"abcdef`+back+` y`, `x "`+token+`=\"`+Marker+back+` y`, one)
