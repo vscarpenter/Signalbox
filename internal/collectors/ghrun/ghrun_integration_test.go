@@ -118,6 +118,17 @@ func TestProbe(t *testing.T) {
 var arguments = map[string][]string{
 	"Probe":  {"auth", "status", "--active", "--no-refresh", "--hostname=H", "--json=hosts"},
 	"Budget": {"api", "rate_limit", "--hostname=H"},
+	"OpenPullRequests": {"pr", "list", "--repo=R", "--state=open", "--limit=100",
+		"--json=number,url,headRefName,headRefOid,headRepositoryOwner,isCrossRepository,isDraft,author,createdAt," +
+			"statusCheckRollup"},
+	"MergedPullRequests": {"pr", "list", "--repo=R", "--state=merged", "--search=sort:updated-desc", "--limit=100",
+		"--json=number,url,headRefName,headRefOid,headRepositoryOwner,isCrossRepository,isDraft,author,createdAt," +
+			"updatedAt,mergedAt,mergedBy"},
+	"PullRequest": {"pr", "view", "12", "--repo=R",
+		"--json=number,url,state,isDraft,headRefName,headRefOid,headRepositoryOwner,isCrossRepository,author,createdAt," +
+			"mergedAt,mergedBy,closedAt,statusCheckRollup"},
+	"RequiredChecks": {"api", "graphql", "--hostname=H", "--include", "--raw-field=query=" + requiredQuery(1),
+		"--raw-field=owner=example-owner", "--raw-field=name=example-repo", "--field=pr0=12"},
 }
 
 func TestArguments(t *testing.T) {
@@ -161,13 +172,43 @@ func TestArguments(t *testing.T) {
 	}
 }
 
+func TestNoChecks(t *testing.T) {
+	t.Run("should_return_empty_list_when_pull_request_has_no_checks", func(t *testing.T) {
+		r, gh := fakeRunner(t)
+		probe(t, r)
+		open, err := r.OpenPullRequests(t.Context(), identity(t))
+		if err != nil || len(open) != 3 {
+			t.Fatalf("list = %+v, %v; want three pull requests", open, err)
+		}
+		// One has an empty list and the other null.
+		if len(open[0].Checks) == 0 || len(open[1].Checks) != 0 || len(open[2].Checks) != 0 {
+			t.Errorf("list = %+v, want checks for the first pull request alone", open)
+		}
+		gh.Answer(fakegh.Answer{Stdout: strings.Replace(fakegh.Canned("pull_request.json"),
+			`"statusCheckRollup": [`, `"statusCheckRollup": null, "unknown": [`, 1)}, "pr", "view")
+		if one, err := r.PullRequest(t.Context(), identity(t), 12); err != nil || one.Number != 12 || len(one.Checks) != 0 {
+			t.Errorf("pull request = %+v, %v; want one without checks", one, err)
+		}
+	})
+	t.Run("should_return_empty_list_when_pull_request_has_no_required_checks", func(t *testing.T) {
+		r, gh := fakeRunner(t)
+		probe(t, r)
+		gh.Answer(fakegh.Answer{Stdout: fakegh.WithHeaders(fakegh.Canned("no_required_checks.json"))}, "api", "graphql")
+		answer, err := r.RequiredChecks(t.Context(), identity(t), []int{12})
+		want := []RequiredCheck{{Name: "unit-tests", Required: false}}
+		if err != nil || !slices.Equal(answer.Pulls[12].Checks, want) {
+			t.Errorf("answer = %+v, %v; want %+v", answer, err, want)
+		}
+	})
+}
+
 func TestExitCode(t *testing.T) {
 	eachMethod(t, "should_parse_output_when_exit_code_is_non_zero_but_json_is_valid", func(t *testing.T, m method) {
 		r, gh := fakeRunner(t)
 		probe(t, r)
 		want, err := m.call(t.Context(), r, identity(t))
-		if err != nil {
-			t.Fatalf("call that ends with 0: %v", err)
+		if err != nil || reflect.ValueOf(want).IsZero() {
+			t.Fatalf("call that ends with 0: %+v, %v", want, err)
 		}
 		gh.Answer(fakegh.Answer{Stdout: m.healthy, Stderr: "something went wrong", ExitCode: 1})
 		got, err := m.call(t.Context(), r, identity(t))
@@ -188,7 +229,11 @@ func TestEnvironment(t *testing.T) {
 		if _, err := m.call(t.Context(), r, identity(t)); err != nil {
 			t.Fatalf("call: %v", err)
 		}
-		for _, call := range gh.Calls() {
+		calls := gh.Calls()
+		if len(calls) != 2 {
+			t.Errorf("%d calls, want the probe and one more", len(calls))
+		}
+		for _, call := range calls {
 			for _, name := range tokens {
 				if slices.Contains(call.Variables, name) {
 					t.Errorf("gh %q got the variable %s", call.Args, name)

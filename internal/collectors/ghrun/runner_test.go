@@ -33,6 +33,34 @@ var methods = map[string]method{
 		fakegh.Canned("rate_limit.json"),
 		[]string{"resources", "graphql", "limit", "remaining", "reset"},
 	},
+	"OpenPullRequests": {
+		func(ctx context.Context, r *Runner, repo Identity) (any, error) { return r.OpenPullRequests(ctx, repo) },
+		fakegh.Canned("open_pull_requests.json"),
+		[]string{"number", "url", "headRefName", "headRefOid", "headRepositoryOwner", "isCrossRepository", "isDraft",
+			"author", "createdAt", "statusCheckRollup", "__typename", "context"},
+	},
+	"MergedPullRequests": {
+		func(ctx context.Context, r *Runner, repo Identity) (any, error) {
+			return r.MergedPullRequests(ctx, repo)
+		},
+		fakegh.Canned("merged_pull_requests.json"),
+		[]string{"number", "url", "headRefName", "headRefOid", "headRepositoryOwner", "isCrossRepository", "isDraft",
+			"author", "createdAt", "updatedAt", "mergedAt", "mergedBy"},
+	},
+	"PullRequest": {
+		func(ctx context.Context, r *Runner, repo Identity) (any, error) { return r.PullRequest(ctx, repo, 12) },
+		fakegh.Canned("pull_request.json"),
+		[]string{"number", "url", "state", "isDraft", "headRefName", "headRefOid", "headRepositoryOwner",
+			"isCrossRepository", "author", "createdAt", "mergedAt", "mergedBy", "closedAt", "statusCheckRollup", "__typename"},
+	},
+	"RequiredChecks": {
+		func(ctx context.Context, r *Runner, repo Identity) (any, error) {
+			return r.RequiredChecks(ctx, repo, []int{12})
+		},
+		fakegh.WithHeaders(fakegh.Canned("required_checks.json")),
+		[]string{"data", "repository", "p0", "headRefOid", "commits", "nodes", "commit", "statusCheckRollup", "contexts",
+			"pageInfo", "hasNextPage", "__typename", "name", "context", "isRequired"},
+	},
 }
 
 func TestMethodTable(t *testing.T) {
