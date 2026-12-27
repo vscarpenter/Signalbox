@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/vscarpenter/Signalbox/internal/buildinfo"
@@ -23,6 +25,9 @@ const (
 
 // ErrNoRuntimeFile is what ReadRuntime returns when it finds no usable file.
 var ErrNoRuntimeFile = errors.New("no runtime file")
+
+// ErrBadAddress is the error for an address that is not host:port.
+var ErrBadAddress = errors.New("is not host:port with a port from 1 to 65535")
 
 // Runtime is the content of the runtime file. It says how to reach the daemon
 // that wrote it, and not that this daemon still runs.
@@ -104,6 +109,15 @@ func ReadRuntime(dir string) (Runtime, error) {
 		return Runtime{}, fmt.Errorf("%w: %w", ErrNoRuntimeFile, err)
 	}
 	return found, nil
+}
+
+func checkAddress(name, address string) error {
+	host, port, err := net.SplitHostPort(address)
+	number, portErr := strconv.ParseUint(port, 10, 16)
+	if err != nil || host == "" || portErr != nil || number == 0 {
+		return fmt.Errorf("%s %q %w", name, address, ErrBadAddress)
+	}
+	return nil
 }
 
 // writeNew creates a file that only its owner can read, from the first byte on.

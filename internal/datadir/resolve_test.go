@@ -1,7 +1,6 @@
 package datadir_test
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -53,53 +52,4 @@ func wantEntries(t *testing.T, dir string, want int) {
 	if err != nil || len(entries) != want {
 		t.Errorf("%s has the entries %v, %v; want %d, because resolving creates nothing", dir, entries, err, want)
 	}
-}
-
-const (
-	flagAddress     = "127.0.0.1:1001"
-	variableAddress = "[::1]:1002"
-	fileAddress     = "127.0.0.1:1003"
-)
-
-func found() (datadir.Runtime, error)   { return datadir.Runtime{Address: fileAddress}, nil }
-func missing() (datadir.Runtime, error) { return datadir.Runtime{}, datadir.ErrNoRuntimeFile }
-
-func TestResolveAddress(t *testing.T) {
-	tests := []struct {
-		name, flag, variable string
-		readRuntime          func() (datadir.Runtime, error)
-		want                 string
-		wantSource           datadir.AddressSource
-	}{
-		{"flag", flagAddress, variableAddress, found, flagAddress, datadir.SourceFlag},
-		{"environment", "", variableAddress, found, variableAddress, datadir.SourceEnvironment},
-		{"runtime file", "", "", found, fileAddress, datadir.SourceRuntimeFile},
-		{"default", "", "", missing, "127.0.0.1:4310", datadir.SourceDefault},
-	}
-	t.Run("should_prefer_flag_then_environment_then_runtime_file_then_default_when_address_is_resolved", func(t *testing.T) {
-		for _, test := range tests {
-			t.Run(test.name, func(t *testing.T) {
-				got, source, err := datadir.ResolveAddressFrom(test.flag, test.variable, test.readRuntime)
-				if err != nil || got != test.want || source != test.wantSource {
-					t.Errorf("address = %q from %q, %v; want %q from %q", got, source, err, test.want, test.wantSource)
-				}
-			})
-		}
-	})
-}
-
-func TestResolveAddressRefuses(t *testing.T) {
-	t.Run("should_return_error_when_a_given_address_is_not_host_and_port", func(t *testing.T) {
-		for _, bad := range []string{
-			"127.0.0.1", ":1001", "127.0.0.1:", "127.0.0.1:0", "127.0.0.1:65536", "127.0.0.1:http",
-			"http://127.0.0.1:1001", "::1:1001", " ",
-		} {
-			if got, _, err := datadir.ResolveAddressFrom(bad, variableAddress, found); !errors.Is(err, datadir.ErrBadAddress) {
-				t.Errorf("flag %q: address = %q, error = %v; want ErrBadAddress", bad, got, err)
-			}
-			if got, _, err := datadir.ResolveAddressFrom("", bad, found); !errors.Is(err, datadir.ErrBadAddress) {
-				t.Errorf("variable %q: address = %q, error = %v; want ErrBadAddress", bad, got, err)
-			}
-		}
-	})
 }

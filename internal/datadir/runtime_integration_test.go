@@ -57,7 +57,7 @@ func TestWriteRuntime(t *testing.T) {
 		if beforeErr != nil || afterErr != nil || os.SameFile(before, after) {
 			t.Errorf("the file was written in place (%v, %v), want a new one", beforeErr, afterErr)
 		}
-		wantAddress(t, path, address, datadir.SourceRuntimeFile)
+		wantAddress(t, path, address)
 	})
 }
 
@@ -72,10 +72,16 @@ func TestWriteRuntimeFails(t *testing.T) {
 		wantNames(t, path, "runtime.json", "signalbox.lock")
 	})
 
-	t.Run("should_write_nothing_when_the_address_has_no_bound_port", func(t *testing.T) {
+	t.Run("should_write_nothing_when_the_address_is_not_host_and_port", func(t *testing.T) {
 		path := filepath.Join(homeguard.New(t), "signalbox")
-		if err := openDir(t, path).WriteRuntime("127.0.0.1:0"); !errors.Is(err, datadir.ErrBadAddress) {
-			t.Errorf("error = %v, want ErrBadAddress", err)
+		dir := openDir(t, path)
+		for _, bad := range []string{
+			"127.0.0.1", ":1001", "127.0.0.1:", "127.0.0.1:0", "127.0.0.1:65536", "127.0.0.1:http",
+			"http://127.0.0.1:1001", "::1:1001", " ", "",
+		} {
+			if err := dir.WriteRuntime(bad); !errors.Is(err, datadir.ErrBadAddress) {
+				t.Errorf("WriteRuntime(%q): error = %v, want ErrBadAddress", bad, err)
+			}
 		}
 		wantNames(t, path, "signalbox.lock")
 	})
@@ -130,26 +136,11 @@ func TestStaleRuntimeFile(t *testing.T) {
 		dir := openDir(t, path)
 		wantNames(t, path, "keep", "signalbox.lock")
 		writeRuntime(t, dir, address)
-		wantAddress(t, path, address, datadir.SourceRuntimeFile)
+		wantAddress(t, path, address)
 	})
 }
 
 func TestReadRuntime(t *testing.T) {
-	t.Run("should_resolve_address_from_runtime_file_when_no_flag_or_env_is_set", func(t *testing.T) {
-		path := filepath.Join(homeguard.New(t), "signalbox")
-		writeRuntime(t, openDir(t, path), address)
-		wantAddress(t, path, address, datadir.SourceRuntimeFile)
-
-		t.Setenv(datadir.AddressVariable, "127.0.0.1:49153")
-		wantAddress(t, path, "127.0.0.1:49153", datadir.SourceEnvironment)
-		if got, err := datadir.ReadRuntime(path); err != nil || got.Address != address {
-			t.Errorf("ReadRuntime = %+v, %v; want the address of the file, whatever the variable says", got, err)
-		}
-		if got, source, err := datadir.ResolveAddress("127.0.0.1:1", path); got != "127.0.0.1:1" || source != datadir.SourceFlag {
-			t.Errorf("address = %q from %q, %v; want the one of the flag", got, source, err)
-		}
-	})
-
 	t.Run("should_ignore_members_when_the_reader_does_not_know_them", func(t *testing.T) {
 		path := homeguard.New(t)
 		write(t, filepath.Join(path, "runtime.json"),
@@ -175,7 +166,7 @@ var malformed = map[string]string{
 }
 
 func TestMalformedRuntimeFile(t *testing.T) {
-	t.Run("should_fall_back_to_default_address_when_runtime_file_is_malformed", func(t *testing.T) {
+	t.Run("should_report_no_runtime_file_when_it_is_malformed", func(t *testing.T) {
 		for name, content := range malformed {
 			t.Run(name, func(t *testing.T) {
 				path := homeguard.New(t)
@@ -192,11 +183,10 @@ func TestMalformedRuntimeFile(t *testing.T) {
 	})
 }
 
-func wantAddress(t *testing.T, dir, want string, wantSource datadir.AddressSource) {
+func wantAddress(t *testing.T, dir, want string) {
 	t.Helper()
-	got, source, err := datadir.ResolveAddress("", dir)
-	if err != nil || got != want || source != wantSource {
-		t.Errorf("address = %q from %q, %v; want %q from %q", got, source, err, want, wantSource)
+	if got, err := datadir.ReadRuntime(dir); err != nil || got.Address != want {
+		t.Errorf("ReadRuntime = %+v, %v; want the address %s", got, err, want)
 	}
 }
 
@@ -206,5 +196,4 @@ func wantNoRuntimeFile(t *testing.T, dir string) {
 	if !errors.Is(err, datadir.ErrNoRuntimeFile) || got != (datadir.Runtime{}) {
 		t.Errorf("ReadRuntime = %+v, %v; want ErrNoRuntimeFile", got, err)
 	}
-	wantAddress(t, dir, "127.0.0.1:4310", datadir.SourceDefault)
 }

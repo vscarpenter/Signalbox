@@ -17,11 +17,10 @@ import (
 //   - HOME is the directory "home" in it, which exists and is empty.
 //   - SIGNALBOX_HOME is "signalbox" in it, which does not exist. Set the
 //     variable to "" to try the default below HOME.
-//   - SIGNALBOX_ADDR is not set.
 //   - datadir.Resolve and datadir.Open return an error for any path outside of
 //     it, before they touch the disk, and the test fails.
 //
-// A program that the test starts inherits the three variables and not the check.
+// A program that the test starts inherits the two variables and not the check.
 // A parallel test cannot call New, because the variables belong to the process.
 func New(t testing.TB) string {
 	t.Helper()
@@ -37,7 +36,6 @@ func New(t testing.TB) string {
 	}
 	t.Setenv("HOME", home)
 	t.Setenv(datadir.HomeVariable, filepath.Join(root, "signalbox"))
-	t.Setenv(datadir.AddressVariable, "")
 	t.Cleanup(datadir.SetPathGuard(func(path string) error {
 		local, err := filepath.Rel(root, realPath(path))
 		if err == nil && filepath.IsLocal(local) {
