@@ -378,6 +378,7 @@ func TestOriginCheckAndPaths(t *testing.T) {
 			"/", "/index.html", "/assets/x.js", "/apis", "/apiv1/meta", "/x/api/v1/meta", // paths of the page
 			"/API/v1/meta", "/Api/v1/meta", "/api;x/v1/meta", "/api%00/v1/meta", "/api%252Fv1/meta", "/api%5Cv1/meta", "/api.",
 			"http:api/v1/meta", // no slash, so net/http gives it an empty path
+			`/x%2Fy/../api/"`,  // net/http encodes it anew because of the quote, and the router gets /x/y/../api/%22
 		} {
 			for _, change := range []func(*http.Request){foreign, with("Sec-Fetch-Site", "cross-site")} {
 				answer := g.ask("GET", target, change)
