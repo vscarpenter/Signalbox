@@ -17,10 +17,12 @@ import (
 
 // A DamagedError says that the content of the database at Path is broken. The
 // daemon does not start then, and it moves and repairs nothing: an empty
-// database in its place would have no freeze and no pause.
+// database in its place would have no freeze and no pause. Only SQLite can have
+// changed the files, if Undone is true.
 type DamagedError struct {
 	Path   string
 	Reason string // one line from SQLite or from this package
+	Undone bool   // SQLite tried to undo an unfinished write before the check
 	Backup string // the path of the newest finished backup, or "" if none was found
 	Err    error  // why the backups cannot be listed, or nil
 }
@@ -32,45 +34,83 @@ func (e *DamagedError) Error() string {
 	} else if e.Backup == "" {
 		backup = "There is no backup in " + filepath.Join(filepath.Dir(e.Path), "backups")
 	}
-	return fmt.Sprintf("%s is damaged (%s); signalbox has not changed it. %s", e.Path, e.Reason, backup)
+	return fmt.Sprintf("%s is damaged (%s); %s. %s", e.Path, e.Reason, whatChanged(e.Undone), backup)
 }
 
 func (e *DamagedError) Unwrap() error { return e.Err }
 
+// whatChanged says what the check has done to the files. It does not compare
+// them, so after an undo it says only what SQLite can have done.
+func whatChanged(undone bool) string {
+	if undone {
+		return "SQLite first tried to undo an unfinished write in it, which can have changed signalbox.db " +
+			"and signalbox.db-wal and removed signalbox.db-journal"
+	}
+	return "signalbox has not changed it"
+}
+
 // checkContent returns a *DamagedError if the content of the database is broken,
 // and another error if SQLite cannot tell. A database that is missing or empty
-// is in order, unless a log with content is beside it.
+// is in order, unless checkSideFiles refuses what is beside it.
 //
-// It changes no byte of the database and of its log, with one exception: SQLite
-// first undoes a write that a crash cut off.
+// It changes no byte of the database, its log and its journal, with one
+// exception: if a journal with content is there, SQLite first undoes a write that
+// a crash cut off, and moves the log into the database. Both errors say so. A
+// journal of another file damages or empties the database then, and the check
+// does not find each such case.
 func checkContent(ctx context.Context, path string) error {
-	reason, err := findDamage(ctx, path)
+	reason, undone, err := findDamage(ctx, path)
 	if err != nil {
-		return fmt.Errorf("%s cannot be checked (%w); signalbox has not changed it", path, err)
+		return fmt.Errorf("%s cannot be checked (%w); %s", path, err, whatChanged(undone))
 	}
 	if reason == "" {
 		return nil
 	}
 	backup, err := newestBackup(filepath.Dir(path))
-	return &DamagedError{Path: path, Reason: reason, Backup: backup, Err: err}
+	return &DamagedError{Path: path, Reason: reason, Undone: undone, Backup: backup, Err: err}
 }
 
-// findDamage returns what is broken in the database, or "" if nothing is.
-func findDamage(ctx context.Context, path string) (reason string, err error) {
-	err = checkLog(path)
-	if errors.Is(err, errLogAlone) {
-		return err.Error(), nil
+// errJournalAlone says what a person does with a journal that has lost its
+// database.
+var errJournalAlone = errors.New("it is missing, but signalbox.db-journal has content: " +
+	"put signalbox.db back, or move that journal away before a backup takes its place")
+
+// checkSideFiles refuses a log or a journal with content that has lost its
+// database. A database that was only moved can need its journal to be whole, and
+// SQLite would delete it. Beside an empty database a journal is in order: a kill
+// of the first start leaves that.
+func checkSideFiles(path string) error {
+	if err := checkLog(path); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	journal, err := fileSize(path + "-journal")
+	if journal > 0 {
+		return errJournalAlone
+	}
+	return err
+}
+
+// findDamage returns what is broken in the database, or "" if nothing is. undone
+// reports whether SQLite has tried to undo a write.
+func findDamage(ctx context.Context, path string) (reason string, undone bool, err error) {
+	err = checkSideFiles(path)
+	if errors.Is(err, errLogAlone) || errors.Is(err, errJournalAlone) {
+		return err.Error(), false, nil
 	}
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	size, err := fileSize(path)
 	if err != nil || size == 0 {
-		return "", err
+		return "", false, err
 	}
 
 	journal, err := fileSize(path + "-journal")
-	if journal > 0 {
+	undone = journal > 0
+	if undone {
 		_, err = ask(ctx, undoDSN(path), "user_version")
 	}
 	answer := ""
@@ -78,17 +118,12 @@ func findDamage(ctx context.Context, path string) (reason string, err error) {
 		answer, err = ask(ctx, checkDSN(path), "user_version", "quick_check(1)")
 	}
 	if saysDamaged(err) {
-		answer = err.Error()
-	} else if err != nil {
-		return "", err
+		return err.Error(), undone, nil
 	}
 	if answer == "ok" {
-		return "", nil
+		answer = ""
 	}
-	if journal > 0 {
-		answer += ", after SQLite had read " + filepath.Base(path) + "-journal"
-	}
-	return answer, nil
+	return answer, undone, err
 }
 
 // undoDSN names the database for a connection that finds a rollback journal. A

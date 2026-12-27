@@ -50,7 +50,9 @@ type Store struct {
 // When a check fails, errors.As finds the cause: a *private.RefusedError for a
 // file or a directory that others can use, a *WALError for a file system that
 // SQLite cannot work on, a *DamagedError for a database with broken content, and
-// a *PragmaError for a setting that did not hold. No row has changed then.
+// a *PragmaError for a setting that did not hold. No committed row has changed
+// then, unless a journal of another file was beside the database: SQLite writes
+// it into the database, and the DamagedError says so.
 func Open(ctx context.Context, dir string) (*Store, error) {
 	return systemEnvironment().open(ctx, dir)
 }
