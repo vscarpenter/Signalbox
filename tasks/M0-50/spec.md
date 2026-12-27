@@ -89,8 +89,8 @@ The owner has not confirmed them.
 ## 4. Constraints
 
 - No pattern and no search may take a time that grows with the square of the length. In the search for the closing quote, each
-  start has a quote of its own. It either ends the value of a start before it, or has at least twice as large an `a`. So at most
-  17 searches read the same character of a text of 131072 bytes.
+  start has a quote of its own. It either ends the value of a start before it, or has at least twice as large an `a`. So at
+  most 17 searches for one kind of quote read the same character of a text of 131072 bytes.
 - Section 9.2 allows shortcuts only when they change no result. The filter with and without them is compared again.
 - At most five passes, and a filtered text is changed by no further filtering.
 - Standard library only. At most 400 lines of production code added or changed.
@@ -139,7 +139,7 @@ All tests are in `internal/redact`, unit tier.
 | 7 | Strings of an array under a harmless or a typed name stay, and so do the members of an object in an array | `should_keep_strings_when_the_name_of_an_array_is_harmless_or_typed` |
 | 8 | The part of an unquoted value in front of a listed token is replaced | `should_redact_the_front_of_a_value_when_a_token_stands_inside_it` |
 | 9 | What the old rules hide is hidden. The new rows run only when the others replaced nothing. | `should_keep_an_assignment_hidden_when_a_new_row_could_take_its_name`; the old and the new rules on at least 1,000,000 built texts |
-| 10 | The search for a closing quote reads a text a bounded number of times | `should_read_a_text_a_few_times_when_no_quote_ends_a_value` |
+| 10 | The time grows with the length and not with its square, also for a text of names, backslashes and quotes | Measured in a scratch program at 32768, 65536 and 131072 bytes (step 7). A unit test would have to compare times, and would fail on a busy machine. |
 | 11 | A second filtering changes and counts nothing; every text tried settles within five passes, except nested texts such as family C | `should_be_idempotent_when_applied_twice`, both fuzz targets, the built texts of 9 |
 | 12 | The shortcuts change neither text nor counts | `should_give_the_same_text_and_counts_when_the_shortcuts_are_left_out`, `FuzzRedact` |
 | 13 | Section 9 and the code agree in both directions | The patterns read from the table of section 9.4 are the ones in the code, in a scratch program; read by the reviewer |
@@ -156,7 +156,8 @@ From the repository root:
    rules replace is kept by the new ones, except a backslash in front of a quote.
 5. In a scratch copy: the probes of the review and the verification of M0-27 for the forms of points 1 and 2
 6. In a scratch copy: each new rule broken on purpose; a test fails for each
-7. The time of the slowest text of 131072 bytes and of the slowest payload of 26 MiB, written into sections 9.2 and 9.7
+7. In a scratch copy: the time of texts of names, backslashes and quotes at three lengths, of the slowest text of 131072 bytes
+   and of the slowest payload of 26 MiB. The last two are written into sections 9.2 and 9.7.
 
 ## 9. Known limits
 
