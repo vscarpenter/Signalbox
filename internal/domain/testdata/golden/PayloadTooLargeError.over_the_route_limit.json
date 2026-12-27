@@ -1,0 +1,5 @@
+{
+  "error": "PAYLOAD_TOO_LARGE",
+  "message": "One sentence that tells a person what went wrong.",
+  "limitBytes": 65536
+}

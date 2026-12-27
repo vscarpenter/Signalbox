@@ -84,7 +84,20 @@ Never delete, skip or weaken a test to get a pass, and never run a flaky test ag
 ## Golden files
 
 A golden file is written by the Go test that reads it, and only when that test runs with the `-update` flag. A
-change to one needs a reason in the pull request. No test has a golden file yet.
+change to one needs a reason in the pull request.
+
+`internal/domain/testdata/golden` holds the JSON of the wire types, one file for each sample in the registry of
+`internal/domain`. The tests of the TypeScript code are to read the same files. After a change of a type or a sample,
+write them again and read the difference:
+
+```sh
+go test ./internal/domain/ -update
+git diff internal/domain/testdata/golden
+```
+
+`-update` deletes no file. When a type or a sample goes, a test names the file that is left over; remove it by hand.
+These tests are in the unit tier although they read the files of their package, and the test of the comparison itself
+writes to a temporary directory.
 
 ## Coverage
 

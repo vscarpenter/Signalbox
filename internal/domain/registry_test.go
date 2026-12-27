@@ -16,15 +16,42 @@ import (
 var typesOffWire = map[string]string{
 	"IDGenerator":   "makes ids",
 	"ValueError":    "a Go error; a response tells of it in a type of its own",
+	"StreamEvent":   "its name is in the event line and its data in the data line, so it is no JSON value itself",
+	"StreamData":    "the interface of the types that a StreamEvent carries",
 	"WireRegistry":  "describes the wire types",
 	"WirePrimitive": "describes the wire types",
 	"WireEnum":      "describes the wire types",
 	"WireStruct":    "describes the wire types",
 }
 
+const (
+	inEventLine = "stands in the event line of the stream and never in JSON"
+	typeMissing = "has members of its own, and the type with them does not exist yet"
+)
+
 // valuesNotInJSON are the enum values that no golden file can show, each with
-// the reason.
-var valuesNotInJSON = map[string]string{}
+// the reason. An entry has to go when a golden file shows its value.
+var valuesNotInJSON = map[string]string{
+	"StreamEventName snapshot":            inEventLine,
+	"StreamEventName repo":                inEventLine,
+	"StreamEventName repo_health":         inEventLine,
+	"StreamEventName task":                inEventLine,
+	"StreamEventName escalation":          inEventLine,
+	"StreamEventName timeline_event":      inEventLine,
+	"StreamEventName freeze":              inEventLine,
+	"StreamEventName metrics":             inEventLine,
+	"StreamEventName keep_alive":          inEventLine,
+	"ErrorCode VALIDATION_FAILED":         typeMissing,
+	"ErrorCode HEAD_SHA_MISMATCH":         typeMissing,
+	"ErrorCode ESCALATION_NOT_OPEN":       typeMissing,
+	"ErrorCode ESCALATION_NOT_RESOLVABLE": typeMissing,
+	"ErrorCode MERGE_GATE_BLOCKED":        typeMissing,
+	"ErrorCode SCOPE_FROZEN":              typeMissing,
+	"ErrorCode CONTROL_SEQUENCE_STALE":    typeMissing,
+	"ErrorCode ACTION_NOT_SUPPORTED":      typeMissing,
+	"ErrorCode PRECONDITION_REFUSED":      typeMissing,
+	"ErrorCode REPO_NOT_REGISTERED":       typeMissing,
+}
 
 // The bad inputs of the checks are built from these types.
 type (

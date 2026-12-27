@@ -1,9 +1,11 @@
 package domain
 
+import "strings"
+
 // The samples show the forms of the wire types, and the golden files are their
 // JSON. Together they show every nullable member as null and with a value, and
-// every enum value that can be in JSON. Their texts are examples: they fix no
-// wording, and no daemon sends these values.
+// every enum value except those that registry_test.go lists with a reason. Their
+// texts are examples: they fix no wording, and no daemon sends these values.
 
 const (
 	attachedTaskID  TaskID = "task_01a2b302-75f4-7000-ad26-1b95a68b93d3"
@@ -117,6 +119,37 @@ func costSamples() map[string]Cost {
 func tokenCountsSamples() map[string]TokenCounts {
 	return map[string]TokenCounts{
 		"each_class": {Input: 48210, Output: 9120, CacheRead: 512400, CacheWrite: 30800},
+	}
+}
+
+func keepAliveSamples() map[string]KeepAlive {
+	return map[string]KeepAlive{"sent": {ServerTime: sampleServerTime}}
+}
+
+const sampleErrorMessage = "One sentence that tells a person what went wrong."
+
+// errorEnvelopeSamples has one sample for each code without members of its own.
+func errorEnvelopeSamples() map[string]ErrorEnvelope {
+	codes := []ErrorCode{
+		ErrorCodeInvalidJSON, ErrorCodeUnauthenticated, ErrorCodeForbidden, ErrorCodeForbiddenOrigin,
+		ErrorCodeHostNotAllowed, ErrorCodeLocalSocketOnly, ErrorCodeNotFound, ErrorCodeMethodNotAllowed,
+		ErrorCodeWaiterAttached, ErrorCodeSimulateMode, ErrorCodeIdempotencyKeyReused,
+		ErrorCodeUnsupportedMediaType, ErrorCodeInternalError, ErrorCodeShuttingDown, ErrorCodeHeadUnreadable,
+	}
+	samples := map[string]ErrorEnvelope{}
+	for _, code := range codes {
+		samples[strings.ToLower(string(code))] = ErrorEnvelope{Error: code, Message: sampleErrorMessage}
+	}
+	return samples
+}
+
+func payloadTooLargeErrorSamples() map[string]PayloadTooLargeError {
+	return map[string]PayloadTooLargeError{
+		"over_the_route_limit": {
+			Error:      ErrorCodePayloadTooLarge,
+			Message:    sampleErrorMessage,
+			LimitBytes: 64 << 10,
+		},
 	}
 }
 
