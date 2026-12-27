@@ -225,6 +225,12 @@ text in this file looks like a secret. "Value" is a value of ten letters and dig
    counts. Suggestion: name it in section 9.2, no change to the code. The 2.1 s that section 9.2 has as the slowest text
    found needs this shortcut.
 
+5. **Two more forms that section 9.8 does not name** (found by the verification). The code follows the table in both cases.
+   - After a name in small letters, an unquoted value of 6 or 7 characters with a digit stays. Section 9.8 says that only
+     values under 6 characters stay, and the table asks for 8 here.
+   - An unquoted value after a name in small letters that has a listed token inside it: the pass replaces the token first,
+     and the part in front of the marker stays. An example is ten characters, a slash and an `sk-` key.
+
 Not findings of the review, and for M0-50 to look at as well: the prefixes `ABIA` and `ACCA` (see "The patterns against the
 documents of the issuers"), and the 2.1 s that section 9.7 has for the slowest payload of 26 MiB. Here it took up to 2.7 s,
 while other tasks used the machine. M2-39 sets a time limit from that number.
