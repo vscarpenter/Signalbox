@@ -113,8 +113,9 @@ From the repository root:
 ## 10. Follow-up task M1-51: start, wait, limit
 
 M1-51 brings back `run.go`, `wait.go`, `pool.go`, `backoff.go` and their tests. Its branch starts at the last commit of
-this one and reverts the commit that removed them. This section is its part of the spec. The review read it at `5ac47f0`;
-the rows about the kill, the group and `waitid`, and choice 6, changed after that, and the verification read them. It uses
+this one and reverts the commit that removed them. This section is its part of the spec. The review read it at `5ac47f0`.
+These rows changed after that: Kill, The group and `WaitDelay`; `setsid`, the failing `waitid`, the stopped child and macOS
+among the edge cases; choice 6. The verification read them, and once more what changed because of it. The section uses
 the numbers of the sections above.
 
 ### Inputs and outputs
@@ -135,7 +136,7 @@ M1-15, M1-16 and M1-22 are the first callers.
 |---|---|
 | Arguments | `Args` goes to the program as it is. No shell, and nothing splits a string. |
 | Deadline | `Timeout`, counted from the call of `Run` or `Pool.Run`, so waiting for a place counts. An earlier deadline of `ctx` wins. |
-| Kill | The child leads a process group of its own (`Setpgid`). At the deadline, on cancel and when an output passes its cap, the child and then its group get SIGKILL, unless the end of the child was seen before. So this kill cannot hit another process that got the id later. The group does not wait for the end of the child here: a process of the group that traces the child holds back the report of its end. |
+| Kill | The child leads a process group of its own (`Setpgid`). At the deadline, on cancel and when an output passes its cap, the child and then its group get SIGKILL, unless the end of the child was seen before (and see "`waitid` fails"). So this kill cannot hit another process that got the id later. The group does not wait for the end of the child here: a process of the group that traces the child holds back the report of its end. |
 | The group | It gets SIGKILL, once more after a kill of the child, as soon as the child has ended, whether it was killed or ended by itself, and before the child is collected: `waitid` with `WNOWAIT` waits for the end and leaves the child as it is. Until it is collected, the system gives its id to no other process or group. So nothing that stays in the group outlives the call or holds an output open, and the kill hits nobody else. |
 | `WaitDelay` | 2 s, counted from the kill of the group. It is a read deadline on the two output pipes and not the field of `exec.Cmd` with that name. With the field, `Cmd.Wait` does not say that an output was cut when the child also failed, and choice 6 has to know it. |
 | Standard input | The null device. |
@@ -161,11 +162,11 @@ M1-15, M1-16 and M1-22 are the first callers.
 | `ctx` has ended before the call | Timed out or canceled; nothing starts |
 | A place and the deadline arrive together | Timed out; nothing starts |
 | The child changes its group | It is killed all the same, by its own process id |
-| A grandchild calls `setsid` | It leaves the group and survives the kill. It cannot block the caller: after `WaitDelay` the pipes are closed. Known limit: ending such a process needs a control group or a sandbox. |
+| A grandchild calls `setsid` | It leaves the group and survives the kill. It cannot block the caller by an open output: after `WaitDelay` the pipes are closed. Known limits: ending such a process needs a control group or a sandbox. And if it traces the child, it holds back the report of the child's end, and `Run` waits until it ends. |
 | The child does not end on SIGKILL (blocked inside the kernel, such as on a dead disk) | Known limit: `Run` waits for it, and its place stays taken. The other pools go on. |
 | The daemon itself is killed | Known limit: a running child goes on until it ends by itself. |
 | The group is empty when it is killed | The child has ended but is not collected yet, so the id is still taken and the kill ends nobody. |
-| `waitid` fails | The system then has no such child any more, and its id may belong to somebody else. So the group gets no kill, and `Cmd.Wait` decides about the call. It should not happen: nothing else in the daemon collects a child. |
+| `waitid` fails | The system then has no such child any more, and its id may belong to somebody else. So the group gets no kill from then on, at a later deadline either. The child itself still gets one then, through `os.Process`, which knows whether the child was collected. `Cmd.Wait` decides about the call. It should not happen: nothing else in the daemon collects a child. |
 | The child is stopped, as by SIGSTOP | It has not ended. The call goes on until it does, or until the deadline. |
 | macOS lets `waitid` return for a child that was only stopped | macOS 10.12 did so (Go issue 19314). The answer names the reason, and the wrapper asks again after 100 ms. This part is built and vetted for macOS and never ran there. |
 | A zero byte in an argument or a value | Not started |
@@ -178,7 +179,7 @@ a child gets no other variable, except in T8 and in the one test that runs git.
 
 | # | Criterion | Tests |
 |---|---|---|
-| 1 | A call that runs past its deadline returns a timeout error within the deadline plus 2 s, and no process of its group remains | T3 `should_kill_process_group_when_deadline_passes` (integration), also on cancel; T4 `should_return_within_deadline_plus_wait_delay_when_grandchild_holds_stdout_open` (integration), with a grandchild that left the group, at the deadline and after the child has ended by itself, with exit code 0 and with another; `should_time_out_when_only_the_spec_has_a_deadline` (integration); `should_kill_a_leftover_grandchild_when_the_child_has_ended` (integration), with and without the output in its hands; `should_kill_the_group_when_the_child_is_not_collected_yet`, `should_kill_the_group_twice_when_the_deadline_passes`, `should_report_the_child_when_the_caller_cancels_after_its_end`, `should_go_on_until_the_deadline_when_the_child_stops` and `should_leave_no_descriptor_open_when_calls_have_ended` (integration); `should_return_an_error_when_the_process_is_no_child` (unit). The helper processes ignore SIGTERM, so only a SIGKILL ends them. |
+| 1 | A call that runs past its deadline returns a timeout error within the deadline plus 2 s, and no process of its group remains | T3 `should_kill_process_group_when_deadline_passes` (integration), also on cancel; T4 `should_return_within_deadline_plus_wait_delay_when_grandchild_holds_stdout_open` (integration), with a grandchild that left the group, at the deadline and after the child has ended by itself, with exit code 0 and with another; `should_time_out_when_only_the_spec_has_a_deadline` (integration); `should_kill_a_leftover_grandchild_when_the_child_has_ended` (integration), with and without the output in its hands; `should_kill_the_group_when_the_child_is_not_collected_yet`, `should_kill_the_group_twice_when_the_deadline_passes`, `should_kill_only_the_child_when_waitid_has_failed`, `should_kill_nothing_when_the_child_is_already_collected`, `should_report_the_child_when_the_caller_cancels_after_its_end`, `should_go_on_until_the_deadline_when_the_child_stops` and `should_leave_no_descriptor_open_when_calls_have_ended` (integration); `should_return_an_error_when_the_process_is_no_child` (unit). The helper processes ignore SIGTERM, so only a SIGKILL ends them. |
 | 2 | Output past a cap sets the flag, keeps the bytes up to the cap and ends the group; memory stays bounded by the cap | T5 `should_return_truncated_flag_when_output_exceeds_cap` (integration), for each output, with a child that never stops writing; `should_return_whole_output_when_it_fills_the_cap_exactly` (integration); `should_kill_the_child_when_output_exceeds_cap_and_it_runs_on` (integration), for each output; `should_return_the_output_when_the_cap_is_the_largest_number` (integration) |
 | 3 | No variable outside the list reaches a child; no error holds output or an environment value | T6 `should_pass_only_allow_listed_variables_when_parent_environment_has_secrets` (integration), for each tool; `should_return_exit_code_and_output_when_child_fails` (integration) |
 | 4 | A child reads end of input at once and starts with the default SIGPIPE action | T7 `should_give_end_of_input_when_child_reads_stdin` (integration); T8 `should_end_child_by_sigpipe_when_its_reader_closes` (integration) |
