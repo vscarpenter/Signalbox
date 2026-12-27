@@ -11,9 +11,10 @@ import (
 
 // route is one row of the route table.
 type route struct {
-	method  string
-	path    string // a clean path under /api/v1, with a wildcard such as {id} for each parameter
-	handler http.HandlerFunc
+	method    string
+	path      string // a clean path under /api/v1, with a wildcard such as {id} for each parameter
+	bodyLimit int64  // the largest body in bytes
+	handler   http.HandlerFunc
 }
 
 func (r route) pattern() string { return r.method + " " + r.path }

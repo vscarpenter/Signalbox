@@ -224,7 +224,7 @@ func TestShutdownDeadline(t *testing.T) {
 		}
 		var steps record
 		s := testServer(t, Options{CloseLast: []func() error{func() error { steps.add("store closed"); return nil }}},
-			metaRow, route{method: "POST", path: "/api/v1/work", handler: work})
+			metaRow, route{method: "POST", path: "/api/v1/work", bodyLimit: 1 << 10, handler: work})
 		address := start(t, s)
 		idle := dialIdle(t, address)
 		io.WriteString(dial(t, address), openPost)
@@ -252,7 +252,7 @@ func TestShutdownDeadline(t *testing.T) {
 			_, err := io.ReadAll(r.Body)
 			read <- err
 		}
-		s := testServer(t, Options{}, route{method: "POST", path: "/api/v1/work", handler: work})
+		s := testServer(t, Options{}, route{method: "POST", path: "/api/v1/work", bodyLimit: 1 << 10, handler: work})
 		io.WriteString(dial(t, start(t, s)), openPost)
 		receive(t, entered, "the request")
 		if err := receive(t, inBackground(passedDeadline(), s), "Shutdown"); !errors.Is(err, context.DeadlineExceeded) {

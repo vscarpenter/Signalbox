@@ -9,8 +9,9 @@ import (
 
 // PanicReport describes a panic of a handler. It can hold secrets.
 type PanicReport struct {
-	Value any // what recover returned
-	Stack []byte
+	RequestID string
+	Value     any // what recover returned
+	Stack     []byte
 }
 
 // recoverPanics answers a panic with an envelope that says nothing about it, and
