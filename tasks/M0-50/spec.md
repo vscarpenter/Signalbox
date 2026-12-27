@@ -103,7 +103,7 @@ The owner has not confirmed them.
 | A backslash ends the text | An unquoted value in front of it is replaced. A value behind an opening quote without a closing one stays, as before. |
 | One to seven backslashes in front of each quote, also an even number | The value is replaced, the backslashes stay |
 | The outer string ends inside the value: a quote with fewer backslashes than the opening one | The value ends there |
-| Seven backslashes and a quote behind `TOKEN=` | The first row for assignments took the backslashes for a value. Now they belong to the quote, and the value behind it is replaced. |
+| Six or more backslashes and a quote behind `TOKEN=`, or between the quotes of the shell form | The older rows took the backslashes for a value, and the secret behind them stayed. Now they belong to the quote, and the value behind it is replaced. |
 | A Windows path or a regular expression in front of an assignment | A backslash in front of a name changes nothing. `\s` or `\b` behind a name is no quote. |
 | A text of nothing but backslashes and quotes, also behind a name | Time grows with the length, not with its square |
 | An array in an array; an object in an array | The name holds for the first; the members of the second have their own |

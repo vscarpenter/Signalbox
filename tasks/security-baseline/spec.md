@@ -631,7 +631,8 @@ the value begins behind such a quote and ends like this:
 - The backslashes in front of the quote that ends a value stay, except those that the value holds itself. If the value took
   them, the quote would change its meaning, and a JSON body in a shell string would no longer be JSON. For the same reason the
   row for shell assignments and flags leaves all backslashes in front of a quote behind its value, and the first two rows for
-  values in quotes leave one if their number is odd.
+  values in quotes leave one if their number is odd. If nothing but backslashes stands in front of the quote, there is no
+  value for these three rows.
 
 **Default.** The list repeats. After a pass that replaced something it runs again on the result, at most 5 times in all. The
 reason: a later pattern can take away a character that kept an earlier one from matching. With one pass, the earlier pattern
@@ -679,7 +680,7 @@ In a table cell `\|` stands for `|`. `{NAME}`, `{UPPER}` and `{QUOTE}` stand for
 | `bearer` | `(?i)\bbearer[ \t]+([A-Za-z0-9._~+/-]{20,}=*)` | The credential; the word stays |
 | `basic` | `(?i)\bbasic[ \t]+([A-Za-z0-9+/]{8,}={0,2})` | The credential, only if it decodes as base64 to UTF-8 text that holds a colon. The `=` characters at its end are cut off before it is decoded, so a wrong number of them does not save the value. |
 | `assignment` | ``(?:\b{UPPER}\|--{NAME})=([^\s"'`;&\|()<>$]{6,})`` | The value of a shell assignment or a flag, without the backslashes in front of a quote behind it |
-| `assignment` | ``\b{NAME}["']?[ \t]*(?::=\|=>\|=\|:)[ \t]*"([^"`$\r\n]{6,})"`` | The value in double quotes. If the number of backslashes in front of the closing quote is odd, the last one stays. |
+| `assignment` | ``\b{NAME}["']?[ \t]*(?::=\|=>\|=\|:)[ \t]*"([^"`$\r\n]{6,})"`` | The value in double quotes. If the number of backslashes in front of the closing quote is odd, the last one stays. Backslashes alone are no value. |
 | `assignment` | `\b{NAME}["']?[ \t]*(?::=\|=>\|=\|:)[ \t]*'([^'\r\n]{6,})'` | The value in single quotes, with the same rule for backslashes |
 | `assignment` | `\b{NAME}["']?[ \t]*(?::=\|=>\|=\|:)[ \t]*([A-Za-z0-9_+/=.~-]{8,})` | The value, only if it holds a digit and is followed by the end of the text, a space, a tab, a carriage return, a line feed or one of `, ; " ' } ] ) &` |
 | `assignment` | `\b{NAME}{QUOTE}?[ \t]*(?::=\|=>\|=\|:)[ \t]*{QUOTE}()` | What begins at group 1, up to the quote that section 9.3, "Quotes", says. Runs last. |
