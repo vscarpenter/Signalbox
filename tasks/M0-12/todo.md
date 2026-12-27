@@ -179,4 +179,4 @@ For the owner at gate M0-18. All defaults are in `lifecycle.md` section 12; thes
 
 ## Next action
 
-Verify the corrections against the findings, then merge the branch into `develop`. Give the entry for M0-13 above to that task before its draft is committed. After the merge M0-15 can start from `lifecycle.md` section 14.
+The final verification passed, and its four points are closed (section "After the final verification"): merge the branch into `develop`. The entry for M0-13 above goes to that task, whose draft was written in parallel: it is carried into the store spec before gate M0-18, or recorded there as open. After the merge M0-15 can start from `lifecycle.md` section 14.
