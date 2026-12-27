@@ -60,7 +60,7 @@ an error before anything on disk is touched.
 **The address.** `repo` and `status` will call `ReadRuntime` and no other source (section 2.5 of the area spec). Nothing
 in this task reads `SIGNALBOX_ADDR` or knows the default address. Point 46 of
 [`tasks/cross-review-2/todo.md`](../cross-review-2/todo.md), whether the function with the four sources is built although
-no V1 command calls it, goes with the follow-up. The owner has not struck it.
+no V1 command calls it, went with the follow-up. On 2026-12-27 the owner struck it, so there is no follow-up task.
 
 ## Beyond the area spec
 
@@ -123,7 +123,7 @@ says more, and the area spec is not changed. Nobody has confirmed these points.
 
 | Item | Task |
 |---|---|
-| The address from a flag, `SIGNALBOX_ADDR`, the runtime file or the default `127.0.0.1:4310`, with its source | The follow-up task named above |
+| The address from a flag, `SIGNALBOX_ADDR`, the runtime file or the default `127.0.0.1:4310`, with its source | Nobody: struck by the owner on 2026-12-27 |
 | The database file, its modes, the store handles, `wal-check.db`, the check of `backups/` and `shadow/` | M0-24 |
 | Backups | M0-25 |
 | `shadow/`, and its removal by the purge | M1-16, M2-62 |

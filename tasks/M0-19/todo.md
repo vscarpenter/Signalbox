@@ -48,7 +48,7 @@ one: M0-48, on the branch `ci/workflow-pins`. "Needs decision 3" has the reason.
 - [x] Project checks; self-review; staged diff inspected; commit
 - [x] Independent review: seven findings, all fixed, see "Review"
 - [x] The comparison with the dependency sheet removed in one commit, `cbbeaf6`, and its revert tried in a clone
-- [ ] The run on git 2.45.0: stopped, see "Needs decision"
+- [x] The run on git 2.45.0, see "Needs decision 2"
 - [x] The first hosted run: after the merge into `develop` and its push, see "Needs decision 1"
 
 ## Acceptance criteria
@@ -170,7 +170,8 @@ On `cbbeaf6`, all exit 0: `gofmt -l cmd internal tools` (prints nothing), `go ve
   check in `fresh-clone`.
 
 Not verified, because nothing ran on GitHub: that GitHub accepts the file, that the three jobs are green, which Go patch
-release they get, and where the image keeps Node. The integration tier has not run on git 2.45.0.
+release they get, and where the image keeps Node. Both the hosted run and the run on git 2.45.0 came later; see "Open
+decisions".
 
 `make adr-check` with the shell and the awk of the runner: the verifier ran it in an Ubuntu 24.04 image that was already
 on the machine, with dash 0.5.12 and mawk 1.3.4. It exits 0, and exits 2 for each of four faults.
@@ -255,10 +256,10 @@ has no failed and no skipped test and no warning. `actions/setup-go` gave Go 1.2
 2026-11-29. In `fresh-clone`, `node` and `npm` were not on the short path, so the job needed no stubs: the shell answered
 `node: command not found` and `npm: command not found`. The `pull_request` trigger has not run yet.
 
-The line of this task in the plan is `[~]` at most until decision 2 is settled. That opens M0-41. Gate M0-43 is a person's.
+Gate M0-43 is a person's.
 
-**Needs decision 2: a source for git 2.45.0.** The integration tier has to run once by hand on that version, the oldest the
-dependency sheet accepts:
+**Needs decision 2, answered: a source for git 2.45.0.** The integration tier had to run once by hand on that version, the
+oldest the dependency sheet accepts:
 
 ```sh
 go test -race -count=1 -tags=integration ./...
@@ -272,7 +273,21 @@ Nothing was downloaded or built. The choices:
 - (b) The run waits for M1-15, which needs the same answer.
 - (c) The sheet raises its oldest accepted version to one that can be tested.
 
-Until then, row 9 of section 17 of the foundation spec stays open.
+On 2026-12-27 the session asked: "May I download the git 2.45.0 source from the git project and build it in a temporary
+folder for the tests, and should I drop `SIGNALBOX_ADDR` from version 1?" The owner answered "Yes". So choice (a) holds, for
+this one version and for test runs. Nothing was installed, and the git of the system stays 2.56.1.
+
+- Source: `git-2.45.0.tar.xz` from the release directory of the git project on kernel.org. Its SHA-256 is
+  `0aac200bd06476e7df1ff026eb123c6827bc10fe69d2823b4bf2ebebe5953429`, as `sha256sums.asc` in the same directory says. The
+  signature was not checked, because the key is not on the machine. So the sum shows a whole download and not who made it.
+- Built with gcc and `-std=gnu17`, without curl, OpenSSL, expat, gettext, perl, python and Tcl, into a temporary folder.
+- `git version` answers `git version 2.45.0`.
+
+The run, by the orchestrating session on `develop` at `3292098`, on linux/amd64: the command above, in three parts side by
+side (`internal/proc`; the packages under `internal/testutil` and `internal/tools`; the rest). All three exit 0, with 15
+packages `ok`. A small script first on the `PATH` counted 418 calls of git and handed each to 2.45.0. Three packages name git
+in their tests: `internal/gitparse`, `internal/proc` and `internal/testutil/gitfix`. M1-15 tries the commands of the
+collectors on the same build.
 
 **Needs decision 3, closed: production code over the limit.** The review fixes brought it to 405 lines, and the limit is
 400. On 2026-12-27 the orchestrating session decided to use the split point of the card. The decision is the session's,
@@ -283,4 +298,4 @@ before anything is pushed. So no pushed state lacks the comparison.
 
 ## Next action
 
-None but decision 2, which waits for the owner. The owner can read the run on GitHub.
+None. The owner can read the run on GitHub.

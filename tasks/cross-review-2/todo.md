@@ -1487,7 +1487,8 @@ a verifier, and the letters in front name the group. No document was changed for
     well. The sheet does not say where ordinary system programs end and tools with a row begin. (for the owner, see
     "Open decisions")
 46. YF: After YF-2 no V1 command calls the four-step address function of M0-23. It is built and tested without a
-    caller unless the owner strikes it. (M0-23)
+    caller unless the owner strikes it. (M0-23) Answered on 2026-12-27: the owner struck the function and
+    `SIGNALBOX_ADDR`; see "Open decisions" in `tasks/M0-23/todo.md`.
 
 Not listed: 10 points of the verifiers that this round settled or that are about the run itself. One note was about
 scratch folders of the session. One sentence of section 16 of the security baseline lost a word that pointed at a

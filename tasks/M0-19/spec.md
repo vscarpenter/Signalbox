@@ -76,7 +76,8 @@ They differ from it in this one word, and the hand-over notes report that.
 **git 2.45.0 is not supplied by this task.** The card asks for one run of the integration tier on that version, from a
 source with a row in the dependency sheet. The row `git` has the install profile `system-tool`: the system's package
 manager, which has 2.56.1 here. No row names a source for 2.45.0. So the step stops with a Needs decision note in
-`todo.md`, and row 9 of section 17 of the foundation spec stays open. The task downloads and builds no git.
+`todo.md`, and row 9 of section 17 of the foundation spec stays open. The task downloads and builds no git. Since then the
+owner has allowed a source, and the session has made the run: decision 2 in `todo.md`.
 
 **The comparison with the dependency sheet is a follow-up task.** With it the production code came to 405 lines, over the
 limit of 400. So the orchestrating session used the split point that the plan sets for this task. The follow-up brings the
