@@ -103,6 +103,8 @@ func TestShellStrings(t *testing.T) {
 		}
 		// Without a closing quote the value ends in front of the last apostrophe.
 		checkText(t, front+`it'\''s abcdef'\''gh`, front+Marker+`'\''gh`, map[Kind]int{KindAssignment: 1})
+		// Between escaped quotes the first of these quotes ends a string around the value.
+		checkText(t, token+`=\'abcdef'\''ghijkl\'`, token+`=\'`+Marker+`'\''ghijkl\'`, map[Kind]int{KindAssignment: 1})
 		// These four characters are an opening quote here, and then a closing one.
 		front := `bash -c 'export X_` + strings.ToUpper(token) + `='\''`
 		checkText(t, front+`abcdef'\''; make 'x'`, front+Marker+`'\''; make 'x'`, map[Kind]int{KindAssignment: 1})
@@ -200,7 +202,7 @@ func TestEscapedQuotesThatStay(t *testing.T) {
 		texts := []string{
 			// The end of a text, and values that are too short.
 			token + `\`, token + `=\`, token + `=\"`, token + `=\"\`, token + `=\"abcdef`, token + `=\"abcdef\`, token + "=\\\"abcdef\n\\\"",
-			token + "=\\\"abcdef\r\\\"", token + "='ab\\'cdef\n'", token + "='ab\\'cdef\r'", token + `=\"éééé\"`,
+			token + "=\\\"abcdef\r\\\"", token + "='ab\\'cdef\n'", token + "='ab\\'cdef\r'", token + "='abcdef\r'", token + `=\"éééé\"`,
 			// A Windows path.
 			`cd C:\Users\demo\` + token + `\ && dir "C:\\` + token + `\\" && set out=\"some words\"`,
 			// Regular expressions.
