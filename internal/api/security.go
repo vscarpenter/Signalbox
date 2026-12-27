@@ -3,6 +3,7 @@ package api
 import (
 	"mime"
 	"net/http"
+	"net/url"
 	"path"
 	"slices"
 	"strconv"
@@ -101,8 +102,15 @@ func underAPI(r *http.Request) bool {
 	return spellsAPI(r.URL.Path, r.URL.EscapedPath())
 }
 
+// spellsAPI takes both forms of the path, because the router cleans the escaped
+// one and decodes it afterwards. To it, /x%2Fy/../api is /api. Decoded first, the
+// same path is /x/api.
 func spellsAPI(decoded, escaped string) bool {
-	for _, spelling := range []string{decoded, path.Clean(decoded)} {
+	routed, err := url.PathUnescape(path.Clean(escaped))
+	if err != nil {
+		return true // nobody can say what it names; net/http lets no such path through
+	}
+	for _, spelling := range []string{decoded, path.Clean(decoded), routed} {
 		if spelling == "/api" || strings.HasPrefix(spelling, apiCatchAll) {
 			return true
 		}
