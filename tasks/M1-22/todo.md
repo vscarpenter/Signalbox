@@ -45,7 +45,8 @@ Out of scope: section 5 of the spec names the owner of each item.
 - [x] Move the lists to M1-52 and the required checks to M1-53; run everything on what is left
 - [x] Verification of the three parts, by an agent that wrote none of them: three important findings and three nits
 - [x] The fixes of these findings
-- [ ] A look at the fixes, by an agent that wrote none of them
+- [x] Second verification: a look at the fixes, by an agent that wrote none of them. Two important findings and two nits
+- [x] The changes for these four, each on the branch that it belongs to
 - [ ] Merge into `develop`, directly followed by M1-52 and M1-53
 
 ## Acceptance criteria
@@ -112,6 +113,11 @@ For the verification, against the code before each fix, exit 1:
    want an Error of the kind "unreadable" with a method`. With it the exit code that M1-53 needs, against a stub that says
    0: `should_give_the_exit_code_to_the_reader_when_gh_has_ended`: `exit code = 0, <nil>; want 1`
 
+For the second verification, commit `a9fa50e` against the code before `2dea9ad`, exit 1: three rows of `TestCallSites`,
+among them `should_report_nothing_when_a_member_has_the_name_of_the_constant`: `call sites = ["a.go:5" "a.go:7" "a.go:9"
+"a.go:11"], want []`. The two rows for the constant as the key of a map passed, because they say what the fix has to
+leave alone.
+
 ## Green run
 
 The same commands with `-race`, exit 0:
@@ -121,7 +127,7 @@ The same commands with `-race`, exit 0:
    added with the code showed a mistake first: the host was lowered before its check, and the Kelvin sign became a `k`.
    The check comes first now. A test of a large answer wrote 8 MiB and took two seconds for each method; it now sets a
    small cap.
-3. After each fix of the review and of the verification: `ok` for all three packages, both tiers.
+3. After each fix of the review and of the two verifications: `ok` for all three packages, both tiers.
 
 ## Each rule broken in a copy
 
@@ -187,6 +193,26 @@ session decided how each finding is settled.
 In the rows of the scan where one file only brings the import, that file has another declaration now, one that is not
 reported itself. So each row still shows one rule, and no expected value of an earlier row changed.
 
+## Second verification
+
+An independent agent looked at the fixes on 2026-12-27, at `110b9b6`, `6d0b0eb` and `1a15de7`. All seven earlier points
+are fixed: the six above and the one that `tasks/M1-53/todo.md` calls its own finding. Four points were open, and the
+orchestrating session took all of them up:
+
+| Finding | Severity | Action | Evidence |
+|---|---|---|---|
+| W-1: the scan reports every identifier with the name of the constant. For git that is `Git`, so a health entry with a member `git` or a call of `gitfix.Fixture.Git` would fail the scan of M1-16 | important | fixed in `2dea9ad`: the constant counts only as the import names it | Red run above. The scan for git on the tree of M1-15, `215f330`, gave 22 places, 21 of them wrong. It gives one now, a real `proc.Find(proc.Git)`. |
+| W-2: an empty or short answer of a `gh` that failed is believed by the three lists | important | fixed in M1-52, with a sentence in section 6.1 of the area spec. Section 3 of `spec.md` here says that M1-52 needs the exit code too. | `tasks/M1-52/todo.md` |
+| W-3: three more forms get past the scan, and neither text names them | nit | named in `1319789`, in the comment of `CallSites` and in section 7 of `spec.md` | A row in `should_miss_...` for each. The pointer and the directory were tried with `go run`. |
+| W-4: two sentences in the notes of M1-53 are not right | nit | corrected in M1-53 | `tasks/M1-53/todo.md` |
+
+- The change that the verifier proposed for W-1 was not taken as it was. With it the scan no longer saw the constant as
+  the key of a map beside a dot import, as in `map[any]string{GitHubCLI: "x"}`, which it had seen before.
+  `should_report_the_line_when_the_constant_is_a_key_beside_a_dot_import` fails with that change. The price is a false
+  report for a member of that name that is set beside a dot import.
+- Eight rules of the new code were broken in a copy, one at a time, and a test failed each time. The four lists above
+  did not run again.
+
 ## The real `gh` never starts
 
 - The implementer did not run the real program, neither in a test nor by hand. The reviewer, the verifier and the fixers
@@ -195,15 +221,16 @@ reported itself. So each row still shows one rule, and no expected value of an e
   marker. Then `go test -race -count=1 -tags=integration ./...` ran for the whole module with that `PATH`: exit 0 and no
   marker.
 - The proof can fail: with the change "the fake does not replace the PATH" in the copy, the marker was written 67 times.
-- On this part alone, at `d91cff2` and again at `98cb2d6`, every check below ran with such a program first on the `PATH`:
-  no marker. With the change above it was written 37 times.
+- On this part alone, at `d91cff2`, at `98cb2d6` and at `426d9bc`, every check below ran with such a program first on
+  the `PATH`: no marker. With the change above it was written 37 times.
 
 ## Checks
 
-On this part alone, at `98cb2d6`, on linux/amd64, all exit 0: `go build ./...`, `CGO_ENABLED=0 go build -o /dev/null
-./cmd/signalbox`, `make ci`, which has `make test` in it, `make test-nocgo`, `go test -race -count=10 -tags=integration`
-for the three packages, and `GOOS=darwin GOARCH=arm64 go vet -tags=integration` for them. After the first removal,
-`c94f97f`, `go build`, `go vet` and both tiers of the three packages under the race detector exit 0 too.
+On this part alone, at `426d9bc`, on linux/amd64, all exit 0: `go build ./...`, `CGO_ENABLED=0 go build -o /dev/null
+./cmd/signalbox`, `go vet ./...` with and without `-tags=integration`, `make ci`, which has `make test` in it, `make
+test-nocgo`, `go test -race -count=1 -tags=integration` for the three packages, and `GOOS=darwin GOARCH=arm64 go vet
+-tags=integration` for them. At `98cb2d6` the tests of the three packages also ran with `-count=10`. After the first
+removal, `c94f97f`, `go build`, `go vet` and both tiers of the three packages under the race detector exit 0 too.
 
 These print nothing: `gofmt -l cmd internal tools`, `git diff --stat develop...HEAD -- go.mod go.sum`, `git diff --check
 develop...HEAD`, `git status --porcelain`.
@@ -219,16 +246,17 @@ By `wc -l`, with comments and blank lines, against `develop`:
 | Part | Lines |
 |---|---|
 | Production code: `decode.go` 36, `error.go` 40, `host.go` 175, `identity.go` 48, `runner.go` 97 | 396 |
-| Only tests import it: `fakegh.go` 190, `program.go` 258, `toolscan.go` 235 | 683 |
+| Only tests import it: `fakegh.go` 190, `program.go` 258, `toolscan.go` 241 | 689 |
 | Canned answers, those for M1-52 and M1-53 included | 163 |
-| Tests | 1,367 |
+| Tests | 1,384 |
 | `docs/testing.md` | 24 |
 
 ## Deviations
 
 - Size, and the split above. The whole had 893 lines of production code by `wc -l` after the fixes of the review, 874
   before them. `tasks/M1-52/todo.md` and `tasks/M1-53/todo.md` have the count of their parts.
-- The reader of an answer has one more parameter, the exit code. It is for M1-53, and the core itself does not use it.
+- The reader of an answer has one more parameter, the exit code. It is for M1-52 and M1-53, and the core itself does
+  not use it.
 - The first commit holds this file beside the spec, not the spec alone.
 - The tests in `be6387f` came after the code they check. A broken copy showed each of them failing. The same holds for
   the five rows that the fixer added last.
@@ -249,6 +277,11 @@ The area spec was followed.
   is no program, and so is each use of the type `proc.Tool` but the conversion of a literal. A runner needs none: it
   takes a `proc.Spec` in its fields and parameters, which is not reported. A type that is declared as `proc.Spec` is. The
   scan for `gh` looks at the git runner too, and the other way round.
+- M1-16: `internal/testutil/gitvectors` of M1-15 starts git by `proc.Find(proc.Git)` and is no test file, so the scan
+  for git reports it. Decide there whether a helper for tests is exempt.
+- M1-16, M1-20: a plain `"git"` as the source of an event or of a health entry is reported too, when its package imports
+  `internal/proc`. A constant from a package without that import avoids it. A member with the name `Git` is not
+  reported.
 - M1-17: make the identity with `ghrun.NewIdentity`, store what `Host()`, `Owner()` and `Name()` return, and store no
   identity when it gives an error. The error names the part and never its value, so it can be logged.
 - M1-23: depends on M1-52 in place of this task. Build the identity from the stored row with `NewIdentity` too.
@@ -265,7 +298,7 @@ The area spec was followed.
 
 ## Open decisions
 
-- Owed: a second verification by Fable before a merge into `main` is proposed. The owner let Opus do the final
+- Owed: one more verification, by Fable, before a merge into `main` is proposed. The owner let Opus do the final
   verification until Fable is available again on 2027-01-01.
 - A `gh` that is too old for `--no-refresh`, `--active` or `--json=hosts` gives a failed call with its exit code. The area
   spec has no health reason for it and names no oldest version of `gh`. M1-25 needs one of the two, or shows a failure
@@ -273,9 +306,9 @@ The area spec was followed.
 
 ## Last verified state
 
-`98cb2d6`: every check above. The commit after it changes this file only.
+`426d9bc`: every check above. The commit after it changes this file only.
 
 ## Next action
 
-A look at the fixes of the verification. Then the orchestrating session merges this branch, `feat/gh-pull-lists` and
-`feat/gh-required-checks` into `develop`, in this order. M1-23 comes next.
+The merge: the orchestrating session merges this branch, `feat/gh-pull-lists` and `feat/gh-required-checks` into
+`develop`, in this order. M1-23 comes next.
