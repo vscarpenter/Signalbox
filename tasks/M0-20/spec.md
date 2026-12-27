@@ -53,7 +53,8 @@ Output: the new package `internal/domain`. Names in the first column are fixed b
 - A syntax error keeps its type (`jsontext.SyntacticError`), so M1-04 can tell `INVALID_JSON` from
   `VALIDATION_FAILED`. A broken rule is a `ValueError`, which `errors.As` finds inside the JSON error.
 - A decoder reads a value of the wrong kind to its end before it refuses it. So JSON that breaks inside that value is
-  a syntax error too, and so is a duplicate member or invalid UTF-8 there.
+  a syntax error too, and so is a duplicate member or invalid UTF-8 there. One case cannot be seen: a body that is cut
+  behind a complete value, such as the first digits of a longer number, gives the `ValueError` for that value.
 - `ValueError` never repeats the input. An id field can hold anything a sender puts there, and errors reach logs.
 
 ## Constraints
@@ -132,7 +133,7 @@ All tests are unit tests in `internal/domain`.
 | 16 | Unknown members of the token counts follow the caller's options. | `should_follow_the_options_of_the_caller_when_token_counts_have_an_unknown_member` |
 | 17 | Every refusal in the tables is a `ValueError` that names the type and does not repeat the input, and the target keeps its value. | Asserted in each rejection test by one helper |
 | 18 | `null` in a pointer field of each primitive gives nil without an error. | `should_leave_a_nullable_field_nil_when_json_is_null` |
-| 19 | JSON that is cut off or malformed at or inside the value of a primitive stays a syntax error, whatever kind the value has. | `should_keep_the_syntax_error_when_json_is_cut_off`, `should_keep_the_syntax_error_when_json_is_malformed` |
+| 19 | JSON that is cut off or malformed at or inside the value of a primitive stays a syntax error, whatever kind the value has, except behind a complete value such as the digits of a cut number. | `should_keep_the_syntax_error_when_json_is_cut_off`, `should_keep_the_syntax_error_when_json_is_malformed` |
 | 20 | The JSON pointer of a refusal names the member. For an absent or `null` token class it names the object around it. | `should_point_at_the_member_when_its_value_is_refused` |
 | 21 | An id whose JSON text has an escape is read as the text it stands for. | `should_read_the_id_when_its_json_text_has_an_escape` |
 

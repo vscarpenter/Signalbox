@@ -148,6 +148,8 @@ Not checked: a release of Go other than 1.27.5, and macOS.
   default options also refuses a duplicate member, invalid UTF-8, an empty body and data after the value.
 - M1-04: a `ValueError` does not repeat the input, but a syntax error of the JSON package can. For a duplicate member
   it prints the member name.
+- M1-04: look for `http.MaxBytesError` before `jsontext.SyntacticError`. When the body limit is hit inside an array or
+  object that is given for a primitive, the error is both, and `PAYLOAD_TOO_LARGE` would turn into `INVALID_JSON`.
 - M0-21: a `Timestamp` that was never set encodes as `1970-01-01T00:00:00.000Z`. A time that can be unknown has to be a
   `*Timestamp`, or a forgotten field looks like a real time.
 - M0-31: a `Timestamp` is a struct without exported fields, so a query takes `UnixMilli()`.
@@ -156,7 +158,7 @@ Not checked: a release of Go other than 1.27.5, and macOS.
 ## Review
 
 An independent reviewer read the commit `cd6f5de` and reported five findings: two IMPORTANT, three NIT, none
-BLOCKING. The fixer reproduced each one. All five are valid and fixed. No independent reviewer has read the fixes yet.
+BLOCKING. The fixer reproduced each one. All five are valid and fixed. The verifier below has read the fixes.
 
 | Finding | Severity | Action | Evidence |
 |---|---|---|---|
@@ -187,7 +189,12 @@ time. Beyond RFC 3339 `time.Parse` accepted only the three kinds that `spec.md` 
 ## Last verified state
 
 The commit "fix(domain): keep syntax errors in values of the wrong kind" on `feat/wire-primitives`: every check above,
-run by the fixer. The verification of the task follows, and the orchestrating session records its result here.
+run by the fixer.
+
+Verification, 2026-12-27: an Opus agent that wrote no part of the task verified `9444a6e`. Verdict: pass, with nothing
+blocking, nothing important and two points on wording. All 21 criteria of `spec.md` hold, the red run of the fix
+repeats on the old code, and 12 of 12 rules that the verifier broke in a copy were caught. The orchestrating session
+then put the two points on wording into `spec.md` and the notes for M1-04. No code changed after the verification.
 
 ## Open decisions
 
@@ -198,4 +205,4 @@ run by the fixer. The verification of the task follows, and the orchestrating se
 
 ## Next action
 
-Verification of the branch with the review fixes. After the merge into `develop`, M0-21 builds on the package.
+The merge into `develop`. After it, M0-21 builds on the package.
