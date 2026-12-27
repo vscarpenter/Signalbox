@@ -160,17 +160,16 @@ func (r *Repository) walk(visit func(path string, info fs.FileInfo)) {
 
 // GitProgram returns the program that proc.Spec takes as Path. It is a script
 // that runs git with the variables that keep the configuration of this machine
-// out and that internal/proc does not pass. Until the test ends, HOME and
-// XDG_CONFIG_HOME of this process point into the fixture.
+// out: those that internal/proc does not pass, and a HOME in the fixture in
+// place of the one that it does.
 func (r *Repository) GitProgram() string {
 	r.t.Helper()
 	git, err := proc.Find(proc.Git)
 	r.check(err)
 	home := filepath.Dir(r.Path(operatorConfig))
-	r.t.Setenv("HOME", home)
-	r.t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	return r.script("bin/git", "export "+strings.Join([]string{
-		"GIT_CONFIG_NOSYSTEM=1", "GIT_ATTR_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + quoted(r.globalConfig),
+		"HOME=" + quoted(home), "XDG_CONFIG_HOME=" + quoted(filepath.Join(home, ".config")),
+		"GIT_CONFIG_GLOBAL=" + quoted(r.globalConfig), "GIT_CONFIG_NOSYSTEM=1", "GIT_ATTR_NOSYSTEM=1",
 	}, " "), "exec "+quoted(git)+` "$@"`)
 }
 

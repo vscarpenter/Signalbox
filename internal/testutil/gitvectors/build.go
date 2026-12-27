@@ -40,6 +40,7 @@ func build(t testing.TB, prepare func(*Repository)) *Repository {
 	r.SetRemoteRef(gitfix.FirstBranch, base)
 	r.Git(gitfix.MainWorktree, "symbolic-ref", "refs/remotes/origin/HEAD", BaseRef)
 	r.Git(gitfix.MainWorktree, "config", "remote.origin.url", "https://host.invalid/owner/name.git")
+	r.config(gitfix.MainWorktree, "user.name", "Signalbox Fixture")
 	r.Branch("side", base)
 	r.AddWorktree(LinkedWorktree, "side")
 	for _, worktree := range Worktrees() {
