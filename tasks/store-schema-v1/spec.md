@@ -909,9 +909,13 @@ row. A foreign key cannot hold the id that was asked for, so the row says what i
 | An unknown escalation, hold or command | null | Its own column as asked; `repo_id` null |
 | Something that does not have the form of an id | null | All null; the text is in `request` |
 
-Every other row has a scope, and a repository unless the scope is `fleet`; the checks refuse the rest. In all four
-cases `idempotency_keys.repo_id` is null as well. A purge does not find these rows. They hold no collected data, and
-the key goes after 24 hours.
+Every other row has a scope, and a repository unless the scope is `fleet`; the checks refuse the rest. In the first
+three cases `idempotency_keys.repo_id` is null as well. A purge does not find these rows. They hold no collected data,
+and the key goes after 24 hours.
+
+The fourth case is the exception: no key row is stored. The request checks refuse a malformed id before the action
+runs (section 2.2 of `tasks/wire-contract-v1/routes.md`), and such a refusal is never stored under its key (section 2.4
+of `routes.md`). How it is audited is for the control-plane spec (M2-01) to define; the schema allows the row above.
 
 Append-only is not tamper-evident. The triggers stop a mistake in the program. Any process that runs as the same user
 can open the file, drop the triggers and change a row, and nothing in the database would show it.
@@ -1164,6 +1168,10 @@ CREATE INDEX ingest_credentials_by_repo ON ingest_credentials (repo_id, task_id)
   wire contract). It has its own row because no other row keeps it: commands expire, and a purge removes holds. The
   two triggers refuse a fall and a removal. Without a row the counter and the freeze sequence are 0. While
   `freeze_updated_at` is null, `FreezeState.updatedAt` is the start time of the daemon.
+- **Limit of these two triggers.** They cover `UPDATE` and `DELETE`: run for this document on `sqlite3` 3.54.1, an
+  `INSERT OR REPLACE` lowers the counter without an error on a connection without `recursive_triggers`, and is refused
+  with that pragma on. So this guard depends on the pragma, which the daemon reads back at start-up (section 3.2);
+  `audit_log` has a third trigger for exactly this case (section 5.4).
 - **The counter at a start.** Restoring a backup brings back an old counter, or none if the backup has version 2.
   Values that were given out would then be given out again, and a runner whose cursor is ahead would miss the commands
   of new holds. So every start raises the counter to the clock, in Unix milliseconds, before the listener opens
@@ -1382,7 +1390,9 @@ A key or constraint that fails becomes a typed error of the package, never a dri
 - `Settings()` and the control counter have no scope, because their tables are global. `Audit()` pages by repository,
   and by `AllRepos()` with the fleet rows and the refusals that have no repository.
 - A lookup by id returns "not found" for a row of another repository.
-- Lists are ordered by time and then by id. Paging is keyset paging on that pair, with an opaque cursor.
+- The timeline and the paged audit read (M1-10) are ordered by time and then by id. Paging is keyset paging on that
+  pair, with an opaque cursor. The task, repository and escalation lists have no paging; their order is in section 3.3
+  of `routes.md`.
 
 ### 7.3 Writes
 
@@ -1588,6 +1598,8 @@ N=2
 | A restore | What was written after the backup (section 8.1). The control counter does not go back (section 5.5). | The `damaged-` directory, as far as `sqlite3` can read it |
 | Deleting a file in `backups/` by hand | That copy | None |
 | A migration, once new rows are written | The old schema version | A restore, which loses the new rows |
+
+After a purge, a registered repository gets new cards at the next collector pass (section 4.4).
 
 A purge alone is not the way to destroy a leaked secret. The files in `backups/`, the audit rows of the repository and
 the log files `signalbox.log` and `signalbox.log.1` can still hold it (section 4.4), and no command removes an audit
