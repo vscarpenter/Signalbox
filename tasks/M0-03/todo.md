@@ -73,7 +73,7 @@ Go 1.27.5 on linux/amd64. Each run is against a stub that compiles.
 
 ## Green run
 
-- Clock and scan: the same commands pass, 30 and 15 subtests. `go test -race -count=300 ./internal/clock` passed
+- Clock and scan: the same commands pass, 30 and 15 subtests (31 and 18 after the review). `go test -race -count=300 ./internal/clock` passed
   before the scan was added. Statement coverage of `internal/clock` is 100%.
 - Tiers: without the tag neither test is listed and no package has `os/exec` in its test imports. With
   `-tags=integration` both are listed, and
@@ -125,7 +125,7 @@ Choices of this task:
 - Moving the clock from its own step function panics.
 
 Size: 256 lines of production Go with comments (155 without comments and blank lines). Not counted toward the
-limit: 645 lines of new test code and 84 of Markdown.
+limit: 687 lines of new test code and 84 of Markdown.
 
 ## Assumptions
 
@@ -138,13 +138,29 @@ None is confirmed by the owner.
 Not made here: changing that file needs an explicit request. `make test-unit` and `make test-integration` now work
 from the repository root, and `make test` runs both after `go vet`.
 
+## Review
+
+An independent reviewer read the branch at `6a59ec7`. All three findings are gaps in the tests: the clock and the
+scan were right and did not change. So there is no failing run against the delivered code. Instead each rule was
+broken in a copy of the tree, once with the tests of `6a59ec7` (all pass, which reproduces the finding) and once
+with the new tests (the named test fails). `go test -race -count=1 ./internal/clock` ran in each copy.
+
+| Finding | Severity | Action | Evidence |
+| --- | --- | --- | --- |
+| R-1: no test has an import before `time` | IMPORTANT | Fixed | Broken: the import loop stops at the first other import, or keeps only the last import. `should_report_the_call_when_time_is_between_other_imports` fails: `uses = [], want ["a.go:10: time.Now"]`. |
+| R-2: read errors, and a `clock.go` in another package | NIT | Fixed | Broken: the walk error or the read error is dropped. `should_fail_when_a_file_or_directory_cannot_be_read` fails: `internal/a: error = <nil>, want permission denied`, and the same for `internal/a/a.go`. Broken: the exemption goes by base name. `should_report_the_call_when_another_package_has_a_file_named_like_the_system_clock` fails. |
+| R-3: no test moves the manual clock by zero | NIT | Fixed | Broken: `!target.After(m.now)` for `target.Before(m.now)`. `should_keep_its_time_when_manual_clock_is_moved_by_zero` fails: `clock: the manual clock was moved backwards`. |
+
+After the fixes the commands under "Checks" exit 0 again, and so does `make build`. The 31 rules of "Rules broken on
+purpose" are still all noticed.
+
 ## Resuming From Here
 
-- Last verified state: 2026-12-26, branch `feat/clock`, on top of `7fccc5d`. The implementer ran every check above on
-  the committed content. Nothing is pushed.
+- Last verified state: 2026-12-26, branch `feat/clock`, on top of `7fccc5d`, with the review fixes. The checks ran
+  on the committed test code; only this file changed after them. Nothing is pushed.
 - Open decisions: none that block this task.
 - Notes for later tasks:
   - The scan does not see `context.WithTimeout` and `context.WithDeadline`, which run on the real clock.
   - `Timer` has no `Reset`. The first caller that needs one adds it to both clocks and to `clockTests`.
   - CI has to run `make vet` and `make test`: the bare `go vet ./...` and `go test ./...` skip the integration tier.
-- Next action: independent review and verification of the branch, then the merge into `develop`.
+- Next action: verification of the branch, then the merge into `develop`.
