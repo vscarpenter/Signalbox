@@ -117,11 +117,16 @@ func TestShellStrings(t *testing.T) {
 			checkText(t, front+`a`+behind, front+`a`+behind, nil)
 			// A quote inside the value, and a variable in front of it that no shell reads.
 			checkText(t, front+`$a\'bcdef`+behind, front+Marker+behind, one)
-			// Behind an apostrophe a shell reads a string, whatever stood before,
-			// and it runs a command only behind the next quote with a backslash.
-			checkText(t, front+`a\' bc'\''d `+command+`' x`, front+Marker+`' x`, one)
 			checkText(t, front+`a'\''bcdef`+behind, front+Marker+behind, one)
+			// Between double quotes an apostrophe begins no string, so a shell
+			// runs the command behind it.
+			behind = `\'; echo "it'\''s ` + command + `"; echo 'x'`
+			checkText(t, front+`C:\dir`+behind, front+Marker+behind, one)
+			behind = `\' bc'\''d ` + command + `' x`
+			checkText(t, front+`a`+behind, front+`a`+behind, nil)
 		}
+		// Without a command the apostrophe is a part of the value.
+		checkText(t, front+`a\' bc'\''d' x`, front+Marker+`' x`, one)
 	})
 }
 
