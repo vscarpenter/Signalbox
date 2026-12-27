@@ -2,6 +2,8 @@
 
 - Status: Proposed. The owner approves or changes it at gate M0-18.
 - Written by: task M0-14, on 2026-12-26.
+- Changed by: task M0-50, on 2026-12-27: sections 9.2 to 9.5, 9.7 and 9.8, and what refers to them in sections 2 and 14. The
+  record of gate M0-18 is about the text before this change. `tasks/M0-50/spec.md` has the reasons.
 - Decision records: [ADR-0010](../../docs/adr/0010-loopback-threat-model-and-operator-session.md) (network exposure,
   threat model and operator session) and [ADR-0011](../../docs/adr/0011-redaction-guarantee-and-decoding-policy.md)
   (redaction guarantee and decoding policy).
@@ -57,6 +59,7 @@ Error codes and access classes are those of `routes.md`. This document invents n
 | M0-28 | Sections 3.5, 4.2 and 11.3: a loopback listener only; `OPTIONS *`; the body limit |
 | M0-29 | Section 4: the floor |
 | M0-32 | Sections 9.2 and 10: which fields pass through the filter, and in which order |
+| M0-50 | Sections 9.2 to 9.5 and 9.8: the last two rows of the list, quotes with backslashes, arrays |
 | M1-04 | Section 11: the three decoders |
 | M1-09 | Sections 9.2 and 10, for checks, escalations, sessions and timeline events |
 | M1-10 | Sections 5.2 and 9.2: the names of actor and channel; audit text is redacted in `Append` |
@@ -86,7 +89,7 @@ over.
 | 1 | Every route refuses a foreign `Host`, a foreign origin and a non-JSON write before routing, and every answer that the middleware or a handler writes has the headers of section 4.5. | M0-29: `should_refuse_options_star_when_host_is_not_allowed` (new), `should_refuse_get_and_stream_when_host_header_is_not_allowed`, `should_refuse_get_when_sec_fetch_site_is_cross_site_or_same_site`, `should_refuse_when_origin_differs_from_host_or_is_null`, `should_return_415_when_mutating_request_is_text_plain`, `should_refuse_foreign_origin_when_api_path_is_unknown`, `should_send_csp_nosniff_and_referrer_headers_when_any_route_responds`, `should_send_no_store_when_an_api_route_responds` (new) |
 | 2 | `--dev` admits one more origin and nothing else. | M0-29: `should_trust_vite_origin_only_when_dev_flag_is_set` |
 | 3 | The daemon listens on loopback only; `--lan` and `--bind` are refused. | M0-28: `should_refuse_to_listen_when_address_is_not_loopback`. M0-35: `should_exit_1_with_message_when_lan_or_bind_flag_is_given` |
-| 4 | No secret of the corpus reaches a row, the stream, an answer or a log; ids, SHAs and ordinary words come back unchanged. | M0-27: `should_redact_each_pattern_family_when_secret_appears_inside_a_json_string`, `should_not_redact_when_text_only_resembles_a_prefix`, `should_be_idempotent_when_applied_twice` (it holds by the rule of section 9.3), `should_repeat_the_list_when_a_pass_replaced_something` (new), `should_replace_the_whole_value_when_the_passes_run_out` (new), `should_change_nothing_when_a_filtered_document_is_walked_again` (new), `should_redact_value_when_json_member_name_is_secret_like` (new), `should_keep_command_substitution_visible_when_it_is_assigned_to_a_secret_like_name` (new), `should_filter_a_bounded_part_when_a_tool_input_is_megabytes_long` (new), `should_leave_no_half_secret_when_the_bound_cuts_a_value` (new). M0-32: `should_persist_redacted_text_when_task_title_contains_a_secret`. M1-09: `should_redact_token_when_a_removed_character_stood_inside_it` (new). M1-10: `should_store_redacted_text_when_note_reason_or_request_contains_a_secret`. M1-11: `should_redact_secret_when_it_appears_in_a_log_attribute`. M1-28: `should_redact_patch_text_when_it_holds_a_secret` (new), `should_withhold_patch_when_it_holds_a_private_key_block` (new), `should_withhold_patch_when_it_holds_only_the_end_of_a_key_block` (new), `should_withhold_patch_when_the_passes_run_out` (new) |
+| 4 | No secret of the corpus reaches a row, the stream, an answer or a log; ids, SHAs and ordinary words come back unchanged. | M0-27: `should_redact_each_pattern_family_when_secret_appears_inside_a_json_string`, `should_not_redact_when_text_only_resembles_a_prefix`, `should_be_idempotent_when_applied_twice` (it holds by the rule of section 9.3), `should_repeat_the_list_when_a_pass_replaced_something` (new), `should_replace_the_whole_value_when_the_passes_run_out` (new), `should_change_nothing_when_a_filtered_document_is_walked_again` (new), `should_redact_value_when_json_member_name_is_secret_like` (new), `should_keep_command_substitution_visible_when_it_is_assigned_to_a_secret_like_name` (new), `should_filter_a_bounded_part_when_a_tool_input_is_megabytes_long` (new), `should_leave_no_half_secret_when_the_bound_cuts_a_value` (new). M0-50: `should_redact_value_when_quotes_are_escaped`, `should_change_only_the_value_when_a_document_is_encoded_again`, `should_redact_every_string_when_an_array_stands_under_a_secret_like_name`, `should_keep_harmless_text_when_quotes_are_escaped` (all new). M0-32: `should_persist_redacted_text_when_task_title_contains_a_secret`. M1-09: `should_redact_token_when_a_removed_character_stood_inside_it` (new). M1-10: `should_store_redacted_text_when_note_reason_or_request_contains_a_secret`. M1-11: `should_redact_secret_when_it_appears_in_a_log_attribute`. M1-28: `should_redact_patch_text_when_it_holds_a_secret` (new), `should_withhold_patch_when_it_holds_a_private_key_block` (new), `should_withhold_patch_when_it_holds_only_the_end_of_a_key_block` (new), `should_withhold_patch_when_the_passes_run_out` (new) |
 | 5 | A typed field is never changed by the filter. | M0-32: `should_keep_ids_and_typed_fields_unchanged_when_text_is_redacted`, `should_keep_branch_unchanged_when_its_name_resembles_a_token`. M1-09: `should_keep_commit_sha_and_ids_unchanged_when_text_fields_are_redacted`. M2-10: `should_store_the_answer_unchanged_when_a_branch_resembles_a_token` (new) |
 | 6 | Each sender class has its decoder. | M1-04: `should_return_invalid_json_code_when_top_level_value_is_not_an_object` (new), `should_reject_operator_request_when_it_has_an_unknown_field`, `should_reject_operator_request_when_a_field_name_is_duplicated`, `should_accept_ingest_request_and_count_field_when_it_is_unknown`, `should_keep_tool_input_bytes_unchanged_when_claude_payload_is_decoded` |
 | 7 | A link works once and for a limited time, only a hash of the session is stored, and a damaged file admits nobody. | M2-03: `should_refuse_one_time_token_when_it_is_used_twice`, `should_refuse_one_time_token_when_it_has_expired` (new), `should_store_only_a_hash_when_session_is_created`, `should_reject_every_cookie_when_session_file_is_missing_or_damaged`, `should_end_the_oldest_session_when_a_sixth_is_opened` (new) |
@@ -573,26 +576,62 @@ of code repeated, with the match at one place (run):
 | Passes that run out | 5 | 1.0 s | 3.8 s | 7.8 s |
 | The slowest text found: URLs with a password of one character, which the first pass makes twice as long, and passes that run out | 5 | 2.1 s | 7.4 s | 14.9 s |
 
-M0-27 may save time in two ways that change no result. It may look for the fixed words of a pattern before it runs the
-pattern. And from the second pass on it may read only the lines with a marker, and then only those that the pass before
-changed: no pattern except `private_key` crosses a line feed, and that one finds nothing after the first pass. Read this way,
-200,000 built texts gave the same text and the same counts, and 131072 bytes of code with a text of family A took 0.2 s (run).
+The code saves time in two ways that change no result. A test compares text and counts with a filter that has neither.
+
+1. It looks for the fixed words of a pattern before it runs the pattern.
+2. After an unquoted value that stays, the search goes on at the last name in that value and not at its first character
+   (`lastName` in `internal/redact/patterns.go`). Every value that begins behind another name in the same run of characters
+   ends where the run ends. So it has the same text behind it, and no digit if the longer value has none, and it stays for the
+   same reason. Without this the time grows with the square of the length: `token=` repeated to 32 KiB took 5 to 6 s (run).
+
+A third way is measured and not built. From the second pass on, the filter could read only the lines with a marker, and then
+only those that the pass before changed: no pattern except `private_key` crosses a line feed, and that one finds nothing after
+the first pass. Read this way, 200,000 built texts gave the same text and the same counts with the first 14 rows of the list,
+and 131072 bytes of code with a text of family A took 0.2 s (run). The last two rows would still have to read the whole text
+in the first pass that gets to them.
 
 ### 9.3 Word start and value
 
 - **Word start** is `\b` of Go's `regexp`: the character before is not an ASCII letter, digit or underscore. A prefix that is
   glued to a word is therefore not found; that keeps `task-17` and `risk-high` whole.
 - Lengths are minimums. No pattern relies on the full length of a token, because issuers change it.
-- Only group 1 of a pattern is replaced. A value that is already the marker is skipped.
+- Only group 1 of a pattern is replaced, or for the last row but one what begins there. A value that is already the marker is
+  skipped. Backslashes directly in front of a quote belong to the quote ("Quotes" below).
 - A match whose value is not replaced does not end the search inside that value. The value stays when it is the marker,
   or when the condition in the column "Replaced" of section 9.4 does not hold. The search for the same pattern then goes
   on at the first character of the value, not behind the match. So a second name inside such a value is found, and the
   secret behind it (run). A search that goes on behind the match, as `FindAll` of Go's `regexp` does, would leave that
   secret in every pass.
-- Except for a key block and a value in single quotes, no pattern replaces a `$` or a backtick. A variable or a command
-  substitution, as in `TOKEN=$(...)`, stays readable for the person who approves the command, unless the passes run out.
+- Except for a key block and a value in single quotes without a backslash, no pattern replaces a `$` or a backtick. A variable
+  or a command substitution, as in `TOKEN=$(...)`, stays readable for the person who approves the command, unless the passes
+  run out. Between two `\'` a shell runs a command, so there it stays too.
 - The patterns run in the order of the table. One run through the whole table is a **pass**. Filtering a text means all of its
   passes.
+- **Default.** The last two rows run only in a pass in which the first 14 replaced nothing. A match can take the name or the
+  opening quote of the assignment behind it (section 9.8). Run last, the two rows cannot take one that the others find. So
+  they only add to what the others hide.
+
+**Quotes. Default.** `{QUOTE}` of section 9.4 is a quote with any number of backslashes in front, as text has it that was put
+into another string: a JSON body in a shell command, an `export` inside `ssh` or `bash -c`, JSON that was encoded twice. It is
+also a single quote as a shell writes it inside single quotes: a quote, a backslash and two quotes. For the last row but one
+the value begins behind such a quote and ends like this:
+
+- Putting a text into a string doubles each backslash in it, and a quote gets one more backslash if the string needs that. With
+  `n` backslashes in front of the opening quote, let `a` be the smallest power of two above `n`: 1, 2, 4 and 8 for 0, 1, 3 and
+  7. Then a quote **inside** the value has `n + a` backslashes in front, and the closing one has `n`. Each backslash that the
+  value holds itself, directly in front of the quote, adds `2a` to either number.
+- A quote inside the value does not end it. The next other quote of the same kind does, also with a number of backslashes that
+  fits neither case: then an outer string ends there.
+- The search for that quote ends at a line end and, except between single quotes without a backslash, at a `$` or a backtick.
+  If it has found only quotes inside the value until then, the first of them ends the value. If it has found none, there is no
+  value.
+- A value under 6 characters stays, counted as written. So does one of nothing but white space, commas, colons, semicolons,
+  brackets and the escapes `\n`, `\r` and `\t`. That is the text between two strings, the first of which ends with a name and a
+  colon, such as the label of an input field.
+- The backslashes in front of the quote that ends a value stay, except those that the value holds itself. If the value took
+  them, the quote would change its meaning, and a JSON body in a shell string would no longer be JSON. For the same reason the
+  row for shell assignments and flags leaves all backslashes in front of a quote behind its value, and the first two rows for
+  values in quotes leave one if their number is odd.
 
 **Default.** The list repeats. After a pass that replaced something it runs again on the result, at most 5 times in all. The
 reason: a later pattern can take away a character that kept an earlier one from matching. With one pass, the earlier pattern
@@ -625,7 +664,7 @@ pass more for every 15 bytes, and 2000 bytes of it ask for 133 passes that repla
 
 ### 9.4 The pattern list
 
-In a table cell `\|` stands for `|`. `{NAME}` and `{UPPER}` stand for the name lists below the table.
+In a table cell `\|` stands for `|`. `{NAME}`, `{UPPER}` and `{QUOTE}` stand for the patterns below the table.
 
 | Kind | Pattern | Replaced |
 |---|---|---|
@@ -639,15 +678,21 @@ In a table cell `\|` stands for `|`. `{NAME}` and `{UPPER}` stand for the name l
 | `jwt` | `\b(eyJ[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*){2}(?:\.[A-Za-z0-9_-]+){0,2})` | The whole token, three to five parts |
 | `bearer` | `(?i)\bbearer[ \t]+([A-Za-z0-9._~+/-]{20,}=*)` | The credential; the word stays |
 | `basic` | `(?i)\bbasic[ \t]+([A-Za-z0-9+/]{8,}={0,2})` | The credential, only if it decodes as base64 to UTF-8 text that holds a colon. The `=` characters at its end are cut off before it is decoded, so a wrong number of them does not save the value. |
-| `assignment` | ``(?:\b{UPPER}\|--{NAME})=([^\s"'`;&\|()<>$]{6,})`` | The value of a shell assignment or a flag |
-| `assignment` | ``\b{NAME}["']?[ \t]*(?::=\|=>\|=\|:)[ \t]*"([^"`$\r\n]{6,})"`` | The value in double quotes |
-| `assignment` | `\b{NAME}["']?[ \t]*(?::=\|=>\|=\|:)[ \t]*'([^'\r\n]{6,})'` | The value in single quotes |
+| `assignment` | ``(?:\b{UPPER}\|--{NAME})=([^\s"'`;&\|()<>$]{6,})`` | The value of a shell assignment or a flag, without the backslashes in front of a quote behind it |
+| `assignment` | ``\b{NAME}["']?[ \t]*(?::=\|=>\|=\|:)[ \t]*"([^"`$\r\n]{6,})"`` | The value in double quotes. If the number of backslashes in front of the closing quote is odd, the last one stays. |
+| `assignment` | `\b{NAME}["']?[ \t]*(?::=\|=>\|=\|:)[ \t]*'([^'\r\n]{6,})'` | The value in single quotes, with the same rule for backslashes |
 | `assignment` | `\b{NAME}["']?[ \t]*(?::=\|=>\|=\|:)[ \t]*([A-Za-z0-9_+/=.~-]{8,})` | The value, only if it holds a digit and is followed by the end of the text, a space, a tab, a carriage return, a line feed or one of `, ; " ' } ] ) &` |
+| `assignment` | `\b{NAME}{QUOTE}?[ \t]*(?::=\|=>\|=\|:)[ \t]*{QUOTE}()` | What begins at group 1, up to the quote that section 9.3, "Quotes", says. Runs last. |
+| `assignment` | `\b{NAME}{QUOTE}?[ \t]*(?::=\|=>\|=\|:)[ \t]*([A-Za-z0-9_+/=.~-]{8,})` | The value, under the condition of the row for unquoted values. It may also be followed by a backslash or by the marker. Runs last. |
 
 **Default.** JSON web tokens (`jwt`), credentials in URLs (`url_password`) and `Authorization: Basic` (`basic`), the three
 forms that finding V1-21 names, are in the list and not left as gaps. Each has a shape that ordinary text does not have.
 
 **Default.** The minimum lengths, and `ASIA`, the prefix of temporary AWS key ids, beside `AKIA`.
+
+**Default.** The last two rows (M0-50). An unquoted value ends at a backslash after a name in small letters only. After a name
+in capitals or a flag it runs on over a backslash, because a password can hold one. The marker directly behind an unquoted
+value says that a listed token stood there, glued to it, so what stands in front is a part of the same value.
 
 **Default.** The secret-like names. An export prefix does not matter: `export NAME=value` is found by its name.
 
@@ -655,6 +700,7 @@ forms that finding V1-21 names, are in the list and not left as gaps. Each has a
 |---|---|
 | `{NAME}` | `(?i:[a-z0-9_.-]*(?:password\|passwd\|passphrase\|secret\|token\|credentials?\|(?:api\|access\|secret\|private\|signing\|encryption)[_.-]?key\|secret_key_base))` |
 | `{UPPER}` | `[A-Z0-9_]*(?:PASSWORD\|PASSWD\|PASSPHRASE\|SECRET\|TOKEN\|CREDENTIALS?\|(?:API\|ACCESS\|SECRET\|PRIVATE\|SIGNING\|ENCRYPTION)_?KEY\|SECRET_KEY_BASE)` |
+| `{QUOTE}` | `(?:'\\+''\|\\*["'])` |
 
 A name counts when it ends with a listed word, so `max_tokens`, `tokenCount` and `PWD` do not count.
 
@@ -683,6 +729,23 @@ Three families of texts need more than one pass that replaces something. The cor
 | B: a value in single quotes inside a value in double quotes | `password`, a colon, a space, a double quote, `token=`, a single quote, two letters, a dollar sign, four letters, a single quote, a space, `ok`, a double quote. The same with `api_key = ` outside, `password=` inside and a backtick for the dollar sign. | The first replaces the inner value, and with it the dollar sign or the backtick that double quotes refuse. The second replaces the outer value. |
 | C: short URLs inside one another | Innermost: `--password=`, three letters, a slash, four letters, a semicolon. One level: `a://:;` in front and `@h` behind. For each further level, `TOKEN=` in front and a semicolon behind, and then `a://:;` in front and `@h` behind. | One more for each level. Up to three levels settle; from four levels on the passes run out. |
 
+Texts for quotes with backslashes. The first five have one, three and seven backslashes in front of each quote, or of the
+letter; each is replaced once, and everything around the value stays:
+
+| Text | How to build it |
+|---|---|
+| A JSON body in a shell string | `curl -d`, a space, a double quote, a brace, then `password` and two words, each between two double quotes with backslashes in front, with a colon and a space between them, a brace, a double quote |
+| An assignment in a shell string | `bash -c`, a space, a double quote, `export DB_PASSWORD=` and a word between two such quotes, a double quote; the same with `db_password=` and with the flag `--token=` |
+| Single quotes | The first text with single quotes in place of the double ones that have backslashes |
+| A backslash behind an unquoted value | `printf`, a space, a double quote, `db_password=`, 14 letters and digits, backslashes and an `n`, a double quote |
+| A number behind a name in such quotes | A brace, `token` between two such quotes, a colon, a space, ten digits, a brace |
+| A single quote inside single quotes, as a shell writes it | `bash -c`, a space, a single quote, `TOKEN=`, a quote, a backslash, two quotes, a word, a quote, a backslash and three quotes |
+| A value that holds a quote | `"password": "` and three letters, a backslash, a double quote and seven letters, a double quote. The same with one and three backslashes in front of each outer quote and three and seven in front of the inner one. |
+| A listed token inside an unquoted value | `password: `, nine letters, a digit, a slash and an `sk-` key of 20 characters. The part in front of the key is replaced as well, so two markers stand there. |
+
+These stay: `\"note\": \"` and two words; `\"password\": \"$OTHER_NAME\"`; `\"label\": \"Enter password:\",\n      \"next\"` with
+the `\n` written as two characters; a Windows path and a regular expression in front of an equals sign.
+
 Four more texts of the corpus fix points that the table alone leaves open:
 
 | Text | How to build it | What the filter does |
@@ -692,11 +755,11 @@ Four more texts of the corpus fix points that the table alone leaves open:
 | Padding | `Authorization: Basic`, a space and a credential whose padded form ends with two `=`, written with one `=` | The credential is replaced, with its `=`. |
 | The marker under a secret-like member name | A JSON document with the member `api_key` whose value is the marker | A walk (section 9.5) changes nothing and counts nothing. |
 
-The list ran with the rule of section 9.3 in a scratch program: 43 positive and 48 negative texts, each filtered twice; 54,763
-words of a word list after "Basic", of which none was replaced; and 90 seconds of fuzzing for a secret that stays and for a
-second filtering that changes something. The families A, B and C, 400,000 built texts and 60 seconds of fuzzing were filtered
-twice as well. The second filtering changed nothing and counted nothing. With one pass only, it changed all six forms of A and
-B. The four texts that fix the open points ran too, each filtered or walked twice, with the results of their table
+The first 14 rows ran with the rule of section 9.3 in a scratch program: 43 positive and 48 negative texts, each filtered
+twice; 54,763 words of a word list after "Basic", of which none was replaced; and 90 seconds of fuzzing for a secret that
+stays and for a second filtering that changes something. The families A, B and C, 400,000 built texts and 60 seconds of
+fuzzing were filtered twice as well. The second filtering changed nothing and counted nothing. With one pass only, it changed
+all six forms of A and B. The four texts that fix the open points ran too, each filtered or walked twice, with the results of their table
 (run). M0-27 repeats this with its own corpus. All of these tokens were assembled; that the patterns match the tokens
 that issuers give out today is **unverified** (M0-27).
 
@@ -714,6 +777,8 @@ back. Member names, numbers, order and nesting stay (M0-27).
   already the marker is skipped and not counted. The value stays if it is a reference: `$NAME` or `${...}` and nothing
   else, or a text with `$(` or a backtick. Another `$` does not save it, since a password can hold one. `internal/logx`
   treats the key of an attribute the same way.
+- **Default.** A string in an array counts as standing under the name of the member that holds the array, also in an array of
+  arrays: Go writes HTTP headers as JSON in this form. An object in the array has members with names of their own (M0-50).
 - That rule looks at the value and, if the value stays, once more at its filtered text. The filter can replace the very part
   that saved the value, as in `token=` and a text with a backtick in single quotes. With one look, a second walk would replace
   a value that the first one kept (run).
@@ -785,10 +850,13 @@ So the operator sees the filtered copy and approves the raw call. Three limits f
 - Secrets without a listed shape: an AWS secret access key, a token of another vendor (Slack, Stripe, GitLab, npm, Google),
   a password in prose. They are replaced only when a secret-like name is in front of them.
 - A password given to a flag after a space, or by `curl -u`. A value under 6 characters. An unquoted value without a digit
-  after a lower-case name, unless the name is a flag.
+  or under 8 characters after a lower-case name, unless the name is a flag. Counts and versions such as `token: 128000` are
+  the reason for the 8.
+- An AWS id with the prefix `ABIA` or `ACCA`. The issuer's table of prefixes has them (M0-27). What they stand for in full is in
+  a page that is not in this repository, so whether they join the list is open.
 - A value with a `$` or a backtick in it, after a name or in a URL: it stays whole, or from that character on, because a
-  shell reads a variable or a command there. In single quotes it is replaced. As the value of a JSON member with a
-  secret-like name it is replaced too, unless it holds `$(` or a backtick (section 9.5).
+  shell reads a variable or a command there. In single quotes without a backslash in front it is replaced. As the value of a
+  JSON member with a secret-like name it is replaced too, unless it holds `$(` or a backtick (section 9.5).
 - A password in a URL that holds `/`, `?`, `#`, a quote, a round bracket or an angle bracket stays; of one that holds `@`,
   the part behind it stays. An unquoted value after a lower-case name stays whole if it holds a character such as `!` or
   is followed by a form feed or a vertical tab, and from the `&` on if it holds `&`.
@@ -800,13 +868,26 @@ So the operator sees the filtered copy and approves the raw call. Three limits f
 - The start of a secret of more than 4096 bytes, counted after the filter, that the bound of section 9.7 cuts, if the part
   before the cut matches no pattern: a password in quotes or in a URL, a JSON web token without its second dot, an unquoted
   value without a digit after a lower-case name, `Basic` credentials whose first part does not decode (run).
-- The value of an assignment in quotes, if a match in front of it took its opening quote as the closing one: the text before it
-  opened a quote and did not close it (run).
+- The value of an assignment, if a match in front of it took its name or its opening quote:
+  - The text before it opened a quote and did not close it, so its opening quote counted as the closing one (run).
+  - An unquoted value after a name in capitals or a flag runs up to white space, a quote, a backtick, a round or angle bracket
+    or one of `; & | $`. So it takes a comma and the name behind it, as in `TOKEN=`, six letters, a comma, `api_key: ` and a
+    value, or in `--token=`, six letters, a comma, `password=` and a value in double quotes (run). With a space behind the
+    comma both values are replaced. A value that ended at a comma would let passwords with a comma through.
+- A value in quotes whose closing quote is missing or on another line. A value behind a single quote that a shell command puts
+  together from both kinds of quotes: a single, a double, a single, a double and a single one.
+- The part of an unquoted value behind a listed token that stands inside it, after a lower-case name. The part in front stays
+  as well if it is under 8 characters or has no digit.
+- The members of an object under a secret-like name, and a pair of members such as `name` with the name of a variable and
+  `value` with its value. A rule for them would also replace harmless members, such as the type of a secret.
 - A key in the format of PuTTY or of `ssh.com`.
 - Member names of JSON, and every typed field.
 
 It also replaces some text that is no secret: a long name in kebab case that starts with `sk-`, a page token called
-`nextToken`, a long word with slashes after "Bearer". In free text that is accepted; typed fields are never touched.
+`nextToken`, a long word with slashes after "Bearer". With the last two rows, more of the kind: the type or the example value
+behind `\"token\":` in an escaped schema, a word with a digit between `token: ` and a `\n` written as two characters, each
+string of an array called `token`, and, behind a quoted value that ends with one backslash, as a Windows path can, the text up
+to the next quote on the line. In free text that is accepted; typed fields are never touched.
 
 ## 10. The class of every string field
 
@@ -1172,8 +1253,10 @@ Values that the plan, the review and the product spec leave open. Each stands un
 | The pattern list repeats while a pass replaces something, at most 5 times. If the fifth pass still replaced something, the whole value is replaced, or the patch withheld. | 9.3 | This document. The card of M0-27 wants that a second filtering changes nothing. | One pass, and a weaker promise: a second filtering can replace more. Two sinks can then hold two texts of one value, and the fuzz test of M0-27 asserts less. A text with a match costs one pass and not two. |
 | The three forms of V1-21 are in the list | 9.4 | This document. The review names them as missing. | They become gaps in section 9.8. |
 | The minimum lengths, and `ASIA` | 9.4 | This document. The review gives 20 for `sk-`. | Longer minimums miss short tokens; shorter ones replace words. |
-| The secret-like names and the four assignment forms | 9.4 | This document. The product spec says "env secrets". | A longer list replaces more ordinary text in diffs. |
+| The secret-like names and the first four assignment forms | 9.4 | This document. The product spec says "env secrets". | A longer list replaces more ordinary text in diffs. |
+| Quotes with backslashes in front are quotes, and the two rows for them run last | 9.3, 9.4 | M0-50, after the review of M0-27; not part of what gate M0-18 approved | A secret in a JSON body or an `export` inside a shell string is stored. Without the order, a new row could take the name of an assignment that the others find. |
 | A string value under a secret-like member name is replaced | 9.5 | This document. The card of M0-27 names string values only. | The credentials in the input of a tool with JSON parameters are stored. |
+| The strings of an array under such a name are replaced too | 9.5 | M0-50, after the review of M0-27; not part of what gate M0-18 approved | The credentials in HTTP headers that Go wrote as JSON are stored. |
 | Direction and control characters become escapes in a tool input | 9.5 | This document | An approver can read another command than the one that runs. |
 | Patches are filtered, and a patch with a key block is withheld | 9.6 | This document. Section 5 of the plan asks for redacted values on the API. | Unfiltered, a reviewer sees each secret that a diff adds, and so does every other reader of the page. |
 | The filter reads at most 131072 bytes of a tool input | 9.7 | This document. M2-48 cuts the stored copy at 65536 bytes. | Without a bound the largest payload holds a core for about 50 s in one pass, longer than the hook can wait for its first answer. A smaller number shows the approver less of an input that shrinks. |
