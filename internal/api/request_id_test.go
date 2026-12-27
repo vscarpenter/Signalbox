@@ -25,7 +25,7 @@ func TestRequestID(t *testing.T) {
 			if method == "POST" {
 				body = strings.NewReader("a body over the limit 0")
 			}
-			request := httptest.NewRequest(method, path, body)
+			request := newRequest(method, path, body)
 			request.Header.Set("X-Request-Id", "chosen by the client")
 			answer := httptest.NewRecorder()
 			s.http.Handler.ServeHTTP(answer, request)

@@ -13,7 +13,7 @@ import (
 // ask sends one request without a body to handler, inside the process.
 func ask(handler http.Handler, method, target string) *httptest.ResponseRecorder {
 	answer := httptest.NewRecorder()
-	handler.ServeHTTP(answer, httptest.NewRequest(method, target, nil))
+	handler.ServeHTTP(answer, newRequest(method, target, nil))
 	return answer
 }
 
