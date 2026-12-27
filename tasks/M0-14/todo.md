@@ -82,7 +82,12 @@ the operator session and the local socket work, and how text is redacted, decode
   floor from the first endpoint, the operator session on every bind from M2, decoding per sender, an explicit pattern list.
 - A choice that the plan, the review and the product spec leave open is made in the spec and listed there as a default, for
   the owner to approve or change at gate M0-18.
-- The drafts of M0-13 and M0-15 are not merged. The spec names their paths and does not depend on their text.
+- Since this branch was cut, two more area specs were merged on the local branch `develop`: that of M0-13 (the store) as
+  `dab204b` on 2026-12-26 and that of M0-15 (the collectors) as `4e02977` on 2026-12-27. The branch is not rebased, so it holds
+  neither text; the spec names their paths and does not depend on them. The verifier of round 3 compared the baseline with the
+  store spec: socket name, session file, file modes, actor and channel of an audit row, and the table for the ingest
+  credential. It found no contradiction. Nobody has compared the baseline with the collectors spec yet. A read across all area
+  specs follows this task.
 
 ## The checks
 
@@ -175,11 +180,15 @@ directory. Section 11.2, 4.6, 7.1 and 9.4 of the spec use these.
   none. The spec is nearly twice the estimate because three parts are tables that later tasks copy from: the class of each of
   the 136 string fields (section 10, 135 lines), the patterns with their examples, limits and gaps (section 9, 209 lines), and
   the defaults, open decisions and hand-over (sections 14, 16 and 17, 106 lines). The first version had 1,012 lines (`5d4b8eb`);
-  the fixes of the review added 192 and removed 62 (`5572c00`).
+  the fixes of the review added 192 and removed 62 (`5572c00`). Round 3 brings the branch to 1,662 insertions and 2 deletions
+  at `650c31c`, and the spec to 1,230 lines, of which section 9 has 285.
+- Three changes of round 3 go beyond its five findings, because a run showed that a sentence did not hold: the second look of
+  the rule for member names (9.5), the sentence on the copy without the bound (9.7), and two gaps (9.8).
 
 ## Review
 
-Two rounds: a review of the first version (R-1 to R-14) and the verification of the whole branch (V-1 to V-3).
+Three rounds: a review of the first version (R-1 to R-14), a verification of the whole branch (V-1 to V-3) and a second
+verification (V-4 to V-8).
 
 ### Round 1: review
 
@@ -241,9 +250,71 @@ token cut behind its second dot, an unquoted value with a digit, a shell assignm
 
 V-1 and V-2 concern these notes only and have no test.
 
+### Round 3: second verification
+
+Another independent verifier examined the branch at `73325a4` and did not pass it: one IMPORTANT finding, four NIT. All five
+were valid.
+
+| Id | Severity | Action | Evidence |
+|---|---|---|---|
+| V-4 | IMPORTANT | Fixed: 9.1 to 9.7, 14, 17, ADR-0011 (`650c31c`) | "A second pass changes nothing" was false for six built texts. The pattern list now repeats, at most 5 times, and fails closed. Runs below |
+| V-5 | NIT | Fixed: 16, 17 (`650c31c`) | The words of `inputTruncated` are proposed for the contract. An input of 39,014 bytes gave a cut copy of 65536 bytes (run) |
+| V-6 | NIT | Fixed: 3.5 (`650c31c`) | Both places of `tasks/foundation-ci/spec.md` read: 8.2 has the refusal, 8.3 the message and exit 1 |
+| V-7 | NIT | Fixed: Assumptions | `git log` on `develop`: `dab204b` and `4e02977` |
+| V-8 | NIT | Fixed: 6.1, 9.4, 11.3 (`650c31c`) | Each row of section 15 now has its mark at the first place it names |
+
+The orchestrating session chose for V-4 to make the sentence true and not to weaken it, because several sinks filter a text that
+was filtered before. The owner sees that choice as a default (section 14 of the spec, row 9.3).
+
+| Run, 2026-12-27 PST | Red | Green |
+|---|---|---|
+| The six forms of the finding, filtered twice | 00:43, one pass as in the reviewed text: the second filtering changes six of six, in the author's model and in the one of the verifier | 00:44, the list repeats: none of six; each needs three passes. The model of the verifier with the rule, 01:21: the same |
+| A JSON document walked twice, with a member name that is secret-like | 01:08, the list repeats and the rule for names looks once: 9,872 of 50,000 documents change | 01:11, the rule looks at the filtered text too: 0 of 200,000 |
+| The script of this task, with five new checks for V-4 to V-8 | 01:45, the text of `73325a4`: 39 of 44 | The new text and these notes: 44 of 44 |
+
+How the number 5 was found:
+
+- Every pair of 14 forms with a hole, with a choice of characters on each side: 16,134,720 texts, two passes that replace something at
+  most. Three to six forms in one another at random: 6,000,000 texts, also two at most. 72 climbs of 60,000 steps each towards
+  more passes: three at most.
+- One construction has no end: short URLs and shell assignments in one another need one pass more for each 15 bytes, and 2000
+  bytes ask for 133. So no number is enough for every text, and the case that the passes run out is a real one.
+- It fails closed: the whole value becomes the marker, for a patch nothing is shown. 400,000 built texts, of which 49,267 ran
+  out, and 60 seconds of fuzzing: the second filtering changed nothing and counted nothing, and each pass that replaced
+  something left fewer bytes outside of markers, or as many and fewer markers. The marker alone and 199,999 texts of markers and
+  words come back unchanged. The model of the verifier: 150,000 texts, 31,936 ran out, the same result.
+- The corpus with the rule: 43 positive and 48 negative texts, 54,763 dictionary words, 90 seconds of fuzzing for a secret that
+  stays: no failure. The tests of the rules from round 1, except the one of the request floor, which does not touch the filter
+  and was not run, and those of the long secrets from round 2 pass without a change.
+
+What the rule costs, on one core of the development machine; medians of three runs, the slower of two series where there were two:
+
+| Text | Passes | 131072 bytes | 512 KiB | 1 MiB |
+|---|---|---|---|---|
+| Code without a match | 1 | 0.21 s | 0.77 s | 1.59 s |
+| Code with one match | 2 | 0.45 s | 1.55 s | 3.12 s |
+| Code with a text of family A | 3 | 0.64 s | 2.24 s | 4.75 s |
+| Code and passes that run out | 5 | 1.04 s | 3.83 s | 7.85 s |
+| URLs with a password of one character and passes that run out | 5 | 2.10 s | 7.42 s | 14.87 s |
+
+- A payload of 26 MiB from the envelope to the stored copy: 0.52 s without a match, 0.75 s with one, 0.92 s with a text of family
+  A, 1.24 s when the passes run out, 2.13 s for the last row of the table. The last one is over the 2 s that the card of M2-44
+  starts with; the spec hands that to M2-39.
+- Reading only the changed lines from the second pass on gave the same text, counts and passes for 200,000 texts, and 0.21 s for
+  131072 bytes with a text of family A. The spec allows it to M0-27.
+- The bound of section 9.7 holds. The sentence that the copy is the one without the bound did not hold for a long input: with
+  passes that run out behind the bound the copies have 65536 and 24 bytes. The new sentence speaks of inputs up to the bound: 600
+  of them, 584 with a cut copy, gave the same copy both ways.
+- `maxPatchBytes` still bounds the work. One number was looked up in the collectors spec on `develop`: it sets 512 KiB. That is no
+  comparison of the two documents.
+
+Two gaps came up on the way, both older than the rule, and section 9.8 names them now: a quoted value of 3,214 bytes whose
+filtered text is longer than 4096 bytes leaves its start at the bound; and a value in quotes stays if an unclosed quote in front
+of it takes its opening quote.
+
 ## Follow-ups
 
-- The 17 tests marked "(new)" in the spec are not in the cards of M0-27, M0-29, M1-04, M1-09, M1-24, M1-28, M2-03, M2-04, M2-07
+- The 21 tests marked "(new)" in the spec are not in the cards of M0-27, M0-29, M1-04, M1-09, M1-24, M1-28, M2-03, M2-04, M2-07
   and M2-10. Their task specs take them from section 17 of the spec.
 - M2-10: its card filters the text of the stored answer; the spec does not (section 9.2). The task spec of M2-10 follows the
   spec once gate M0-18 has approved it.
@@ -252,19 +323,32 @@ V-1 and V-2 concern these notes only and have no test.
 - M0-28: `http.Server.DisableGeneralOptionsHandler` is not in its card (section 4.2).
 - The card of M2-05 names an unreadable session file as a case for the internal-error code, and the card of M2-03 says that no
   session is valid then. The spec follows M2-03 (its section 17).
-- The six texts proposed for `routes.md` need a hand of the orchestrating session or of M0-18.
+- The six texts proposed for `routes.md` and the one for `tasks/wire-contract-v1/spec.md` need a hand of the orchestrating
+  session or of M0-18.
+- M0-27: the rule that the list repeats, with the families A, B and C in its corpus (section 9.3 and 9.4). Its card says "second
+  pass" for what the spec calls a second filtering.
+- M2-39 and M2-44: the deadline of the first answer has to leave room for the slowest filtering, 2.1 s here (section 9.7).
+- The link check of the orchestrating session reports one problem, at `73325a4` as well: it takes the example of a link with a
+  user name in section 12.3 of the spec for a mail address. The text is right and stays.
 
 ## Last verified state
 
-On 2026-12-26 at 23:54 PST, after the fixes of the verification, on the text of `0cc16f2`: 39 of 39 of the script of this task,
-45 of 45 planted faults caught, 29 of 29, 21 of 21 and 15 of 15 for the wire contract, nothing printed by the record checks and by
-the commands of the card, and exit 0 for `gofmt`, `go vet`, `go build` with and without cgo, `go test -race -count=1 ./...` and the
-five `make` targets of the table above. The commit after it changes these notes only; the script of this task ran again on them.
+On 2026-12-27 at 01:46 PST, after the fixes of round 3, on the text of `650c31c` and these notes: 39 of 39 of the script of this
+task and 44 of 44 with the checks of round 3; 29 of 29, 21 of 21 and 15 of 15 for the wire contract; nothing printed by the record
+checks and by the search for token-shaped texts. The link check reports the one old problem named under Follow-ups and no other.
+Not run in this round: the Go checks of the repository and the planted faults, because no Go file changed since they ran on
+2026-12-26 at 23:54 PST.
 
 ## Open decisions
 
-Section 14 of the spec has the defaults for the owner, section 16 the open decisions with the proposed text. None blocks this
-task. Those that change another document:
+Section 14 of the spec has the 41 defaults for the owner, section 16 the open decisions with the proposed text. None blocks this
+task. The default that round 3 added is the first one to look at:
+
+- The pattern list repeats while a pass replaces something, at most 5 times; then the whole value is replaced, or the patch
+  withheld (section 9.3). The other choice is one pass and a weaker promise: a second filtering can replace more. The choice was
+  made by the orchestrating session, the number and the way it fails by this task.
+
+Those that change another document:
 
 1. `routes.md`: `SessionLink.expiresAt` always has a value (15 minutes).
 2. `routes.md`: the trigger of `UNSUPPORTED_MEDIA_TYPE` names four methods.
@@ -272,8 +356,9 @@ task. Those that change another document:
 4. `routes.md`: a call without a credential on two rows is judged at step 9.
 5. `routes.md`: `INVALID_JSON` covers a body that is no object.
 6. `routes.md`: what `net/http` answers itself, now run.
+7. `tasks/wire-contract-v1/spec.md`: `inputTruncated` is true when the stored copy was cut, whatever the size of the input.
 
 ## Next action
 
-The merge into `develop` by the orchestrating session, once it has the result of a second look at V-1 to V-3, then the owner's
-decision at gate M0-18.
+An independent verification of round 3 (`650c31c` and the commit of these notes), then the merge into `develop` by the
+orchestrating session, then the owner's decision at gate M0-18.
