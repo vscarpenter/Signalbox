@@ -26,6 +26,8 @@ import (
 	"path/filepath"
 
 	"modernc.org/sqlite"
+
+	"github.com/vscarpenter/Signalbox/internal/private"
 )
 
 const (
@@ -80,7 +82,7 @@ func (env environment) open(ctx context.Context, dir string) (*Store, error) {
 	if err := checkContent(ctx, path); err != nil {
 		return nil, err
 	}
-	if err := createDatabase(ctx, path, env.uid); err != nil {
+	if err := private.CreateFile(path, env.uid); err != nil && !errors.Is(err, os.ErrExist) {
 		return nil, err
 	}
 
@@ -116,8 +118,9 @@ type insideWriteTx struct{ store *Store }
 // Every other write waits for fn, so fn starts no subprocess and makes no
 // network call. It uses the context that it gets: a WriteTx with that context
 // fails with ErrNestedWriteTx, and one with another context waits for its own
-// caller until that context ends. fn returns each error of tx, and leaves Commit
-// and Rollback to WriteTx.
+// caller until that context ends. fn leaves Commit and Rollback to WriteTx, and
+// returns each error of tx: SQLite can have ended the transaction with it, and
+// what fn writes after that is committed alone, whatever WriteTx returns.
 func (s *Store) WriteTx(ctx context.Context, fn func(ctx context.Context, tx *sql.Tx) error) error {
 	if ctx.Value(insideWriteTx{s}) != nil {
 		return ErrNestedWriteTx
@@ -149,6 +152,7 @@ const (
 	busyTimeout       = "busy_timeout(5000)"
 	foreignKeys       = "foreign_keys(1)"
 	recursiveTriggers = "recursive_triggers(1)"
+	tempStore         = "temp_store(MEMORY)" // or a large sort writes rows to a file outside the directory
 )
 
 // writerDSN names the database for the writer. With synchronous FULL a commit is
@@ -157,7 +161,8 @@ func writerDSN(path string) string {
 	return dsn(path, url.Values{
 		"mode":    {"rw"},
 		"_txlock": {"immediate"},
-		"_pragma": {busyTimeout, "journal_mode(WAL)", "synchronous(FULL)", foreignKeys, recursiveTriggers, "secure_delete(1)"},
+		"_pragma": {busyTimeout, "journal_mode(WAL)", "synchronous(FULL)", foreignKeys, recursiveTriggers,
+			"secure_delete(1)", tempStore},
 	})
 }
 
@@ -165,23 +170,7 @@ func writerDSN(path string) string {
 func readerDSN(path string) string {
 	return dsn(path, url.Values{
 		"mode":    {"rw"},
-		"_pragma": {busyTimeout, foreignKeys, recursiveTriggers, "query_only(1)"},
-	})
-}
-
-// checkDSN names the database for the check of its content.
-func checkDSN(path string) string {
-	return dsn(path, url.Values{"mode": {"ro"}, "_pragma": {busyTimeout}})
-}
-
-// createDSN names an empty database for the connection that puts it in WAL mode.
-// It keeps no rollback journal. With one, a kill in the middle would leave the
-// journal, and no read-only connection could open the database again. Without
-// one it leaves the file empty or finished.
-func createDSN(path string) string {
-	return dsn(path, url.Values{
-		"mode":    {"rw"},
-		"_pragma": {busyTimeout, "journal_mode(OFF)", "journal_mode(WAL)"},
+		"_pragma": {busyTimeout, foreignKeys, recursiveTriggers, "query_only(1)", tempStore},
 	})
 }
 

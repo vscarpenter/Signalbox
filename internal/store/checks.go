@@ -19,15 +19,15 @@ const (
 )
 
 // A WALError says that SQLite cannot keep a write-ahead log in Dir. Err is what
-// went wrong in the test.
+// the test showed.
 type WALError struct {
 	Dir string
 	Err error
 }
 
 func (e *WALError) Error() string {
-	return fmt.Sprintf("the file system of %s does not support SQLite WAL mode (%v); choose a directory on a local disk %s",
-		e.Dir, e.Err, private.Elsewhere)
+	return fmt.Sprintf("the file system of %s does not support SQLite WAL mode (%v); "+
+		"move the directory to a local disk, or choose a new one there, %s", e.Dir, e.Err, private.Elsewhere)
 }
 
 func (e *WALError) Unwrap() error { return e.Err }
@@ -56,11 +56,27 @@ func (env environment) testWAL(ctx context.Context, dir string) error {
 		err = env.tryWAL(ctx, writerDSN(path))
 		if ctx.Err() != nil {
 			err = ctx.Err()
-		} else if err != nil {
+		} else if showsNoWAL(err) {
 			err = &WALError{Dir: dir, Err: err}
+		} else if err != nil {
+			// This names no other directory: an empty store there would have no holds.
+			err = fmt.Errorf("cannot write to %s: %w", dir, err)
 		}
 	}
 	return errors.Join(err, removeWALCheck(path))
+}
+
+// A wrongAnswer is what SQLite answers to tryWAL where WAL does not work.
+type wrongAnswer string
+
+func (e wrongAnswer) Error() string { return string(e) }
+
+// showsNoWAL reports whether err, from tryWAL, is about the file system: a wrong
+// answer, or shared memory that cannot be mapped (https://www.sqlite.org/rescode.html).
+// A full disk is not, although it can stop that memory from growing.
+func showsNoWAL(err error) bool {
+	var failed interface{ Code() int } // a *sqlite.Error, which a test cannot make
+	return errors.As(err, new(wrongAnswer)) || errors.As(err, &failed) && failed.Code() == 5386
 }
 
 func removeWALCheck(path string) error {
@@ -85,7 +101,7 @@ func tryWAL(ctx context.Context, dsn string) (err error) {
 		return err
 	}
 	if mode != walMode {
-		return fmt.Errorf("journal_mode is %s, but it must be %s", mode, walMode)
+		return wrongAnswer(fmt.Sprintf("journal_mode is %s, but it must be %s", mode, walMode))
 	}
 	if _, err := db.ExecContext(ctx, "CREATE TABLE scratch (value INTEGER); INSERT INTO scratch VALUES (1)"); err != nil {
 		return err
@@ -100,7 +116,7 @@ func tryWAL(ctx context.Context, dsn string) (err error) {
 // checkpointError reads the answer of PRAGMA wal_checkpoint after a write.
 func checkpointError(busy, logged, copied int) error {
 	if busy != 0 || logged < 1 || copied != logged {
-		return fmt.Errorf("a checkpoint answers busy %d and copies %d of %d pages", busy, copied, logged)
+		return wrongAnswer(fmt.Sprintf("a checkpoint answers busy %d and copies %d of %d pages", busy, copied, logged))
 	}
 	return nil
 }
@@ -115,43 +131,51 @@ func checkPrivate(dir string, uid int) error {
 		{fileName, private.CheckFile},
 		{fileName + "-wal", private.CheckFile},
 		{fileName + "-shm", private.CheckFile},
+		{fileName + "-journal", private.CheckFile},
 		{"backups", private.CheckDir},
 		{"shadow", private.CheckDir},
 	} {
 		path := filepath.Join(dir, object.name)
 		info, err := os.Lstat(path)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
 		if err == nil {
 			err = object.check(path, info, uid)
 		}
-		if err != nil {
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 	}
 	return nil
 }
 
-// createDatabase makes the database file if it is missing, and puts an empty one
-// in WAL mode. A start that was killed right after it made the file leaves it
-// empty.
-func createDatabase(ctx context.Context, path string, uid int) error {
-	info, err := os.Lstat(path)
-	if err == nil && info.Size() > 0 {
-		return nil
-	}
-	if errors.Is(err, fs.ErrNotExist) {
-		err = private.CreateFile(path, uid)
-	}
-	if err != nil {
+// errLogAlone says what a person does with a log that has lost its database.
+var errLogAlone = errors.New("it is missing or empty, but signalbox.db-wal has content: " +
+	"put signalbox.db back, or move that log away before a backup takes its place")
+
+// checkLog refuses a log with content beside a database that is missing or
+// empty. SQLite deletes such a log, even on a connection that only reads, and
+// the last commits can be in it.
+func checkLog(path string) error {
+	database, err := fileSize(path)
+	if err != nil || database > 0 {
 		return err
 	}
-	db := openDB(createDSN(path), 1)
-	if err := errors.Join(db.PingContext(ctx), db.Close()); err != nil {
-		return fmt.Errorf("create %s: %w", path, err)
+	log, err := fileSize(path + "-wal")
+	if log > 0 {
+		return errLogAlone
 	}
-	return nil
+	return err
+}
+
+// fileSize returns 0 for a file that does not exist.
+func fileSize(path string) (int64, error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return info.Size(), nil
 }
 
 // checkPragmas reads back, on both handles, the pragmas that rows depend on. A

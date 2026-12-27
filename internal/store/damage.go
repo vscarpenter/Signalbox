@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -37,9 +38,11 @@ func (e *DamagedError) Error() string {
 func (e *DamagedError) Unwrap() error { return e.Err }
 
 // checkContent returns a *DamagedError if the content of the database is broken,
-// and another error if SQLite cannot tell. It changes no byte of the database
-// and of its log. A database that is missing or empty is in order, unless a log
-// with content is beside it.
+// and another error if SQLite cannot tell. A database that is missing or empty
+// is in order, unless a log with content is beside it.
+//
+// It changes no byte of the database and of its log, with one exception: SQLite
+// first undoes a write that a crash cut off.
 func checkContent(ctx context.Context, path string) error {
 	reason, err := findDamage(ctx, path)
 	if err != nil {
@@ -54,52 +57,66 @@ func checkContent(ctx context.Context, path string) error {
 
 // findDamage returns what is broken in the database, or "" if nothing is.
 func findDamage(ctx context.Context, path string) (reason string, err error) {
-	size, err := fileSize(path)
-	if err != nil {
-		return "", err
-	}
-	if size == 0 {
-		// SQLite deletes a log beside an empty database, even on a connection that
-		// only reads. The last commits can be in it.
-		logSize, err := fileSize(path + "-wal")
-		if logSize > 0 {
-			reason = "it is missing or empty, but " + filepath.Base(path) + "-wal has content"
-		}
-		return reason, err
-	}
-
-	db := openDB(checkDSN(path), 1)
-	defer func() { err = errors.Join(err, db.Close()) }()
-	var version int // only whether SQLite can read it counts here
-	var answer string
-	err = db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version)
-	if err == nil {
-		err = db.QueryRowContext(ctx, "PRAGMA quick_check(1)").Scan(&answer)
-	}
-	if saysDamaged(err) {
+	err = checkLog(path)
+	if errors.Is(err, errLogAlone) {
 		return err.Error(), nil
 	}
 	if err != nil {
 		return "", err
 	}
+	size, err := fileSize(path)
+	if err != nil || size == 0 {
+		return "", err
+	}
+
+	journal, err := fileSize(path + "-journal")
+	if journal > 0 {
+		_, err = ask(ctx, undoDSN(path), "user_version")
+	}
+	answer := ""
+	if err == nil {
+		answer, err = ask(ctx, checkDSN(path), "user_version", "quick_check(1)")
+	}
+	if saysDamaged(err) {
+		answer = err.Error()
+	} else if err != nil {
+		return "", err
+	}
 	if answer == "ok" {
 		return "", nil
 	}
-	answer = strings.TrimPrefix(answer, "*** in database main ***\n") // a heading that some answers have
-	reason, _, _ = strings.Cut(answer, "\n")
-	return reason, nil
+	if journal > 0 {
+		answer += ", after SQLite had read " + filepath.Base(path) + "-journal"
+	}
+	return answer, nil
 }
 
-// fileSize returns 0 for a file that does not exist.
-func fileSize(path string) (int64, error) {
-	info, err := os.Lstat(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return 0, nil
+// undoDSN names the database for a connection that finds a rollback journal. A
+// kill can leave one while a new or a restored database changes to WAL mode. The
+// first read of a connection that may write puts back what the journal holds,
+// and deletes it. Until then no connection that only reads works.
+func undoDSN(path string) string {
+	return dsn(path, url.Values{"mode": {"rw"}, "_pragma": {busyTimeout}})
+}
+
+// checkDSN names the database for the check of its content.
+func checkDSN(path string) string {
+	return dsn(path, url.Values{"mode": {"ro"}, "_pragma": {busyTimeout}})
+}
+
+// ask reads the pragmas on a connection of its own and returns the first line of
+// the last answer.
+func ask(ctx context.Context, dsn string, pragmas ...string) (answer string, err error) {
+	db := openDB(dsn, 1)
+	defer func() { err = errors.Join(err, db.Close()) }()
+	for _, pragma := range pragmas {
+		if answer, err = readPragma(ctx, db, pragma); err != nil {
+			return "", err
+		}
 	}
-	if err != nil {
-		return 0, err
-	}
-	return info.Size(), nil
+	answer = strings.TrimPrefix(answer, "*** in database main ***\n") // a heading that some answers have
+	answer, _, _ = strings.Cut(answer, "\n")
+	return answer, nil
 }
 
 // saysDamaged reports whether err is an answer of SQLite about the content of a
@@ -138,6 +155,3 @@ func newestBackup(dir string) (string, error) {
 	}
 	return "", nil
 }
-
-// undoDSN is a stub.
-func undoDSN(string) string { return ":memory:" }
