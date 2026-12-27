@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -70,27 +72,114 @@ func variableNames() []string {
 	return names
 }
 
-// brokenRule returns the rule of section 6.1 of tasks/collectors/spec.md that a
-// call with these arguments breaks, or "".
+// command says what the fake takes after a command of gh.
+type command struct {
+	Number   bool     // one number of a pull request
+	Required []string // flags that are there once
+	Optional []string
+	Fields   []string // what --json can name
+}
+
+// pullFields are the members that section 6.3 of tasks/collectors/spec.md asks
+// for about a pull request.
+var pullFields = strings.Split("number,url,state,isDraft,headRefName,headRefOid,headRepositoryOwner,isCrossRepository,"+
+	"author,createdAt,updatedAt,mergedAt,mergedBy,closedAt,statusCheckRollup", ",")
+
+// commands are those of section 6.3 of tasks/collectors/spec.md with their
+// flags. The real gh knows more of both, and a call that needs one of them adds
+// it here. A flag that ends in "=" has a value.
+var commands = map[string]command{
+	"auth status": {
+		Required: []string{"--hostname=", "--no-refresh", "--json="}, Optional: []string{"--active"}, Fields: []string{"hosts"},
+	},
+	"api rate_limit": {Required: []string{"--hostname="}},
+	"api graphql":    {Required: []string{"--hostname=", "--include"}, Optional: []string{"--raw-field=", "--field="}},
+	"pr list": {
+		Required: []string{"--repo=", "--json="}, Optional: []string{"--state=", "--search=", "--limit="}, Fields: pullFields,
+	},
+	"pr view": {Number: true, Required: []string{"--repo=", "--json="}, Fields: pullFields},
+}
+
+// refusedTexts may be in no argument. gh takes the first three from the current
+// directory, and a mutation writes.
+var refusedTexts = []string{"{owner}", "{repo}", "{branch}", "mutation"}
+
+var numberForm = regexp.MustCompile(`^[1-9][0-9]*$`)
+
+// brokenRule returns the rule of section 6.1 or 6.3 of
+// tasks/collectors/spec.md that a call with these arguments breaks, or "".
 func brokenRule(args []string) string {
-	has := func(prefixes ...string) bool {
-		return slices.ContainsFunc(args, func(arg string) bool {
-			return slices.ContainsFunc(prefixes, func(prefix string) bool { return strings.HasPrefix(arg, prefix) })
-		})
-	}
 	for _, name := range tokenVariables {
 		if _, set := os.LookupEnv(name); set {
 			return "the environment has " + name
 		}
 	}
-	command := append(slices.Clone(args), "")[0]
-	switch {
-	case command == "pr" && !has("--repo=", "-R"):
-		return "gh pr without --repo=, or -R for short"
-	case (command == "api" || command == "auth") && !has("--hostname="):
-		return "gh " + command + " without --hostname="
-	case command == "api" && has("--repo=", "-R"):
-		return "gh api does not know -R"
+	for _, text := range refusedTexts {
+		if slices.ContainsFunc(args, func(arg string) bool { return strings.Contains(arg, text) }) {
+			return text + " in an argument"
+		}
+	}
+	name := strings.Join(args[:min(2, len(args))], " ")
+	known, ok := commands[name]
+	if !ok {
+		return fmt.Sprintf("%q is no command of section 6.3", name)
+	}
+	flags, numbers := parse(args[2:])
+	if known.Number != (len(numbers) == 1) || len(numbers) > 1 {
+		return "gh " + name + " without its one number, or with a number that it does not take"
+	}
+	for _, flag := range slices.Sorted(maps.Keys(flags)) {
+		if !slices.Contains(slices.Concat(known.Required, known.Optional), flag) ||
+			strings.HasSuffix(flag, "=") && slices.Contains(flags[flag], "") {
+			return fmt.Sprintf("gh %s does not take %s, or the value is missing", name, flag)
+		}
+	}
+	for _, flag := range known.Required {
+		if len(flags[flag]) != 1 {
+			return fmt.Sprintf("gh %s without %s, or with more than one", name, flag)
+		}
+	}
+	return brokenValue(flags, known.Fields)
+}
+
+// parse takes apart what comes after a command: the values of each flag, and
+// the positive numbers. A word that is neither counts as a flag, which no
+// command takes. The short -R counts as --repo=.
+func parse(args []string) (flags map[string][]string, numbers []string) {
+	flags = map[string][]string{}
+	for ; len(args) > 0; args = args[1:] {
+		flag, value, found := strings.Cut(args[0], "=")
+		short, isShort := strings.CutPrefix(args[0], "-R")
+		switch {
+		case numberForm.MatchString(args[0]):
+			numbers = append(numbers, args[0])
+			continue
+		case isShort && short == "" && len(args) > 1:
+			args = args[1:]
+			flag, value = "--repo=", args[0]
+		case isShort:
+			flag, value = "--repo=", strings.TrimPrefix(short, "=")
+		case found:
+			flag += "="
+		}
+		flags[flag] = append(flags[flag], value)
+	}
+	return flags, numbers
+}
+
+// brokenValue looks at the values of --repo= and --json=.
+func brokenValue(flags map[string][]string, known []string) string {
+	for _, repo := range flags["--repo="] {
+		if parts := strings.Split(repo, "/"); len(parts) != 3 || slices.Contains(parts, "") {
+			return "--repo= is not a host, an owner and a name"
+		}
+	}
+	for _, fields := range flags["--json="] {
+		for field := range strings.SplitSeq(fields, ",") {
+			if !slices.Contains(known, field) {
+				return fmt.Sprintf("--json= with the unknown field %q", field)
+			}
+		}
 	}
 	return ""
 }

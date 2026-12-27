@@ -45,8 +45,11 @@ the real `gh` in a test.
 - The fake gives a healthy answer to each command of section 6.3 of the
   [collectors spec](../tasks/collectors/spec.md). `Answer` replaces one, `Calls` returns what was called, and
   `Remove` takes the program away.
-- A call that breaks a rule, such as one that names no repository, fails the test, even when the code under test
-  drops the error.
+- A call that breaks a rule fails the test, even when the code under test drops the error. The fake refuses every
+  command, flag and JSON field that section 6.3 does not have. It refuses a `gh pr` call without exactly one repository
+  with host, owner and name, a `gh api` or `gh auth` call without exactly one `--hostname=`, a probe without
+  `--no-refresh`, a placeholder such as `{owner}`, a query with a mutation, and any call with a token variable.
+- The fake does not judge the values of the other flags, such as `--limit=0`. Compare the arguments in `Calls` for them.
 - The `PATH` holds no git either. Build the git fixture before the call of `fakegh.New`, and give the code under
   test a path of git that was found before it.
 - The canned answers are written by hand. Do not put a recording of a real answer there: it can hold a private
