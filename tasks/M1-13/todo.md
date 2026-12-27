@@ -239,6 +239,52 @@ None deferred. For the tasks that use the helper:
 - M1-15 and M1-16: a fixture now holds `repo`, `home` and `tmp`. A test that plants an absolute symlink creates it
   with `os.Symlink` on `Path`; the helpers refuse to go through it, wherever it leads.
 
+## Fix after the review of the plan: GOTMPDIR
+
+2026-12-26, branch `fix/gitfix-gotmpdir`, created from `develop` at `7bdd08f`. Risk: routine, one test and these notes.
+
+Reported: `TestLeftovers` fails when the environment of the caller sets `GOTMPDIR`, and `make test` and
+`make test-nocgo` with it. Confirmed.
+
+Mechanism, in the source of Go 1.27.5. `t.TempDir` asks for `GOTMPDIR` first (`testing/testing.go`, line 1615):
+
+    c.tempDir, c.tempDirErr = os.MkdirTemp(os.Getenv("GOTMPDIR"), pattern)
+
+Only an empty value leads to `TMPDIR` (`os/tempfile.go`, line 87, where `TempDir` reads `TMPDIR`):
+
+    if dir == "" {
+        dir = TempDir()
+    }
+
+`go test` starts the test binary with the environment of its caller (`cmd/go/internal/test/test.go`, line 1675,
+`env := slices.Clip(cfg.OrigEnv)`). The test set `TMPDIR` alone, so the fixture went to the caller's `GOTMPDIR`, and
+the directory that the test watches stayed empty.
+
+Fix: `TestLeftovers` sets `GOTMPDIR` to the directory that it watches, as it does with `TMPDIR`. No other test sets
+`TMPDIR`, and with `GOTMPDIR` set no other test failed before the fix.
+
+The command for the red and the green run, with `GOTMPDIR` set to a scratch directory:
+`go test -race -count=1 -tags=integration -run 'TestLeftovers' ./internal/testutil/gitfix/`
+
+- Red, before the edit: exit 1, `gitfix_integration_test.go:323: temporary directory holds [], want only the one of
+  this test`. Without `GOTMPDIR`: exit 0.
+- Green, after it: exit 0 with `GOTMPDIR` and without.
+
+The test still finds leftovers. Three copies of the code, each with one change to the helper, failed with `GOTMPDIR` set
+and unset, and an unchanged copy passed:
+
+| Change to the helper | Message of `TestLeftovers` |
+| --- | --- |
+| `New` writes a file into `os.TempDir()` | `holds ["leftover"] after the fixture is gone, want nothing` |
+| `New` writes a file into the caller's `HOME` | the same, for the home directory |
+| The fixture is in a directory from `os.MkdirTemp` that nobody removes | `holds ["gitfix2276864473"] after the fixture is gone, want nothing` |
+
+Checks, all exit 0: `make fmt-check`, `make vet`, `make test` and `make test-nocgo`, and the last two again with
+`GOTMPDIR` set to a scratch directory.
+
+Left open: `TestMain` of `tools/hookrecorder` checks `os.TempDir()`, which does not read `GOTMPDIR`. When `GOTMPDIR` is
+inside a git work tree, tests there fail without the hint that `TestMain` gives for `TMPDIR`.
+
 ## Resuming From Here
 
 - Last verified state: 2026-12-26, branch `test/git-fixture-helper`, on top of `6d27daf`. The independent
