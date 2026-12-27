@@ -89,7 +89,8 @@ type PullRequestDetail struct {
 	MergedAt time.Time        `json:"mergedAt"` // zero unless it was merged
 	MergedBy Account          `json:"mergedBy"`
 	ClosedAt time.Time        `json:"closedAt"` // zero while it is open
-	Checks   []Check          `json:"statusCheckRollup"` // can be cut, as in OpenPullRequest
+	// Checks can be a cut list, as in OpenPullRequest.
+	Checks []Check `json:"statusCheckRollup"`
 }
 
 // PullRequestState is a state as GitHub names it.
