@@ -142,9 +142,14 @@ func beforeQuote(text string, from, to int) int {
 }
 
 // beforeEscape takes the backslash off a value between quotes that escapes the
-// quote behind it. Two backslashes are one that the value holds itself.
+// quote behind it. Two backslashes are one that the value holds itself, but
+// backslashes alone are no value: they all belong to the quote.
 func beforeEscape(text string, from, to int) int {
-	return to - backslashes(text[from:to])%2
+	run := backslashes(text[from:to])
+	if run == to-from {
+		return from
+	}
+	return to - run%2
 }
 
 // closingQuote returns where the value ends that begins at from, behind a
