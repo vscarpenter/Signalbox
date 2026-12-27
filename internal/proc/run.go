@@ -19,9 +19,8 @@ import (
 // process group was killed. A grandchild that left the group survives the kill
 // and can hold them open.
 //
-// This is not exec.Cmd.WaitDelay, because Cmd.Wait then returns only after the
-// wait for the outputs. The group has to be killed before that: once the child
-// was collected, the system may give the id of an empty group to a new one.
+// This is not exec.Cmd.WaitDelay, because Cmd.Wait does not say that it cut an
+// output when the child also failed.
 const waitDelay = 2 * time.Second
 
 // Run starts the program of spec, waits for it and returns what it printed.
@@ -35,10 +34,16 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 	defer cancel()
 
 	cmd := newCommand(ctx, spec)
+	// Done once: by the kill of the child, or below when its end was seen. So no
+	// kill can come so late that the id already belongs to another process.
+	var end sync.Once
 	killed := false
 	cmd.Cancel = func() error {
-		err := cmd.Process.Kill()
-		killed = err == nil
+		err := os.ErrProcessDone
+		end.Do(func() {
+			err = cmd.Process.Kill()
+			killed = err == nil
+		})
 		return err
 	}
 	stdout, stderr, err := start(cmd)
@@ -49,8 +54,14 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 	reading.Go(func() { stdout.read(spec.MaxStdout, cancel) })
 	reading.Go(func() { stderr.read(spec.MaxStderr, cancel) })
 
+	// The group is killed between the end of the child and Cmd.Wait, which
+	// collects it. After that, an empty group's id can be given out again. If
+	// awaitEnd fails, the id may be somebody else's, and the group is left alone.
+	if awaitEnd(cmd.Process.Pid) == nil {
+		end.Do(func() {})
+		killGroup(cmd.Process.Pid)
+	}
 	err = cmd.Wait()
-	killGroup(cmd.Process.Pid)
 	stdout.endWithin(waitDelay)
 	stderr.endWithin(waitDelay)
 	reading.Wait()
@@ -78,8 +89,8 @@ func newCommand(ctx context.Context, spec Spec) *exec.Cmd {
 }
 
 // killGroup kills every process of the group that the child with this process
-// id leads or led. A group with no process left is no error.
-func killGroup(id int) { _ = syscall.Kill(-id, syscall.SIGKILL) }
+// id leads. It is a variable so that a test can look at the moment of the kill.
+var killGroup = func(id int) { _ = syscall.Kill(-id, syscall.SIGKILL) }
 
 // start starts cmd with a pipe for each output.
 func start(cmd *exec.Cmd) (stdout, stderr *output, err error) {
@@ -160,18 +171,19 @@ func (s Spec) startError(ctx context.Context, err error) error {
 
 // endError is the error of a child that ended by itself, if there is one.
 func (s Spec) endError(waitErr, readErr error) error {
-	if exit, ok := errors.AsType[*exec.ExitError](waitErr); ok {
-		failure := s.failure(KindExitCode, nil)
-		failure.ExitCode = exit.ExitCode()
-		if status, ok := exit.Sys().(syscall.WaitStatus); ok && status.Signaled() {
-			failure.Signal = status.Signal()
-		}
-		return failure
-	}
-	if waitErr != nil || readErr != nil {
-		// The child ended well, but its output did not end within waitDelay. It
-		// may lack something, so this is no success.
+	exit, failed := errors.AsType[*exec.ExitError](waitErr)
+	switch {
+	case readErr != nil, waitErr != nil && !failed:
+		// The child ended, but its output did not end within waitDelay. It may
+		// lack something, so neither a success nor an exit code is an answer.
 		return s.failure(KindTimedOut, context.DeadlineExceeded)
+	case !failed:
+		return nil
 	}
-	return nil
+	failure := s.failure(KindExitCode, nil)
+	failure.ExitCode = exit.ExitCode()
+	if status, ok := exit.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+		failure.Signal = status.Signal()
+	}
+	return failure
 }

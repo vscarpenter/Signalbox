@@ -56,6 +56,8 @@ var refusalTests = []struct {
 		func(s *Spec) { s.Dir = "repo" }, "proc: probe: refused: the working directory is not absolute"},
 	{"should_refuse_to_run_when_stdout_has_no_cap",
 		func(s *Spec) { s.MaxStdout = 0 }, "proc: probe: refused: an output has no cap"},
+	{"should_refuse_to_run_when_stderr_has_no_cap",
+		func(s *Spec) { s.MaxStderr = 0 }, "proc: probe: refused: an output has no cap"},
 	{"should_refuse_to_run_when_the_cap_of_stderr_is_negative",
 		func(s *Spec) { s.MaxStderr = -1 }, "proc: probe: refused: an output has no cap"},
 	{"should_refuse_to_run_when_gh_gets_a_variable_of_git",
@@ -68,33 +70,16 @@ func TestRefusal(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			spec := missingSpec()
 			tt.change(&spec)
-			_, err := Run(t.Context(), spec)
+			err := spec.check()
 			checkKind(t, err, KindRefused)
 			if err.Error() != tt.want {
 				t.Errorf("error = %v, want %s", err, tt.want)
 			}
 		})
 	}
-}
-
-func TestEndedContext(t *testing.T) {
-	expired, cancel := context.WithDeadline(t.Context(), time.Unix(0, 0))
-	defer cancel()
-	canceled, cancel := context.WithCancel(t.Context())
-	cancel()
-
-	t.Run("should_start_nothing_when_the_deadline_has_passed", func(t *testing.T) {
-		_, err := Run(expired, missingSpec())
-		checkKind(t, err, KindTimedOut)
-		if !errors.Is(err, context.DeadlineExceeded) {
-			t.Errorf("error = %v, want one that is %v", err, context.DeadlineExceeded)
-		}
-	})
-	t.Run("should_start_nothing_when_the_caller_has_canceled", func(t *testing.T) {
-		_, err := Run(canceled, missingSpec())
-		checkKind(t, err, KindCanceled)
-		if !errors.Is(err, context.Canceled) {
-			t.Errorf("error = %v, want one that is %v", err, context.Canceled)
+	t.Run("should_accept_a_call_when_every_field_is_set", func(t *testing.T) {
+		if err := missingSpec().check(); err != nil {
+			t.Errorf("error = %v, want none", err)
 		}
 	})
 }

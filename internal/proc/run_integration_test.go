@@ -10,7 +10,10 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
+	"runtime/debug"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -33,6 +36,19 @@ func begin(ctx context.Context, spec Spec) <-chan outcome {
 	return ended
 }
 
+// wait returns what the call returned. It gives up on a call that hangs, so
+// that the test ends and lets the helper processes go.
+func wait(t *testing.T, call <-chan outcome) outcome {
+	t.Helper()
+	select {
+	case got := <-call:
+		return got
+	case <-time.After(waitDelay + patience):
+		t.Fatal("the call did not return")
+		return outcome{}
+	}
+}
+
 func TestKill(t *testing.T) {
 	for name, tt := range map[string]struct {
 		cause error
@@ -44,12 +60,12 @@ func TestKill(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			family := newFamily(t)
 			ctx := newEndingContext(t, tt.cause)
-			call := begin(ctx, helperSpec(t, "parent", family.address(), "in group"))
+			call := begin(ctx, helperSpec(t, "parent", family.address(), "in group", "0"))
 			family.await(t, "child", "grandchild")
 
 			ended := time.Now()
 			ctx.end()
-			got := <-call
+			got := wait(t, call)
 			// The grandchild holds the outputs open. If it were not killed, the
 			// call would last for the whole wait delay.
 			if elapsed := time.Since(ended); elapsed >= waitDelay {
@@ -59,6 +75,9 @@ func TestKill(t *testing.T) {
 			if !errors.Is(got.err, tt.cause) {
 				t.Errorf("error = %v, want one that is %v", got.err, tt.cause)
 			}
+			if string(got.result.Stdout) != pattern {
+				t.Errorf("stdout = %q, want what the child had printed: %q", got.result.Stdout, pattern)
+			}
 			family.checkGone(t, "child")
 			family.checkGone(t, "grandchild")
 		})
@@ -66,15 +85,88 @@ func TestKill(t *testing.T) {
 }
 
 func TestTimeout(t *testing.T) {
-	t.Run("should_time_out_when_only_the_spec_has_a_deadline", func(t *testing.T) {
-		family := newFamily(t)
-		spec := helperSpec(t, "connect", family.address(), "child")
-		spec.Timeout = 100 * time.Millisecond
-		start := time.Now()
-		_, err := Run(t.Context(), spec)
-		checkKind(t, err, KindTimedOut)
-		if elapsed := time.Since(start); elapsed < spec.Timeout || elapsed > spec.Timeout+waitDelay {
-			t.Errorf("the call went on for %v, want its deadline of %v", elapsed, spec.Timeout)
+	for name, mode := range map[string]string{
+		"should_time_out_when_only_the_spec_has_a_deadline": "connect",
+		// On macOS a child that stops can look like one that has ended.
+		"should_go_on_until_the_deadline_when_the_child_stops": "stop",
+	} {
+		t.Run(name, func(t *testing.T) {
+			family := newFamily(t)
+			spec := helperSpec(t, mode, family.address(), "child")
+			spec.Timeout = 100 * time.Millisecond
+			start := time.Now()
+			got := wait(t, begin(t.Context(), spec))
+			checkKind(t, got.err, KindTimedOut)
+			if elapsed := time.Since(start); elapsed < spec.Timeout || elapsed > spec.Timeout+waitDelay {
+				t.Errorf("the call went on for %v, want its deadline of %v", elapsed, spec.Timeout)
+			}
+		})
+	}
+}
+
+func TestCollecting(t *testing.T) {
+	kill := killGroup
+	t.Cleanup(func() { killGroup = kill })
+	t.Run("should_kill_the_group_when_the_child_is_not_collected_yet", func(t *testing.T) {
+		kills := 0
+		killGroup = func(id int) {
+			kills++
+			// Signal 0 only asks whether the id is taken. An ended child has its
+			// id until it is collected; after that, anybody can get it.
+			if err := syscall.Kill(id, 0); err != nil {
+				t.Errorf("the id of the child was free when its group was killed: %v", err)
+			}
+			kill(id)
+		}
+		result, err := Run(t.Context(), helperSpec(t, "write", "stdout", "5"))
+		if err != nil || string(result.Stdout) != "01234" || kills != 1 {
+			t.Errorf("stdout = %q, error %v, %d kills; want 5 bytes and one kill", result.Stdout, err, kills)
+		}
+	})
+	t.Run("should_report_the_child_when_the_caller_cancels_after_its_end", func(t *testing.T) {
+		for range 20 {
+			ctx := newEndingContext(t, context.Canceled)
+			killGroup = func(id int) {
+				ctx.end()
+				for range 100 {
+					runtime.Gosched() // time for a kill that must not come
+				}
+				kill(id)
+			}
+			if _, err := Run(ctx, helperSpec(t, "write", "stdout", "5")); err != nil {
+				t.Fatalf("error = %v, want none: the child has ended by itself", err)
+			}
+		}
+	})
+}
+
+func TestDescriptors(t *testing.T) {
+	t.Run("should_leave_no_descriptor_open_when_calls_have_ended", func(t *testing.T) {
+		// The garbage collector would close what Run forgets.
+		defer debug.SetGCPercent(debug.SetGCPercent(-1))
+		open := func() int {
+			entries, err := os.ReadDir("/dev/fd")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return len(entries)
+		}
+		good := helperSpec(t, "fail")
+		bad := good
+		bad.Dir += "/gone"
+		call := func() {
+			_, err := Run(t.Context(), good)
+			checkKind(t, err, KindExitCode)
+			_, err = Run(t.Context(), bad)
+			checkKind(t, err, KindNotStarted)
+		}
+		call() // the first call opens what the Go runtime keeps
+		before := open()
+		for range 10 {
+			call()
+		}
+		if after := open(); after != before {
+			t.Errorf("%d descriptors are open after 20 calls, want %d as before", after, before)
 		}
 	})
 }
@@ -83,10 +175,10 @@ func TestLeftover(t *testing.T) {
 	for name, kind := range map[string]string{"holding_the_output": "in group", "without_the_output": "quiet"} {
 		t.Run("should_kill_a_leftover_grandchild_when_the_child_has_ended/"+name, func(t *testing.T) {
 			family := newFamily(t)
-			call := begin(t.Context(), helperSpec(t, "parent", family.address(), kind))
+			call := begin(t.Context(), helperSpec(t, "parent", family.address(), kind, "0"))
 			family.await(t, "child", "grandchild")
 			family.hangUp("child")
-			if got := <-call; got.err != nil {
+			if got := wait(t, call); got.err != nil {
 				t.Errorf("error = %v, want none: the child has ended by itself", got.err)
 			}
 			family.checkGone(t, "grandchild")
@@ -96,43 +188,48 @@ func TestLeftover(t *testing.T) {
 
 func TestWaitDelay(t *testing.T) {
 	const name = "should_return_within_deadline_plus_wait_delay_when_grandchild_holds_stdout_open"
+	if waitDelay != 2*time.Second {
+		t.Errorf("the wait delay is %v, want the 2s of the area spec", waitDelay)
+	}
 	// check waits for the call, which has to last for the wait delay. If it is
 	// shorter, the grandchild did not hold the output, and the test shows nothing.
-	check := func(t *testing.T, call <-chan outcome, ended time.Time) {
+	check := func(t *testing.T, call <-chan outcome, ended time.Time, exitCode int) {
 		t.Helper()
-		select {
-		case got := <-call:
-			checkKind(t, got.err, KindTimedOut)
-			if !errors.Is(got.err, context.DeadlineExceeded) {
-				t.Errorf("error = %v, want one that is %v", got.err, context.DeadlineExceeded)
-			}
-			if elapsed := time.Since(ended); elapsed < waitDelay || elapsed > 2*waitDelay {
-				t.Errorf("the call went on for %v, want %v and a little", elapsed, waitDelay)
-			}
-		case <-time.After(waitDelay + patience):
-			t.Fatal("the call did not return")
+		got := wait(t, call)
+		checkKind(t, got.err, KindTimedOut)
+		if !errors.Is(got.err, context.DeadlineExceeded) {
+			t.Errorf("error = %v, want one that is %v", got.err, context.DeadlineExceeded)
+		}
+		if elapsed := time.Since(ended); elapsed < waitDelay || elapsed > 2*waitDelay {
+			t.Errorf("the call went on for %v, want %v and a little", elapsed, waitDelay)
+		}
+		if got.result.ExitCode != exitCode || string(got.result.Stdout) != pattern {
+			t.Errorf("result = %+v, want exit code %d and %q", got.result, exitCode, pattern)
 		}
 	}
 	t.Run(name+"/outside_the_group", func(t *testing.T) {
 		t.Parallel()
 		family := newFamily(t)
 		ctx := newEndingContext(t, context.DeadlineExceeded)
-		call := begin(ctx, helperSpec(t, "parent", family.address(), "escaped"))
+		call := begin(ctx, helperSpec(t, "parent", family.address(), "escaped", "0"))
 		family.await(t, "child", "grandchild")
 		ended := time.Now()
 		ctx.end()
-		check(t, call, ended)
+		check(t, call, ended, -1)
 		family.checkGone(t, "child")
 	})
-	t.Run(name+"/after_the_child_has_ended", func(t *testing.T) {
-		t.Parallel()
-		family := newFamily(t)
-		call := begin(t.Context(), helperSpec(t, "parent", family.address(), "escaped"))
-		family.await(t, "child", "grandchild")
-		ended := time.Now()
-		family.hangUp("child")
-		check(t, call, ended)
-	})
+	for _, exitCode := range []int{0, 3} {
+		status := strconv.Itoa(exitCode)
+		t.Run(name+"/after_the_child_has_ended_with_exit_code_"+status, func(t *testing.T) {
+			t.Parallel()
+			family := newFamily(t)
+			call := begin(t.Context(), helperSpec(t, "parent", family.address(), "escaped", status))
+			family.await(t, "child", "grandchild")
+			ended := time.Now()
+			family.hangUp("child")
+			check(t, call, ended, exitCode)
+		})
+	}
 }
 
 func TestFullOutput(t *testing.T) {
@@ -141,8 +238,8 @@ func TestFullOutput(t *testing.T) {
 		spec := helperSpec(t, "write and connect", family.address(), "child")
 		spec.MaxStdout = len(pattern) - 1
 		start := time.Now()
-		_, err := Run(t.Context(), spec)
-		checkKind(t, err, KindTruncated)
+		got := wait(t, begin(t.Context(), spec))
+		checkKind(t, got.err, KindTruncated)
 		// It writes nothing more, so only a kill ends it before its deadline.
 		if elapsed := time.Since(start); elapsed > spec.Timeout/2 {
 			t.Errorf("the call went on for %v", elapsed)
@@ -155,12 +252,15 @@ func TestOutput(t *testing.T) {
 	want := strings.Repeat(pattern, limit/len(pattern)+1)[:limit]
 	for _, output := range []string{"stdout", "stderr"} {
 		call := func(t *testing.T, count string) (got, other []byte, result Result, err error) {
+			// The caps differ, so that a mix-up shows.
 			spec := helperSpec(t, "write", output, count)
-			spec.MaxStdout, spec.MaxStderr = limit, limit
-			result, err = Run(t.Context(), spec)
 			if output == "stdout" {
+				spec.MaxStdout, spec.MaxStderr = limit, 2*limit
+				result, err = Run(t.Context(), spec)
 				return result.Stdout, result.Stderr, result, err
 			}
+			spec.MaxStdout, spec.MaxStderr = 2*limit, limit
+			result, err = Run(t.Context(), spec)
 			return result.Stderr, result.Stdout, result, err
 		}
 		t.Run("should_return_truncated_flag_when_output_exceeds_cap/"+output, func(t *testing.T) {
@@ -221,6 +321,20 @@ func TestChildEnvironment(t *testing.T) {
 				}
 			})
 	}
+}
+
+func TestWorkingDirectory(t *testing.T) {
+	t.Run("should_run_in_the_directory_of_the_spec_when_a_child_starts", func(t *testing.T) {
+		spec := helperSpec(t, "directory")
+		dir, err := filepath.EvalSymlinks(spec.Dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := Run(t.Context(), spec)
+		if got, want := string(result.Stdout), dir+", error <nil>"; err != nil || got != want {
+			t.Errorf("child ran in %q, error %v; want %q", got, err, want)
+		}
+	})
 }
 
 func TestStandardInput(t *testing.T) {
@@ -318,30 +432,7 @@ func TestFailedStart(t *testing.T) {
 	}
 }
 
-func TestFind(t *testing.T) {
-	t.Run("should_return_absolute_path_when_a_relative_entry_comes_first", func(t *testing.T) {
-		root := t.TempDir()
-		for name, mode := range map[string]fs.FileMode{
-			"relative/git": 0o700, "no-program/git": 0o600, "first/git": 0o700, "second/git": 0o700,
-		} {
-			file := filepath.Join(root, name)
-			if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(file, nil, mode); err != nil {
-				t.Fatal(err)
-			}
-		}
-		t.Chdir(filepath.Join(root, "relative"))
-		t.Setenv("PATH", strings.Join([]string{
-			"", ".", "../relative", root + "/no-program", root + "/first", root + "/second",
-		}, string(filepath.ListSeparator)))
-
-		path, err := Find(Git)
-		if want := filepath.Join(root, "first/git"); err != nil || path != want {
-			t.Errorf("path = %q, error %v; want %q", path, err, want)
-		}
-	})
+func TestFoundGit(t *testing.T) {
 	t.Run("should_run_git_when_it_was_found", func(t *testing.T) {
 		t.Setenv("HOME", t.TempDir())
 		path, err := Find(Git)

@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"os/signal"
 	"strconv"
 	"strings"
 	"syscall"
@@ -40,6 +41,14 @@ func helper(mode string, args []string) int {
 		fmt.Print("an answer")
 		fmt.Fprint(os.Stderr, "a complaint")
 		return 3
+	case "directory":
+		dir, err := os.Getwd()
+		fmt.Printf("%s, error %v", dir, err)
+	case "stop":
+		syscall.Kill(os.Getpid(), syscall.SIGSTOP)
+		// Another thread can take the signal, and this one then runs on for a
+		// moment. It must not end the process.
+		return connect(args[0], args[1])
 	case "stdin":
 		input, err := io.ReadAll(os.Stdin)
 		fmt.Printf("%d bytes, error %v, null device %t", len(input), err, stdinIsNull())
@@ -51,7 +60,7 @@ func helper(mode string, args []string) int {
 	case "connect":
 		return connect(args[0], args[1])
 	case "parent":
-		return parent(args[0], args[1])
+		return parent(args[0], args[1], args[2])
 	default:
 		return 99
 	}
@@ -89,8 +98,9 @@ func write(output, count string) int {
 
 // connect tells the test at address that a process of this name runs, and
 // waits until the test hangs up. The end of the test process hangs up too, so
-// no helper outlives a failed test.
+// no helper outlives a failed test. A SIGTERM does not end it.
 func connect(address, name string) int {
+	signal.Ignore(syscall.SIGTERM)
 	connection, err := net.Dial("tcp", address)
 	if err != nil {
 		return 7
@@ -100,10 +110,10 @@ func connect(address, name string) int {
 	return 0
 }
 
-// parent starts a grandchild and then does what connect does. The kind says
-// whether the grandchild stays in the process group, and whether it holds the
-// outputs of its parent open.
-func parent(address, kind string) int {
+// parent starts a grandchild, prints the pattern, does what connect does and
+// ends with status. The kind says whether the grandchild stays in the process
+// group, and whether it holds the outputs of its parent open.
+func parent(address, kind, status string) int {
 	exe, err := os.Executable()
 	if err != nil {
 		return 8
@@ -116,7 +126,12 @@ func parent(address, kind string) int {
 	if err := grandchild.Start(); err != nil {
 		return 9
 	}
-	return connect(address, "child")
+	fmt.Print(pattern)
+	if failed := connect(address, "child"); failed != 0 {
+		return failed
+	}
+	n, _ := strconv.Atoi(status)
+	return n
 }
 
 // helperSpec is a call of the helper program.

@@ -163,6 +163,31 @@ func TestPoolWaiting(t *testing.T) {
 }
 
 func TestPoolDeadline(t *testing.T) {
+	t.Run("should_end_the_child_at_the_deadline_of_the_call_when_it_waited_for_a_place", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			var children fakeChildren
+			pool := newPool(1)
+			children.into(&pool)
+			var first sync.WaitGroup
+			first.Go(func() { pool.Run(t.Context(), missingSpec()) })
+			synctest.Wait()
+			// The only place comes back 3 s after the call and 2 s before its deadline.
+			time.AfterFunc(3*time.Second, func() { children.end <- struct{}{} })
+
+			// Ends a child that does not know the deadline of the call.
+			ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+			defer cancel()
+			spec := missingSpec()
+			spec.Timeout = 5 * time.Second
+			start := time.Now()
+			pool.Run(ctx, spec)
+			if elapsed := time.Since(start); elapsed != spec.Timeout {
+				t.Errorf("the child ended %v after the call, want %v", elapsed, spec.Timeout)
+			}
+			first.Wait()
+			children.check(t, "at the end", 0, 2)
+		})
+	})
 	t.Run("should_start_nothing_when_a_place_and_the_deadline_arrive_together", func(t *testing.T) {
 		started := 0
 		pool := newPool(1)

@@ -8,14 +8,14 @@
 //	path, err := proc.Find(proc.Git) // once, when the daemon starts
 //	...
 //	result, err := pools.GitPass.Run(ctx, proc.Spec{
-//		Method: "worktree list", Tool: proc.Git, Path: path,
-//		Args: []string{"worktree", "list", "--porcelain", "-z"}, Dir: root,
-//		Timeout: 5 * time.Second, MaxStdout: 1 << 20, MaxStderr: 1 << 16,
+//		Method: "version", Tool: proc.Git, Path: path,
+//		Args: []string{"version"}, Dir: "/",
+//		Timeout: 5 * time.Second, MaxStdout: 1 << 10, MaxStderr: 1 << 16,
 //	})
 //
-// It knows nothing about the commands of git and gh. Their flags, and which
-// commands may run at all, belong to the packages that call it. It runs on
-// Linux and macOS.
+// It knows nothing about the commands of git and gh. Which commands may run,
+// and the flags that every other git command needs in a repository that is not
+// trusted, belong to the packages that call it. It runs on Linux and macOS.
 package proc
 
 import (
