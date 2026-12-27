@@ -902,7 +902,7 @@ registered repository, worktree and branch (D-06; `lifecycle.md`).
 | `harness` | `string` | no | ingest | changed | The harness of the latest session (section 3.2). `unmanaged` until a session attaches. Moved here from `AgentIdentity`. |
 | `agent` | `AgentIdentity` | yes | nested | changed | Null when no session ever attached: an unmanaged worktree. The UI shows "No agent attached". The identity values that the daemon collects itself are not shown while it is null (see `AgentIdentity`). |
 | `sessions` | `Session[]` | no | nested | new | Sessions of the task that have not ended, newest `startedAt` first. **Default.** At most the 20 newest are listed; `turnState` and `enforcement` are still computed over every live session. |
-| `title` | `string` | no | ingest | kept | Default: the branch name, or the worktree directory name for a detached HEAD. |
+| `title` | `string` | no | ingest | kept | Default: the branch name, or the worktree directory name for a card without a branch. |
 | `stage` | `TaskStage` | no | server | kept | Set by the lifecycle reducer. A runner reports events, not stages (section 8.1). |
 | `turnState` | `TurnState` | no | server | new | Derived from the live sessions: `running` if any is running, else `waiting_background`, else `idle`, else `none`. |
 | `control` | `Control` | no | nested | new | Desired and observed control state. Replaces `controlState`. |
@@ -1939,7 +1939,7 @@ and `new` are defined in section 1. `dropped` means no v1 field carries the valu
 | `Escalation.resolution.actor` | changed | `EscalationResolution.actor` | An enum the server sets from the authenticated principal, not a string from the client (review V2-18). |
 | `AgentTaskCard.id` | kept | `TaskCard.id` | Unchanged in shape. Made by the server (review V2-10). |
 | `AgentTaskCard.repoId` | kept | `TaskCard.repoId` | Unchanged in shape. |
-| `AgentTaskCard.branch` | changed | `TaskCard.branch` | Nullable: a detached HEAD has no branch. |
+| `AgentTaskCard.branch` | changed | `TaskCard.branch` | Nullable: a card keyed by its path has no branch. |
 | `AgentTaskCard.worktreePath` | kept | `TaskCard.worktreePath` | Unchanged in shape. Read by the daemon; display only. |
 | `AgentTaskCard.headSha` | kept | `TaskCard.headSha` | Unchanged in shape. Read by the daemon only (review V3-16). |
 | `AgentTaskCard.agent` | changed | `TaskCard.agent` | Nullable: a worktree without a session has no agent. |

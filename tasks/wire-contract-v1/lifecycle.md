@@ -110,7 +110,7 @@ Worktree paths are absolute and canonical; file paths are relative to the reposi
 |---|---|
 | TI-1 | One card per repository and pair. The branch in the key is the exact short name, such as `feat/login`: the ref without `refs/heads/`, never a redacted text. A HEAD on a ref outside `refs/heads/` has no branch name and counts as one that fails validation. The server makes `TaskCard.id`. The same key always gives the same card, also after the card is finished. |
 | TI-2 | The collector creates a card for each listed pair, except where TI-3 or TI-11 says otherwise. The new card has stage `working`, turn `none`, source `git`, harness `unmanaged`, a null agent and mode `advisory_only`. It is read-only. |
-| TI-3 | A worktree on `Repo.defaultBranch`, and a detached main worktree without a card, get a card only when a session attaches. |
+| TI-3 | A worktree on `Repo.defaultBranch`, and a detached main worktree without a card, get a card only when a session attaches. Like every new card, such a card starts at `working` (end of this section). |
 | TI-4 | A detached worktree is keyed by its path alone, unless TI-5 applies. `TaskCard.branch` is null. |
 | TI-5 | A worktree that leaves its branch for a detached HEAD keeps the card of that branch, and `TaskCard.branch` keeps the name. This ends when another worktree has the branch checked out; TI-11 then applies. |
 | TI-6 | A worktree that changes from one branch to another changes its card. The live hook sessions of the old card move to the card of the new pair, which is found, or created if a session moves or TI-2 allows it. Then the old card gets `worktree_removed`, unless TI-11 applies. A renamed branch counts as such a change. A runner session stays with the card of its client key. |
@@ -142,6 +142,10 @@ number. `merges` names the card that had the pull request attached (M1-23).
 A card is created without a `stage_changed` event; the first event reports the first change after that. An
 unmanaged card reaches `in_review` as every card does, through `pull_request_opened`.
 
+**Default.** In V1 every new card starts at `working`, whoever creates it: the collector, a session or a runner's
+upsert. A stage that the upsert names is applied after that, through the grid, as its event (SE-7). So `queued` and
+`failed` write one `stage_changed`; `working` and a null stage write none.
+
 ### 3.2 Which key an upsert uses
 
 The first row that applies decides. `clientKey` wins over `taskId`, and `taskId` wins over `worktreePath`.
@@ -153,7 +157,7 @@ The first row that applies decides. `clientKey` wins over `taskId`, and `taskId`
 | 3 | Known | Any other id | Any | Refused with the validation error that names `taskId`. Nothing is stored. |
 | 4 | New | An existing card | Any | That card. The client key now belongs to it. |
 | 5 | New | Unknown id | Any | Refused with the not-found code. Nothing is stored. |
-| 6 | New | Null | In a registered repository (section 4.2) | The card of the pair, created if there is none (source `api`). |
+| 6 | New | Null | In a registered repository (section 4.2) | The card of the pair, created if there is none (source `api`). The end of section 3.1 gives its first stage. |
 | 7 | New | Null | In no registered repository | Refused with the code that names `signalbox repo add`. Nothing is stored. |
 
 **Default.** In rows 2 and 4 a `worktreePath` that points elsewhere changes no card; it is stored as
@@ -184,8 +188,8 @@ out. Whether a caller may attach to a card at all (rows 4 and 6) is decided by M
 | Subagent session | Its SubagentStop, the end of its parent, or an event which shows that the turn of its parent is over: `turn_stopped` without background work, `interrupt`, `stop_failure`, `prompt_submitted` while that turn is still `running`, or `session_start` from a SessionStart |
 | Runner session | An upsert of the same client key that names another `harnessSessionId`, `runner_failed`, its card becoming finished, or `worktree_removed` |
 
-SE-8 protects the cost: counters are cumulative per session, and a session made from a mistyped id would count the
-same spend twice.
+**Default.** SE-8. It protects the cost: counters are cumulative per session, and a session made from a mistyped id
+would count the same spend twice.
 
 **Default.** SE-5, the order that picks the latest session. `spec.md` section 16 leaves it to this document.
 
@@ -271,7 +275,7 @@ linked worktree on `feat/login`.
 | E-10 | In E-9, `git switch -c feat/try` | The same card, now with the branch `feat/try`. | TI-7 |
 | E-11 | A rebase stops on a conflict in `/src/shop-login` for three passes | The card of `feat/login` stays, in its stage. | TI-5 |
 | E-12 | In `/src/shop-login`, `git switch -c feat/cart` while a session runs | A new card for `feat/cart` with the session. The card of `feat/login` keeps what the session spent there. It is `canceled`, or stays `in_review` if its pull request is open. | TI-6, CW-4, SE-9 |
-| E-13 | In E-12, `git switch feat/login` | The old card is `working` again, with its old id. | TI-1, TI-8 |
+| E-13 | In E-12, `git switch feat/login` | The old card keeps its id. If it was canceled it is `working` again; a card in review stays in review. | TI-1, TI-8 |
 | E-14 | `git worktree list` times out | No card changes. | TI-9 |
 | E-15 | A runner sends its first upsert with `/src/shop-login/web` and a new client key, then a retry of it | It attaches to the card of `feat/login`. The retry returns the same card. | TI-10, CW-1 |
 | E-16 | The runner's heartbeat names `run-2`, but its upsert named `run-1` | Refused. After an upsert that names `run-2`, `run-1` has ended and the heartbeat is accepted. | SE-4, SE-7, SE-8 |
@@ -363,6 +367,8 @@ the column of its stored stage and returns to that stage when its last escalatio
 | `worktree_removed` on `in_review` is ignored | The work is not over: the pull request is open. A person, or Claude Code when it cleans up worktrees it made, can remove the worktree during the review, and a branch switch sends this event too. The card ends when the pull request does. | `canceled`: a card with an open pull request sits in Done until the merge moves it to `done`. |
 | `pull_request_merged` on `canceled` and `failed` gives `done` | The merge is the stronger fact. The result does not depend on whether the poll or the worktree pass came first. | `ignored`: a merged card can stay "Canceled". |
 | `session_start` on a finished card is ignored | `/clear` or a new session after the merge must not reopen the card. New work there shows its turn state and returns to the board's open columns with a new pull request. | A stage change: each `/clear` after a merge reopens the card. |
+| `pull_request_opened` on `done`, `failed` and `canceled` gives `in_review` | The work is not over: a pull request is open. The event comes only when that pull request is new to the card or was reopened (section 6.1). | `ignored`: the card stays in Done, and can leave the board after 7 days while its pull request is open. |
+| `runner_failed` on `in_review` gives `failed` | Only the runner can say that it gave up, and the badge shows it. The next poll does not move the card back, because its pull request is not new to it (section 6.1). A merge still gives `done`. | `ignored`: the card stays in In Review, and no stage, badge or timeline entry shows the failure. |
 | `operator_marks_done` on `failed` or `canceled` is ignored | M2-71 refuses to mark a finished card. V1 has no action that reopens a card marked by mistake. | A reopen action is a new operator action and a new row. |
 
 ### 6.4 What one event writes
@@ -657,15 +663,19 @@ product spec, the review nor the plan gives.
 | A detached HEAD does not end a card; a detached card takes its first branch; a detached main worktree has no card without a session | 3.1 | This document | The collector has to read git's rebase state, or a rebase cancels cards. |
 | `TaskCard.branch` keeps the name while the worktree is detached | 3.1 | This document; it narrows `spec.md` section 7.3 to a card that is keyed by its path | A null branch on the wire needs a second stored branch for the key, and a card in a rebase loses its name. |
 | A card follows its branch to another worktree; a pull request belongs to one card | 3.1 | This document. D-06 keys a card by path and branch and names no case in which the path changes. | Two cards for one branch, both in review and both done at one merge, with the cost split between them. |
+| Every new card starts at `working`; a stage that a runner reports is applied after that | 3.1 | This document. The plan gives `working` to an unmanaged worktree and names no first stage for a card that a session or a runner creates. | A runner's card takes the reported stage at once, and an upsert with `queued` writes no `stage_changed`. A null stage still needs a first stage. |
 | `worktreePath` is not compared when a client key or a task id matched | 3.2 | This document | A refusal for a runner that changed directory. |
 | The order that picks the latest session, and that a card keeps the agent and harness of its last one | 4.1 | This document; `spec.md` section 16 leaves the order to it | Another order shows another agent when several sessions work on one card. If nothing is kept, a merged card reads "No agent attached". |
 | A runner session ends when its card finishes; a subagent session ends with the turn of its parent | 4.1 | This document | Sessions that stay live for ever, and cards that show a running turn. |
+| A heartbeat that names a session no upsert named is refused | 4.1 | This document; `spec.md` section 16 leaves it to it | The heartbeat creates the session. A runner saves one call, and a mistyped id counts the same spend twice. |
 | No session ends by time | 4.1 | This document | A limit such as 24 h would end killed sessions, and also a long background wait. |
 | A session outside every registered repository keeps its card | 4.2 | This document | The session leaves the card, and its tool calls are no longer gated. |
 | When the worktree list fails, the answer is "unknown" and not "not registered"; an unknown path is looked up at most every 10 s | 4.2 | This document | A failed list turns the gate off for a new session, without a sign. The time is a number. |
 | What a session spent stays with the card it was spent on | 4.3 | This document | The whole cost moves with the session: a merged card shows no cost, and the next card can be paused for money spent on another one. |
 | A draft pull request moves a card to In Review | 6.1 | This document. The plan says "an open pull request", and the merge review leaves drafts out (M2-13). | The card stays in Working until the draft is ready, and `pull_request_opened` is sent then. In Review means "ready for review". |
-| The seven results of section 6.3, above all: a removed worktree does not cancel a card in review | 6.3 | This document. D-07 names a removed worktree as a cause of `canceled` and does not mention an open pull request. | One cell each. |
+| A pull request that is opened or reopened moves a `done`, `failed` or `canceled` card back to In Review | 6.3 | This document. The plan says that an opened pull request gives `in_review` and does not mention a finished card. | Three cells. A finished card stays in Done while its pull request is open. |
+| A runner that reports `failed` moves a card in review to `failed` | 6.3 | This document. The plan says that the report gives `failed` and does not mention an open pull request. | One cell. The card stays in In Review, and no badge shows the failure. |
+| The other seven results of section 6.3, above all: a removed worktree does not cancel a card in review | 6.3 | This document. D-07 names a removed worktree as a cause of `canceled` and does not mention an open pull request. | One cell each. |
 | When the daemon's own answer ends a turn, it sends `interrupt` itself | 7.2 | This document | Without a Stop or an Interrupt from Claude Code, a stopped session shows a running turn, then stale and offline. |
 | A runner that is finished reports `queued` | 7.3 | This document | An `idle` member in `ReportedStage`, before M1-05. |
 | Finished cards are listed for 7 days; a card on the default branch only while it has a live session, an open escalation or a hold | 9.2 | This document; the review asks for a period | The period is a number. Without the second rule the Done column fills with canceled cards of `main`. |
