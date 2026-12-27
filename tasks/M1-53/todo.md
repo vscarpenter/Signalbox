@@ -96,8 +96,25 @@ b65f17f HEAD -- '*.go'`: the code of the three parts is the one from before the 
 
 Not checked: macOS beyond `go vet`, a release of Go other than 1.27.5, and a real `gh`.
 
+## The merges, tried in a scratch clone
+
+Into `develop` at `ce3aa26`, each with `--no-ff`, in this order. None has a conflict, and `make ci` exits 0 after each:
+
+| Merge | Tip | Production lines of `ghrun` after it |
+|---|---|---|
+| `feat/gh-runner` | `f1015dd` | 391 |
+| `feat/gh-pull-lists` | `94b92e3` | 670 |
+| `feat/gh-required-checks` | `35dfe8e` | 893 |
+
+After the last one `make test-nocgo` exits 0 too, and the Go files of the three packages are those of this branch. The
+reviewer's own probes ran there once more: a null rollup beside an error gives no entry for the pull request, a host
+without rate limiting gives "failed", the four checks without a state are unreadable, the 18 calls that the fake has to
+refuse are refused, and the scan reports the three call sites that it had missed.
+
 ## Deviations
 
+- `feat/gh-pull-lists` got one more commit after this branch was cut from it, `94b92e3`. It changes only the two
+  documents of M1-52, so this branch does not have it, and the merges above bring it in.
 - There is no second red run on this branch. The tests of this part do not compile without its code, and the red runs
   above are the ones of M1-22, against stubs or against the code before a fix.
 - No dependency was added.
@@ -125,7 +142,7 @@ Not checked: macOS beyond `go vet`, a release of Go other than 1.27.5, and a rea
 
 ## Last verified state
 
-The commit that adds this file: every check above. The merges into `develop` are tried next.
+`35dfe8e`: every check above, and the merges. The commit after it changes this file only.
 
 ## Next action
 
