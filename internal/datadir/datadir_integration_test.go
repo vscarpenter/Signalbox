@@ -180,6 +180,23 @@ func TestOpenRefuses(t *testing.T) {
 	})
 }
 
+func TestNewDirectory(t *testing.T) {
+	t.Run("should_refuse_and_remove_a_new_directory_when_it_is_not_private", func(t *testing.T) {
+		// No file system of a test ignores the chmod. For another user the new
+		// directory fails the same check, by its owner.
+		root := homeguard.New(t)
+		path := filepath.Join(root, "signalbox")
+		_, err := datadir.OpenAs(path, clock.NewManual(startTime), os.Geteuid()+1)
+		var refused *datadir.RefusedError
+		want := path + " cannot be private, because the file system there does not keep permissions;" +
+			" choose a place on another file system with --data-dir or SIGNALBOX_HOME"
+		if !errors.As(err, &refused) || err.Error() != want {
+			t.Errorf("error = %v, want a RefusedError: %s", err, want)
+		}
+		wantNames(t, root, "home")
+	})
+}
+
 func TestRefusalCommand(t *testing.T) {
 	t.Run("should_name_a_command_that_a_shell_can_run_when_the_path_has_special_characters", func(t *testing.T) {
 		root := homeguard.New(t)

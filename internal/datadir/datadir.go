@@ -82,8 +82,8 @@ type Dir struct {
 	startedAt time.Time
 }
 
-// A RefusedError says why Resolve or Open does not use a path. Nothing on disk
-// has changed.
+// A RefusedError says why Resolve or Open does not use a path. Everything that
+// was on disk is as before.
 type RefusedError struct {
 	Path   string
 	Reason string
@@ -103,10 +103,10 @@ func (e *LockHeldError) Error() string { return "another signalbox daemon is usi
 // returns it. The time of the call is the start time that WriteRuntime stores.
 //
 // The error is a *RefusedError for a symbolic link, something that is not a
-// directory, a directory of another user, one with another mode than 0700, and
-// one whose parent is missing. Open never changes the mode of a directory that
-// exists. The error is a *LockHeldError while another Dir has the lock, in this
-// process or in another.
+// directory, a directory of another user, one with another mode than 0700, one
+// whose parent is missing, and a new one that does not keep its mode. Open never
+// changes the mode of a directory that exists. The error is a *LockHeldError
+// while another Dir has the lock, in this process or in another.
 func Open(path string, clk clock.Clock) (*Dir, error) {
 	return open(path, clk, os.Geteuid())
 }
@@ -146,8 +146,8 @@ func (d *Dir) Close() error { return d.lock.Close() }
 func createOrCheck(path string, uid int) error {
 	createErr := os.Mkdir(path, dirMode)
 	if createErr == nil {
-		// The umask can have taken bits away.
-		return os.Chmod(path, dirMode)
+		// The umask can have taken bits away. Whether this works is checked below.
+		_ = os.Chmod(path, dirMode)
 	}
 	info, err := os.Lstat(path)
 	switch {
@@ -155,7 +155,11 @@ func createOrCheck(path string, uid int) error {
 		return &RefusedError{Path: path, Reason: fmt.Sprintf("cannot be created, because %s does not exist; "+
 			"create that directory first, or choose another one with --data-dir or %s", filepath.Dir(path), HomeVariable)}
 	case err != nil:
-		return fmt.Errorf("create the data directory: %w", createErr)
+		return fmt.Errorf("create the data directory: %w", cmp.Or(createErr, err))
+	case createErr == nil && refusal(path, info, uid) != "":
+		// FAT, for example, ignores a chmod, so the command of refusal would not help.
+		return errors.Join(&RefusedError{Path: path, Reason: "cannot be private, because the file system there does not " +
+			"keep permissions; choose a place on another file system with --data-dir or " + HomeVariable}, os.Remove(path))
 	}
 	if reason := refusal(path, info, uid); reason != "" {
 		return &RefusedError{Path: path, Reason: reason}

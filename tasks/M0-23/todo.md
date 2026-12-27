@@ -42,6 +42,7 @@ The list with the task that owns each item is in [`spec.md`](spec.md#out-of-scop
 - [x] Project checks, self-review, staged diff inspected, commit
 - [x] Take the address resolver and its tests off the branch; spec first; checks again
 - [x] Fix the findings of the independent review; spec first; tests before code; checks again
+- [x] Fix the findings of the verification; spec first; tests before code; checks again
 
 ## Acceptance criteria
 
@@ -51,8 +52,8 @@ The 15 numbered criteria, each with its test or check, are in
 
 ## Assumptions
 
-None is confirmed by the owner. The first two are in `spec.md` as well, and so are the five points under "Beyond the area
-spec", which came from the review.
+None is confirmed by the owner. The first two are in `spec.md` as well, and so are the six points under "Beyond the area
+spec", which came from the review and the verification.
 
 - `Open` creates the last directory of the path and not its parents. The area spec does not say.
 - An address in `runtime.json` needs a host and a port from 1 to 65535. It need not be a loopback address.
@@ -133,6 +134,74 @@ red run is a broken rule: seven of those that the review named (three masks, `O_
 port 65535) pass the tests of `5eb41a7` and fail the tests here. With the fixes the same command exits 0, nothing skipped, and 20 runs under the race
 detector pass as well.
 
+## Red and green run after the verification
+
+**V-1, the test that failed at random.** One test set a limit of 10 bytes for the size of files, for the whole test
+process. Without `-count`, `go test` lets the test binary write a log of the files and variables that the tests use, and
+passes it with `-test.testlogfile`. The log goes to disk in blocks of 4 KiB. When a block was full while the limit held,
+the write failed, and so did the package, after `PASS`:
+`testing: can't write .../testlog.txt: ... file too large`. Whether that happens depends on the length of `TMPDIR`, on
+random digits in the names of the temporary directories, and on `PATH`, because each directory in it gives a line.
+`-count` turns the log off, so no run with it can show the failure.
+
+The compiled test binary with `-test.testlogfile`, 400 runs for each length of `TMPDIR`, on the code of `33f3fe9` and on
+the fix. `go test` puts the `bin` directory of Go first in `PATH`, so the first two columns are what it does:
+
+| Length of `TMPDIR` | `PATH` as in `go test`: before | After | `PATH` of the shell: before | After |
+|---|---|---|---|---|
+| 42 | 12 | 0 | 56 | 0 |
+| 49 | 186 | 0 | 3 | 0 |
+| 53 | 75 | 0 | 1 | 0 |
+| 54 | 0 | 0 | 64 | 0 |
+| 58 | 115 | 0 | 30 | 0 |
+| 63 | 6 | 0 | 239 | 0 |
+| 67 | 1 | 0 | 75 | 0 |
+| 72 | 59 | 0 | 99 | 0 |
+| 76 | 12 | 0 | 24 | 0 |
+
+Also after the fix: 0 of 2720 runs for all lengths from 42 to 110 but 43, 40 runs each; 0 of 200 with the race detector and
+0 of 200 with `-cover`, at 49 and 63. Plain `go test -tags=integration ./internal/datadir/` with a new `TMPDIR` of 49
+characters for each run, so that no result comes from the cache: 14 of 40 fail before, 0 of 100 after.
+`make test-integration` on `33f3fe9` with 49 characters: 4 of 10 fail. `make test` on the fix: 0 of 10 with 49 and 0 of
+3 with 63 characters.
+
+The test is now in a child process that it starts itself, with no flag but the name of the test. The child lifts the limit
+before it ends: a first version did not, and failed under `-cover`, where the child writes a file at its end.
+
+**V-2, a new directory that is not private.** The test ran first against the code of `33f3fe9`:
+`go test -count=1 -tags=integration ./internal/datadir/`, exit 1.
+
+| Test | Key line, shortened |
+|---|---|
+| `should_refuse_and_remove_a_new_directory_when_it_is_not_private` | `error = <nil>, want a RefusedError: ... cannot be private, because the file system there does not keep permissions`, and `has the files ["home" "signalbox"], want ["home"]` |
+
+The test passes another user id, so the new directory fails the check by its owner. The case of the finding, a mode that
+does not hold, was run by hand: two starts with a small FUSE file system that shows every object with mode 0777. It was
+mounted in a user and mount namespace of its own, without root, once with a chmod that does nothing and once with one that
+fails.
+
+| Chmod | Code | First start | Left on disk | Second start |
+|---|---|---|---|---|
+| does nothing | `33f3fe9` | Holds the directory with mode 0777 | The directory | Refused: `has mode 0777 ... run: chmod 700`, which exits 0 and changes nothing |
+| fails | `33f3fe9` | The bare error of the chmod | The directory with mode 0777 | The same |
+| does nothing | Fix | Refused with the new message | Nothing | The same as the first |
+| fails | Fix | Refused with the new message | Nothing | The same as the first |
+
+## What the tests change for the whole process
+
+Every test of this branch was read for this after V-1. No test is parallel, so nothing runs beside a change.
+
+| Change | Where | Undone | Can it break the run |
+|---|---|---|---|
+| Limit of the file size, and `SIGXFSZ` ignored | `writeInPart` | In the child process, before it ends | Not any more: it holds in the child only |
+| Umask 0, 022 and 0177 | `setUmask`, in the tests of the new directory and of the mode of the runtime file | `t.Cleanup` | No. It counts only when a file is created. The test process opens its log and its profiles before the first test or after the last one, and `go test` creates its own files in another process. |
+| Working directory | `t.Chdir`, in four tests | By `testing` | No. `go test` passes absolute paths. |
+| `HOME`, `SIGNALBOX_HOME` | `t.Setenv` only, most of it in `homeguard.New` | By `testing` | No |
+| The path guard of `internal/datadir` | `homeguard.New` | `t.Cleanup` puts the former one back | No |
+
+No test calls `os.Setenv`, sets a flag, or changes a setting of the Go runtime. The children that the tests start are killed
+or have ended when the test ends.
+
 ## Rules broken on purpose
 
 A script outside the repository breaks one rule at a time in a copy. Before the split it broke 66, and a test failed for
@@ -149,28 +218,41 @@ empty afterwards.
 
 After the fixes the script breaks 94 rules, those of the review among them: the masks 0066, 0044 and 0011 and each single
 bit left out, `O_TRUNC` for `O_EXCL`, the error of the write dropped, an IPv6 host refused, a test helper imported and the
-guard set by product code. The unchanged control passes, and a test fails for 90 of the 94. The other four are the first
-four rows here. These rules have no test:
+guard set by product code. The unchanged control passes, and a test fails for 90 of the 94.
+
+After the verification it breaks 99. New are: a new directory accepted right after the chmod, as before; refused with the
+message for an existing one; left on disk; and an existing directory removed like a new one. The rule that the error of the
+chmod is returned is gone: the mode decides now. The control passes, and a test fails for 94 of the 99. The other five are
+the first five rows here. These rules have no test:
 
 | Rule | Why not |
 |---|---|
 | A new directory gets 0700 with its creation and not only with the chmod | A test cannot see the moment between the two. |
-| The error of the chmod after the creation is returned | The chmod of a directory that the process has just made does not fail on a local disk. |
 | The error of closing `runtime.json.tmp` is returned | Only some file systems report a failed write that late, such as NFS. |
 | The lock file is closed when another daemon has the lock | Only a descriptor stays open, and the command that gets this error ends. The lock of the other daemon is not touched. |
+| When a refused new directory cannot be removed, the error says so | Something would have to put a file in it between the creation and the removal. |
+| When a new directory cannot be looked at, the error says why | The directory would have to vanish right after its creation. |
+| A new directory is refused for its mode, and not only for its owner | No file system of a test ignores a chmod. The check is the same function, and the run by hand above shows it. An earlier version of this table said that this chmod does not fail on a local disk. That missed a chmod that does nothing. |
 | `lock <file>: <error>` for a file system without `flock` | None was available. |
 | A failed `Stat` of the open `runtime.json` | It does not fail for an open file on a local disk. |
 
 ## Checks
 
-Run again after the fixes of the review. All exit 0 in the worktree: `gofmt -l cmd internal tools` (prints nothing),
+Run again after the fixes of the verification. All exit 0 in the worktree: `gofmt -l cmd internal tools` (prints nothing),
 `go vet ./...`, `go build ./...`, `go test -race -count=1 ./...`, `CGO_ENABLED=0 go build -o /dev/null ./cmd/signalbox`, `go mod tidy -diff`,
 `make fmt-check`, `make vet`, `make test`, `make test-nocgo`, `go test -race` of `internal/datadir` and `homeguard` without
-the tag and 20 times with `-tags=integration`, and for `darwin/arm64`, `darwin/amd64` and `linux/arm64` with cgo off
-`go build ./internal/datadir/...` and `go vet -tags=integration` of both packages. `HOME` was an empty directory, and it
-was empty afterwards.
+the tag and 20 times with `-tags=integration`, `go test -cover` with the tag, and for `darwin/arm64`, `darwin/amd64` and
+`linux/arm64` with cgo off `go build ./internal/datadir/...` and `go vet -tags=integration` of both packages. `HOME` was an
+empty directory, and it was empty afterwards.
 
-Not checked: the tests on macOS (the scheduled job of M2-65), a network file system, and a run as root.
+Correction: the version of this file in `33f3fe9` lists `make test` with exit 0. That run did happen, but it was luck.
+`make test` runs `go test` without `-count`, and with the test of V-1 it failed in a part of the runs. The checks with
+`-count` beside it could not show that. One pass of `make test` is weak evidence for a second reason: `go test` prints a
+stored result, marked `(cached)`, when nothing it knows of has changed. The runs of `make test` listed above each had a new
+`TMPDIR`, and none of them was cached for `internal/datadir`.
+
+Not checked: the tests on macOS (the scheduled job of M2-65), a network file system, a real FAT or exFAT disk, and a run as
+root.
 
 ## Deviations
 
@@ -178,18 +260,19 @@ Not checked: the tests on macOS (the scheduled job of M2-65), a network file sys
   (`tasks/v1-plan/plan.md`, section 2, D-01). The first version of this file counted 281, without comments and blank lines,
   and so kept the resolver. That was the wrong count. The card names the resolver as the split point, so it moves to the
   follow-up task. `d0cfd1e` has its code, its tests and their red and green runs.
-- Size now, by `wc -l`: 396 lines of production code in `internal/datadir` (`datadir.go` 233, `runtime.go` 163), 50 of them
-  from the fixes of the review. The test helper `homeguard` has 62 lines, which only tests import; with it the sum is 458.
-  Tests: 1011 lines, 120 of them the scan in `homeguard`. The card expects about 260 lines of production code, 60 of them
+- Size now, by `wc -l`: 400 lines of production code in `internal/datadir` (`datadir.go` 237, `runtime.go` 163), 54 of them
+  from the fixes of the review and the verification. That is the limit, so nothing more fits on this branch. The test helper
+  `homeguard` has 62 lines, which only tests import; with it the sum is 462.
+  Tests: 1047 lines, 120 of them the scan in `homeguard`. The card expects about 260 lines of production code, 60 of them
   for the resolver.
 - The card has 12 tests. Nine are here under their names, and of a tenth, on a malformed runtime file, the half that checks
-  the reader. The other half and two tests are for the resolver. The 21 other tests in `internal/datadir` are for cases that
+  the reader. The other half and two tests are for the resolver. The 22 other tests in `internal/datadir` are for cases that
   the spec names: two processes, several starts at once, a failed start, a closed handle, a failed write, bad addresses,
-  paths that cannot be used, the nested guard, and since the review the cases of its findings.
-- No difference between the card and the area spec was found for the part that stays. After the review the code goes beyond
-  the area spec in five points: a path that begins with `~`, a missing parent, a directory without a bit of its owner, the
-  quotes in the chmod command, and a link in place of the lock file. [`spec.md`](spec.md#beyond-the-area-spec) has each
-  with its reason. The area spec is not changed.
+  paths that cannot be used, the nested guard, and since the review and the verification the cases of their findings.
+- No difference between the card and the area spec was found for the part that stays. The code goes beyond the area spec in
+  six points: a path that begins with `~`, a missing parent, a directory without a bit of its owner, the quotes in the
+  chmod command, a new directory whose permissions do not hold, and a link in place of the lock file.
+  [`spec.md`](spec.md#beyond-the-area-spec) has each with its reason. The area spec is not changed.
 - `~` is refused and not expanded. A refusal that says what to write is the safer reading: a shell would have expanded it,
   except in `--data-dir=~/x`, and a daemon that made a directory named `~` would hide the mistake.
 - `should_prefer_flag_then_environment_then_home_when_directory_is_resolved` is in the unit tier, as the card has it. It
@@ -205,12 +288,19 @@ Not checked: the tests on macOS (the scheduled job of M2-65), a network file sys
   the commands should is for their specs; from M2-04 on the owner check of the socket covers it.
 - M0-24: the check of `backups/`, `shadow/` and the database files needs the rules of `refusal` in `datadir.go`, for
   files with mode 0600, and the quotes of `shellWord` in its chmod command. Neither is exported yet, because nothing uses
-  them.
+  them. What it creates needs the check after the creation as well (V-2).
 - M0-35: a daemon calls `RemoveRuntime` before `Close`. `Open` wants an absolute path and an existing parent. For
   `~/.signalbox` the parent is the home directory.
 - M2-63 compares the messages of section 3.4 of the area spec. The chmod command has its path in single quotes when the
   path has a special character, and the refusals under "Beyond the area spec" are new. Whoever next changes the area spec
-  can take the five points over.
+  can take the six points over.
+- M2-66: the operator documentation can say that the data directory needs a file system that keeps permissions, and that a
+  Windows drive in WSL2 may not. It can also name the known case in `spec.md`: for a directory that a person has made on such
+  a file system, the chmod command of the message changes nothing.
+- A parent that is a symbolic link to nothing is called missing (V-4). `spec.md` has it as a known case. To name the link
+  takes a few lines in `createOrCheck`; the next task that changes this function can add them.
+- `docs/testing.md` could say that a test which sets a limit for its whole process belongs in a child process, and that
+  `-count` hides a failure of the log of `go test`. Not done here: the card does not list the file.
 - `docs/testing.md` could name `homeguard.New(t)` beside the rule that no test uses `~/.signalbox`. Not done here: the
   card does not list the file.
 
@@ -231,11 +321,22 @@ the code, and all are fixed.
 | R-8 | NIT | Two bare system errors at the lock file | Fixed: a link is refused by name, and a directory without a bit of its owner gets the message with the chmod command | Red and green run above |
 | R-9 | NIT | `ReadRuntime` waits for ever on a named pipe and reads a file of any size | Fixed: it opens without waiting, takes a regular file only and reads 16 KiB | Red and green run above. The test has a deadline of five seconds |
 
+An independent verification of `33f3fe9` confirmed the nine and did not pass the branch: one finding BLOCKING, one
+IMPORTANT, three NIT. All five were reproduced on `33f3fe9`.
+
+| Id | Severity | Finding | Action | Evidence |
+|---|---|---|---|---|
+| V-1 | BLOCKING | A test limits the size of files for the whole test process, so `go test` without `-count`, and `make test`, fail at random | Fixed: the part with the limit runs in a child process | "Red and green run after the verification": up to 239 of 400 runs fail before, 0 after |
+| V-2 | IMPORTANT | `Open` accepts a new directory whose mode does not hold. The next start refuses it with a command that changes nothing | Fixed: a new directory is checked like an existing one. The refusal names the file system and another place, and removes the directory. A chmod that fails takes the same way | Red and green run, and the run by hand on a FUSE file system |
+| V-3 | NIT | Under umask 0177 a start between the creation and the chmod gets `*RefusedError`, not `*LockHeldError` | Fixed in `spec.md`, "Edge Cases" | Reproduced: 113 of 2400 starts. The behavior is as before |
+| V-4 | NIT | A parent that is a symbolic link to nothing is called missing | Named as a known case in `spec.md`; see "Follow-ups". The code has no line left for it | Reproduced: `mkdir` then says `File exists` |
+| V-5 | NIT | A default ACL can take reading or writing from the owner of the lock file, as a umask can | Fixed in `spec.md`: the row names the ACL | Reproduced with `default:user::r-x`: the lock file has mode 0400 and the second start fails |
+
 ## Last verified state
 
-The fixer of the review ran every check above on the code of the commit that adds this text. The independent review of
-`5eb41a7` is done and its nine findings are fixed (see "Review"). A verification of the fixes follows; the orchestrating
-session records its result here.
+The second fixer ran every check above on the code of the commit that adds this text. The review of `5eb41a7` and the
+verification of `33f3fe9` are done, and "Review" has an action for each of their findings. The fixes of the verification are
+not yet verified independently; the orchestrating session records the result here.
 
 ## Open decisions
 
@@ -244,9 +345,9 @@ session records its result here.
   proposes a merge of store code into `main`.
 - Point 46 of [`tasks/cross-review-2/todo.md`](../cross-review-2/todo.md), whether `SIGNALBOX_ADDR` and the function with
   the four sources are built at all: it goes with the follow-up task. The owner has not struck them.
-- The five points of [`spec.md`](spec.md#beyond-the-area-spec) that the area spec does not have, such as the refusal of a
+- The six points of [`spec.md`](spec.md#beyond-the-area-spec) that the area spec does not have, such as the refusal of a
   path that begins with `~`. Nobody has confirmed them.
 
 ## Next action
 
-The verification of the fixes, then the merge into `develop`. M0-24 is the next task that builds on it.
+The verification of the fixes for V-1 to V-5, then the merge into `develop`. M0-24 is the next task that builds on it.
