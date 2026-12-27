@@ -22,13 +22,16 @@ test fails when a workflow breaks a rule about pins, permissions, secrets or the
 
 - `.github/workflows/ci.yml` with the three jobs.
 - `Makefile`: `mod-check`, `adr-check`, `ci`, and `-count=1` in the two targets that run the integration tier.
-- `internal/tools/repocheck`: the scan of the workflow files, with its tests and fixtures.
+- `internal/tools/repocheck`: the scan of the workflow files, with its tests and its fixture.
 - `spec.md` and this file.
 
 ## Out of scope
 
 The web, code generation and browser jobs and the coverage gates (M0-41), the cross-builds and the macOS job (M2-65),
 branch protection and `AGENTS.md` (M0-43), and any Go linter.
+
+The comparison of the pins with the dependency sheet: a follow-up task brings it back at once, on a branch stacked on this
+one. The orchestrating session gives it its number. "Needs decision 3" has the reason.
 
 ## Plan
 
@@ -45,7 +48,7 @@ branch protection and `AGENTS.md` (M0-43), and any Go linter.
 - [x] Project checks; self-review; staged diff inspected; commit
 - [x] Independent review: seven findings, all fixed, see "Review"
 - [ ] The run on git 2.45.0: stopped, see "Needs decision"
-- [ ] The first hosted run: waits for a push, see "Needs decision"
+- [ ] The first hosted run: after the merge into `develop` and its push, see "Needs decision 1"
 
 ## Acceptance criteria
 
@@ -53,13 +56,14 @@ The numbers are those of `spec.md`, which has the full text.
 
 | # | Criterion | State |
 |---|---|---|
-| 1 to 6, 13 | The scan fails on each broken rule and passes on the real workflows | Met: green run, and the rules broken on purpose |
+| 1, 3 to 6, 13 | The scan fails on each broken rule and passes on the real workflows | Met: green run, and the rules broken on purpose |
+| 2 | A pin that differs from the dependency sheet fails the test run | Out of scope: the follow-up task has it |
 | 7 | `make ci` runs seven steps in order, exits 0, and stops at a failing step | Met |
 | 8 | `make mod-check` and `make adr-check` fail when they should | Met |
 | 9 | The fresh-clone script passes with and without Node in a system directory | Met |
 | 10 | Three jobs on `ubuntu-24.04`, one `permissions` block, pinned actions, no secret | Met |
 | 11 | The integration tier runs with `-count=1` | Met |
-| 12 | The first hosted run is green | Open: needs a push |
+| 12 | The first hosted run is green | Open: follows the push of `develop` |
 
 ## Dependencies
 
@@ -229,11 +233,13 @@ changed.
 
 Owed: a second verification by Fable before a merge into `main` is proposed. The owner let Opus do the final verification until Fable is available again on 2027-01-01.
 
-**Needs decision 1: the first hosted run.** It needs a push, which the standing approval does not give. The workflow starts
-on a pull request, or on a push to `develop` or `main`. A push of `ci/go-workflows` alone starts nothing. So the owner
-either allows a push of `develop`, or a push of this branch with a pull request. Until the owner confirms a green run, the
-line of this task in the plan can be `[~]` at most. That opens M0-41. Gate M0-43 waits for the run. The date and the
-owner's words go into this file.
+**Needs decision 1, answered: the first hosted run.** It needs a push, and on 2026-12-27 the owner allowed the push of
+`develop`. The orchestrating session passed on the owner's words: "push develop, or this branch with a pull request if
+needed", and later "yes - keep pushing develop after each verified merge".
+
+So the run happens after the merge into `develop`. The session pushes `develop`, which starts the workflow, and records the
+date and the result here. No agent of this task pushes. Until the owner confirms a green run, the line of this task in the
+plan can be `[~]` at most. That opens M0-41. Gate M0-43 waits for the run.
 
 **Needs decision 2: a source for git 2.45.0.** The integration tier has to run once by hand on that version, the oldest the
 dependency sheet accepts:
@@ -252,12 +258,12 @@ Nothing was downloaded or built. The choices:
 
 Until then, row 9 of section 17 of the foundation spec stays open.
 
-**Needs decision 3: five lines over the limit.** Production code is 405 lines, and the limit is 400. The choices:
-
-- (a) The orchestrating session uses the split point of the card. The comparison with the dependency sheet, with its parser
-  and its tests, moves to a follow-up branch. Until that branch is merged, no test compares a pin with the sheet.
-- (b) The change stays whole, and the session records the exception. Recommended, because the split would leave criterion 2
-  open for a saving of a few lines.
+**Needs decision 3, closed: production code over the limit.** The review fixes brought it to 405 lines, and the limit is
+400. On 2026-12-27 the orchestrating session decided to use the split point of the card. The decision is the session's,
+under the plan's rule for a task that goes over 400 lines, and not the owner's. The comparison with the dependency sheet
+leaves this branch, with its parser, its fixture and its tests. A follow-up task brings it back at once, on a branch
+stacked on this one. The session gives it its number, and merges both into the local `develop` one after the other,
+before anything is pushed. So no pushed state lacks the comparison.
 
 ## Next action
 
