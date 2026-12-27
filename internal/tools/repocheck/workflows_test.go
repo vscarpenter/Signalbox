@@ -19,6 +19,13 @@ const (
 	noRow          = ": no row in the dependency sheet: "
 	badPermissions = ": permissions must be one top-level block with the single entry contents: read"
 	namesSecret    = ": names a secret"
+	refusedForm    = ": not in the YAML form that the scan reads: "
+	refusedChar    = ": holds a character outside printable ASCII"
+
+	noGoInputs = "11: job go: actions/setup-go needs go-version: '1.27' and check-latest: true as the first lines under with:"
+	noNodeTest = "26: job fresh-clone without \"    if command -v node || command -v npm; then\""
+	noNodeExit = "26: job fresh-clone without \"    if node --version || npm --version; then\\n" +
+		"      echo 'fresh-clone: node or npm still runs' >&2\\n      exit 1\\n    fi\""
 )
 
 // brokenRule holds the changes to the fixture workflow that break one rule.
@@ -47,8 +54,12 @@ var brokenRules = []brokenRule{
 			{"no version", checkoutPin, "actions/checkout", []string{"14" + unpinned + "actions/checkout"}},
 			{"local action", checkoutPin, "./.github/actions/checkout", []string{"14" + unpinned + "./.github/actions/checkout"}},
 			{"value on the next line", "uses: " + checkoutPin, "uses:\n          actions/checkout@v7.0.1", []string{"14" + unpinned + "uses:"}},
-			{"flow mapping", "- uses: " + checkoutPin, "- {uses: actions/checkout@v7.0.1}", []string{"14" + unpinned + "{uses: actions/checkout@v7.0.1}"}},
-			{"quoted key", "- uses: " + checkoutPin, `- "uses" : actions/checkout@v7.0.1`, []string{"14" + unpinned + `"uses" : actions/checkout@v7.0.1`}},
+			{"flow mapping", "- uses: " + checkoutPin, "- {uses: actions/checkout@v7.0.1}", []string{
+				"14" + refusedForm + "- {uses: actions/checkout@v7.0.1}", "14" + unpinned + "{uses: actions/checkout@v7.0.1}",
+			}},
+			{"quoted key", "- uses: " + checkoutPin, `- "uses" : actions/checkout@v7.0.1`, []string{
+				"14" + refusedForm + `- "uses" : actions/checkout@v7.0.1`, "14" + unpinned + `"uses" : actions/checkout@v7.0.1`,
+			}},
 		},
 	},
 	{
@@ -66,6 +77,8 @@ var brokenRules = []brokenRule{
 				[]string{"14" + noRow + "actions/cache@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v7.0.1"}},
 			{"directory of a listed action", checkoutPin, "actions/checkout/sub@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v7.0.1",
 				[]string{"14" + noRow + "actions/checkout/sub@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v7.0.1"}},
+			{"action whose row is not a pin", checkoutPin, "actions/labeler@eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee # v7.3.0",
+				[]string{"14" + noRow + "actions/labeler@eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee # v7.3.0"}},
 		},
 	},
 	{
@@ -77,25 +90,32 @@ var brokenRules = []brokenRule{
 			{"read-all", "permissions:\n  contents: read", "permissions: read-all\n", []string{"7" + badPermissions}},
 			{"empty block", "  contents: read", "", []string{"7" + badPermissions}},
 			{"second entry", "  contents: read", "  contents: read\n  id-token: write", []string{"7" + badPermissions}},
+			{"second identical block", "jobs:", "permissions:\n  contents: read\njobs:", []string{"10" + badPermissions}},
 			{"raised in a job", "    steps:", "    permissions:\n      contents: write\n    steps:", []string{"13" + badPermissions}},
-			{"raised in a job in flow form", "    steps:", "    \"permissions\": {contents: write}\n    steps:", []string{"13" + badPermissions}},
+			{"raised in a job in flow form", "    steps:", "    \"permissions\": {contents: write}\n    steps:",
+				[]string{"13" + refusedForm + `"permissions": {contents: write}`, "13" + badPermissions}},
 			{"only in a job", "permissions:\n  contents: read\n\njobs:\n  go:\n", "jobs:\n  go:\n    permissions:\n      contents: read\n",
 				[]string{"9" + badPermissions}},
 			{"secret", "make test", "make test TOKEN=${{ secrets.TOKEN }}", []string{"24" + namesSecret}},
 			{"secret by index", "make test", "make test TOKEN=${{ Secrets['TOKEN'] }}", []string{"24" + namesSecret}},
 			{"all secrets", "make test", "echo '${{ toJSON(secrets) }}'", []string{"24" + namesSecret}},
-			{"secret in a comment", "          go test ./...", "          # ${{ secrets.TOKEN }}", []string{"41" + namesSecret}},
+			{"secret in a comment", "          go test ./...", "          # ${{ secrets.TOKEN }}", []string{"42" + namesSecret}},
 		},
 	},
 	{
 		name: "should_fail_when_workflow_go_version_differs_from_go_mod",
 		changes: []change{
-			{"older version", "'1.27'", "'1.26'", []string{"11: job go: actions/setup-go without go-version: '1.27'"}},
-			{"patch version", "'1.27'", "'1.27.0'", []string{"11: job go: actions/setup-go without go-version: '1.27'"}},
-			{"no quotes", "'1.27'", "1.27", []string{"11: job go: actions/setup-go without go-version: '1.27'"}},
-			{"no version", "          go-version: '1.27'\n", "", []string{"11: job go: actions/setup-go without go-version: '1.27'"}},
-			{"no check-latest", "          check-latest: true\n", "", []string{"11: job go: actions/setup-go without check-latest: true"}},
-			{"check-latest is false", "check-latest: true", "check-latest: false", []string{"11: job go: actions/setup-go without check-latest: true"}},
+			{"older version", "'1.27'", "'1.26'", []string{noGoInputs}},
+			{"patch version", "'1.27'", "'1.27.0'", []string{noGoInputs}},
+			{"no quotes", "'1.27'", "1.27", []string{noGoInputs}},
+			{"no version", "          go-version: '1.27'\n", "", []string{noGoInputs}},
+			{"no check-latest", "          check-latest: true\n", "", []string{noGoInputs}},
+			{"check-latest is false", "check-latest: true", "check-latest: false", []string{noGoInputs}},
+			{"inputs under env", "with:", "env:", []string{noGoInputs}},
+			{"inputs under env below a with", "with:", "with:\n          cache: false\n        env:", []string{noGoInputs}},
+			{"inputs beside with", "          go-version: '1.27'\n          check-latest: true\n",
+				"        go-version: '1.27'\n        check-latest: true\n", []string{noGoInputs}},
+			{"second setup without inputs", "- run: make test", "- uses: " + setupGoPin, []string{noGoInputs}},
 			{"job without Go", "uses: " + setupGoPin, "run: go version", []string{"11: job go does not set up Go"}},
 			{"no job that the scan can read", "jobs:", "jobs: # all", []string{"1: no job found", "-: no job fresh-clone"}},
 		},
@@ -104,16 +124,41 @@ var brokenRules = []brokenRule{
 		name: "should_fail_when_fresh_clone_job_has_no_node_absence_check",
 		changes: []change{
 			{"no step", "          if command -v node || command -v npm; then\n            PATH=\"$stubs:$PATH\"\n          fi\n" +
-				"          if node --version || npm --version; then\n            exit 1\n          fi\n", "",
-				[]string{
-					"26: job fresh-clone without command -v node", "26: job fresh-clone without command -v npm",
-					"26: job fresh-clone without node --version", "26: job fresh-clone without npm --version",
-				}},
-			{"npm is not looked for", " || command -v npm", "", []string{"26: job fresh-clone without command -v npm"}},
-			{"npm is not run", " || npm --version", "", []string{"26: job fresh-clone without npm --version"}},
+				"          if node --version || npm --version; then\n            echo 'fresh-clone: node or npm still runs' >&2\n" +
+				"            exit 1\n          fi\n", "", []string{noNodeTest, noNodeExit}},
+			{"npm is not looked for", " || command -v npm", "", []string{noNodeTest}},
+			{"not looked for on every run", "          if command -v node || command -v npm; then\n",
+				"          if false; then\n            if command -v node || command -v npm; then\n", []string{noNodeTest}},
+			{"npm is not run", " || npm --version", "", []string{noNodeExit}},
+			{"exit 1 removed", "            exit 1\n", "", []string{noNodeExit}},
+			{"exit 1 after the block", "            exit 1\n          fi\n", "          fi\n          exit 1\n", []string{noNodeExit}},
+			{"only in a comment behind a command", "          if node --version || npm --version; then\n",
+				"          true # if node --version || npm --version; then\n", []string{noNodeExit}},
 			{"commented out", "if node --version || npm --version; then", "# if node --version || npm --version; then",
-				[]string{"26: job fresh-clone without node --version", "26: job fresh-clone without npm --version"}},
+				[]string{noNodeExit}},
 			{"no such job", "  fresh-clone:", "  clone:", []string{"-: no job fresh-clone"}},
+		},
+	},
+	{
+		name: "should_fail_when_a_workflow_line_has_a_yaml_form_that_can_hide_a_key",
+		changes: []change{
+			{"carriage return in a comment", "- run: make test", "# x\r      - uses: a/b@main", []string{"24" + refusedChar}},
+			{"next line in a comment", "- run: make test", "# x\u0085      - uses: a/b@main", []string{"24" + refusedChar}},
+			{"line separator in a comment", "- run: make test", "# x\u2028      - uses: a/b@main", []string{"24" + refusedChar}},
+			{"paragraph separator in a comment", "- run: make test", "# x\u2029      - uses: a/b@main", []string{"24" + refusedChar}},
+			{"permissions after a carriage return", "    steps:", "    # x\r    permissions: write-all\n    steps:", []string{"13" + refusedChar}},
+			{"tab", "make test", "make\ttest", []string{"24" + refusedChar}},
+			{"explicit key", "- run: make test", "- ? uses\n        : a/b@main",
+				[]string{"24" + refusedForm + "- ? uses", "25" + refusedForm + ": a/b@main"}},
+			{"explicit key in a flow mapping", "- run: make test", "- {? uses\n        : a/b@main}",
+				[]string{"24" + refusedForm + "- {? uses", "25" + refusedForm + ": a/b@main}"}},
+			{"alias as a key", "- run: make test", "- *k : a/b@main", []string{"24" + refusedForm + "- *k : a/b@main"}},
+			{"alias as a key in a nested list", "- run: make test", "- - *k : a/b@main", []string{"24" + refusedForm + "- - *k : a/b@main"}},
+			{"alias as a key in a flow list", "- run: make test", "- run: [*k : a/b@main]", []string{"24" + refusedForm + "- run: [*k : a/b@main]"}},
+			{"escape in a key", "- run: make test", `- "\x75ses": a/b@main`, []string{"24" + refusedForm + `- "\x75ses": a/b@main`}},
+			{"escape in a key of a flow mapping", "- run: make test", `- env: {A: b, "\x75ses": a/b@main}`,
+				[]string{"24" + refusedForm + `- env: {A: b, "\x75ses": a/b@main}`}},
+			{"anchor before a mapping", "- run: make test", "- &k\n        run: make test", []string{"24" + refusedForm + "- &k"}},
 		},
 	},
 }

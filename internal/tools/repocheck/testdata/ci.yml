@@ -36,6 +36,7 @@ jobs:
             PATH="$stubs:$PATH"
           fi
           if node --version || npm --version; then
+            echo 'fresh-clone: node or npm still runs' >&2
             exit 1
           fi
           go test ./...

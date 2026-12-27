@@ -25,18 +25,29 @@ var (
 	permissionsKey = regexp.MustCompile(`\bpermissions["']?\s*:`)
 	fullSHA        = regexp.MustCompile(`^[^\s@]+@[0-9a-f]{40}(\s|$)`)
 	secretName     = regexp.MustCompile(`(?i)\bsecrets\b`)
+
+	// These two match what can hide a key from usesKey and permissionsKey: a character that ends a
+	// line in YAML only, a line that does not start with a plain word, and a flow collection.
+	oddCharacter = regexp.MustCompile(`[^ -~]`)
+	otherForm    = regexp.MustCompile(`^(- +)*[^\w$./ -]|[^\w${][{[]`)
 )
 
-// nodeChecks are the commands that prove that the job fresh-clone runs without Node. The first two
-// decide whether node and npm need a stub, and the last two fail the job when either still runs.
-var nodeChecks = []string{"command -v node", "command -v npm", "node --version", "npm --version"}
+// nodeChecks are the parts of the fresh-clone script that prove that the job runs without Node. The
+// first decides whether node and npm need a stub. The second ends the job when either still runs.
+var nodeChecks = []string{
+	"    if command -v node || command -v npm; then",
+	"    if node --version || npm --version; then\n" +
+		"      echo 'fresh-clone: node or npm still runs' >&2\n" +
+		"      exit 1\n" +
+		"    fi",
+}
 
 // CheckWorkflows returns one line for each rule of tasks/foundation-ci/spec.md, section 6, that a
 // workflow of repo breaks. tasks/M0-19/spec.md lists the rules it knows.
 //
-// No YAML parser is an approved dependency, so it reads lines. A key that it looks for has one
-// accepted form, and any other form is a problem. It does not see a key written with an escape,
-// such as "\x75ses".
+// No YAML parser is an approved dependency, so it reads lines, and refuses the YAML forms that would
+// hide a key from it. It does not tell a line of YAML from text inside a value, so text can pass for
+// a key or a step. It catches slips, and a review still has to read every change to a workflow.
 func CheckWorkflows(repo fs.FS) ([]string, error) {
 	pins, err := readPins(repo)
 	if err != nil {
@@ -111,12 +122,18 @@ func (s *scan) report(file string, line int, format string, args ...any) {
 func (s *scan) checkFile(file, text string) {
 	// Comments count here: GitHub fills in an expression in a comment of a script as well.
 	for i, raw := range strings.Split(text, "\n") {
+		if oddCharacter.MatchString(raw) {
+			s.report(file, i+1, "holds a character outside printable ASCII")
+		}
 		if secretName.MatchString(raw) {
 			s.report(file, i+1, "names a secret")
 		}
 	}
 	lines := parseLines(text)
 	for _, l := range lines {
+		if otherForm.MatchString(l.text) {
+			s.report(file, l.number, "not in the YAML form that the scan reads: %s", l.text)
+		}
 		s.checkUses(file, l)
 	}
 	s.checkPermissions(file, lines)
@@ -157,12 +174,12 @@ func (s *scan) checkPermissions(file string, lines []line) {
 		if !permissionsKey.MatchString(l.text) {
 			continue
 		}
-		found = true
 		entries := block(lines, i)
 		readOnly := l.indent == 0 && len(entries) == 1 && entries[0].text == "contents: read"
-		if !readOnly {
+		if found || !readOnly {
 			s.report(file, l.number, "permissions must be one top-level block with the single entry contents: read")
 		}
+		found = true
 	}
 	if !found {
 		s.report(file, 1, "no top-level permissions block")
@@ -172,16 +189,16 @@ func (s *scan) checkPermissions(file string, lines []line) {
 // checkGoSetup looks at the whole step of actions/setup-go, because the step of another setup
 // action in the same job can have check-latest too.
 func (s *scan) checkGoSetup(file string, j job) {
+	inputs := "\n  with:\n    go-version: '" + s.goVersion + "'\n    check-latest: true\n"
 	setsUpGo := false
 	for _, step := range j.steps() {
-		if !slices.ContainsFunc(step, func(text string) bool { return strings.HasPrefix(text, "uses: actions/setup-go@") }) {
+		if !strings.Contains(step, "\n  uses: actions/setup-go@") {
 			continue
 		}
 		setsUpGo = true
-		for _, input := range []string{"go-version: '" + s.goVersion + "'", "check-latest: true"} {
-			if !slices.Contains(step, input) {
-				s.report(file, j.line, "job %s: actions/setup-go without %s", j.name, input)
-			}
+		if !strings.Contains(step, inputs) {
+			s.report(file, j.line, "job %s: actions/setup-go needs go-version: '%s' and check-latest: true as the first lines under with:",
+				j.name, s.goVersion)
 		}
 	}
 	if !setsUpGo {
@@ -190,9 +207,9 @@ func (s *scan) checkGoSetup(file string, j job) {
 }
 
 func (s *scan) checkNodeAbsence(file string, j job) {
-	for _, command := range nodeChecks {
-		if !slices.ContainsFunc(j.body, func(l line) bool { return strings.Contains(l.text, command) }) {
-			s.report(file, j.line, "job %s without %s", j.name, command)
+	for _, check := range nodeChecks {
+		if !slices.ContainsFunc(j.steps(), func(step string) bool { return strings.Contains(step, "\n"+check+"\n") }) {
+			s.report(file, j.line, "job %s without %q", j.name, check)
 		}
 	}
 }
@@ -247,17 +264,18 @@ func parseJobs(lines []line) []job {
 	return jobs
 }
 
-// steps returns the text of the lines of each list item in the job.
-func (j job) steps() [][]string {
-	var steps [][]string
+// steps returns the text of each list item in the job. A line keeps its depth below the dash of the
+// item, and has a line break on both sides.
+func (j job) steps() []string {
+	var steps []string
 	for i, l := range j.body {
 		first, isItem := strings.CutPrefix(l.text, "- ")
 		if !isItem {
 			continue
 		}
-		step := []string{first}
+		step := "\n  " + first + "\n"
 		for _, rest := range block(j.body, i) {
-			step = append(step, rest.text)
+			step += strings.Repeat(" ", rest.indent-l.indent) + rest.text + "\n"
 		}
 		steps = append(steps, step)
 	}

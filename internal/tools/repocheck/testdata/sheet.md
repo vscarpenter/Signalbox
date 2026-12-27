@@ -13,3 +13,4 @@
 | actions/checkout | v7.0.1 | `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` | `MIT` | `action-sha` |
 | actions/setup-go | v7.1.0 | `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb` | `MIT` | `action-sha` |
 | actions/setup-node | v7.2.0 | `cccccccccccccccccccccccccccccccccccccccc` | `MIT` | `action-sha` |
+| actions/labeler | v7.3.0 | `eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee` | `MIT` | `system-tool` |
