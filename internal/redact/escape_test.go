@@ -52,13 +52,22 @@ func TestEscapedQuotes(t *testing.T) {
 			quote := strings.Repeat(`\`, n) + `"`
 			front, back := quote+password+quote+":"+quote, quote+"}"
 			checkText(t, front+"abcdef"+back, front+Marker+back, one)
+			// The shell form, put into another string.
+			front = token + `='` + strings.Repeat(`\`, n) + `''`
+			checkText(t, front+"abcdef'", front+Marker+"'", one)
 		}
+		// Every kind of character that an unquoted value can have.
+		checkText(t, token+`: aB3_c.d-e/f+g=h~1\n`, token+": "+Marker+`\n`, one)
+		// Letters that stand for white space only behind a backslash.
+		checkText(t, token+`=\"nrtnrt\"`, token+`=\"`+Marker+`\"`, one)
 	})
 	t.Run("should_redact_the_whole_value_when_it_holds_an_escaped_quote", func(t *testing.T) {
 		// An older row takes the first part, and a new one the rest.
 		two := map[Kind]int{KindAssignment: 2}
 		checkText(t, token+`="abcdef\"ghi" x`, token+`="`+Marker+`" x`, two)
 		checkText(t, token+`='abcdef\'ghi' x`, token+`='`+Marker+`' x`, two)
+		// Between single quotes a shell runs no command.
+		checkText(t, token+"='a$`\\'bcd' x", token+`='`+Marker+`' x`, one)
 		// Two quotes, and a backslash of its own in front of the last one.
 		checkText(t, token+`=\"a\\\"bc\\\"d\\\\\" x`, token+`=\"`+Marker+`\" x`, one)
 		// Three backslashes come from two strings, and so do two of a string in
@@ -119,9 +128,14 @@ func TestBackslashesOfAQuote(t *testing.T) {
 			front, back := `"{`+escape+`"cmd`+escape+`":`+escape+`"X_`+upperToken+`=`, escape+`"}"`
 			checkText(t, front+word+back, front+Marker+back, one)
 			checkText(t, "--"+token+"="+word+escape+"'", "--"+token+"="+Marker+escape+"'", one)
+			// Without a quote behind them they are a part of the value, as before.
+			checkText(t, upperToken+"="+word+escape+" x", upperToken+"="+Marker+" x", one)
 			// Seven backslashes are long enough for a value.
 			checkText(t, upperToken+"="+escape+`"`, upperToken+"="+escape+`"`, nil)
 		}
+		// Two backslashes are one of the value, and one row finds all of it.
+		checkText(t, token+`="ends with \\"`, token+`="`+Marker+`"`, one)
+		checkText(t, token+`='ends with \\'`, token+`='`+Marker+`'`, one)
 		// Behind these quotes no other one ends the value.
 		checkText(t, token+`="abcdef\" $HOME"`, token+`="`+Marker+`\" $HOME"`, one)
 		checkText(t, token+`="abcde\"`, token+`="`+Marker+`\"`, one)
@@ -140,6 +154,7 @@ func TestEscapedQuotesThatStay(t *testing.T) {
 		texts := []string{
 			// The end of a text, and values that are too short.
 			token + `\`, token + `=\`, token + `=\"`, token + `=\"\`, token + `=\"abcdef`, token + `=\"abcdef\`, token + "=\\\"abcdef\n\\\"",
+			token + "=\\\"abcdef\r\\\"", token + "='ab\\'cdef\n'", token + "='ab\\'cdef\r'", token + `=\"éééé\"`,
 			// A Windows path.
 			`cd C:\Users\demo\` + token + `\ && dir "C:\\` + token + `\\" && set out=\"some words\"`,
 			// Regular expressions.
@@ -160,6 +175,7 @@ func TestEscapedQuotesThatStay(t *testing.T) {
 				// The text between two strings, the first of which ends with a name.
 				"{"+quote+"label"+quote+": "+quote+"Enter "+password+":"+quote+","+escape+"n      "+quote+"next"+quote+": 1}",
 				"["+quote+token+"="+quote+",       "+quote+"x"+quote+"]",
+				"[{("+quote+token+":"+quote+")}]:;,([{"+escape+"r"+escape+"t"+quote+"x"+quote,
 			)
 		}
 		for i, text := range texts {
@@ -177,6 +193,10 @@ func TestOrderOfTheRows(t *testing.T) {
 		// The second value is found in the second pass only.
 		checkText(t, apiKey+`=\"abc `+password+`: "`+token+`='ab$cdef' `+word+`"`,
 			apiKey+`=\"`+Marker+`"`+Marker+`"`, map[Kind]int{KindAssignment: 3})
+		// The second pass takes the password of the URL whole. The last row
+		// would count a part of it in the first pass.
+		checkText(t, "https://user:--"+password+"=abc/defg;"+token+`=abcdefg1\z@host.example`, "https://user:"+Marker+"@host.example",
+			map[Kind]int{KindAssignment: 1, KindURLPassword: 1})
 	})
 	t.Run("should_redact_the_front_of_a_value_when_a_token_stands_inside_it", func(t *testing.T) {
 		key := "sk-" + chars(mixed, 20)
