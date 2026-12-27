@@ -18,13 +18,15 @@ belong to another program.
 ## Decision
 
 1. All state of a daemon is in one directory: `--data-dir`, else `SIGNALBOX_HOME`, else `~/.signalbox`. The directory
-   is 0700 and every file 0600. A directory that is open to others, a symbolic link or owned by somebody else is
-   refused, not repaired.
+   is 0700 and every file that the daemon creates is 0600. A directory that is open to others, a symbolic link or
+   owned by somebody else is refused, not repaired.
 2. One daemon for each directory, enforced by `flock` on a lock file for the life of the process. No code decides by a
    pid.
 3. The daemon writes a runtime file with its address after it listens, and removes it on a clean exit. The other
-   commands find the daemon through the directory. Resolution of an address is: flag, `SIGNALBOX_ADDR`, runtime file,
-   `127.0.0.1:4310`. The last one goes when the local socket arrives (M2-04).
+   commands find the daemon through the directory: `repo` and `status` read the runtime file and no other source. From
+   M2-04 on they and the hook use the local socket in the directory. The shared address function has the order flag,
+   `SIGNALBOX_ADDR`, runtime file, `127.0.0.1:4310`. No command of V1 uses its other three sources, and the last one
+   goes when the socket arrives.
 4. A taken port is an error. The daemon does not pick another one.
 5. The daemon runs in the foreground in V1. The hook never starts it.
 6. Simulate mode has its own directory and database. It never touches the default directory (D-05, option a).

@@ -45,7 +45,8 @@ stages, the order of two writes would decide whether a merged card stays merged.
 - Every new source must be expressed as an event with a full row, and the document changes with the code.
 - A card in review whose worktree is gone stays on the board until its pull request ends. The poller must follow a
   pull request by number.
-- A finished card does not reopen when somebody works there again, unless a pull request opens. V1 has no action that
+- A finished card does not reopen when somebody works there again. It reopens in three cases: a pull request opens, the
+  worktree of a canceled card comes back, or a runner reports `queued` for a failed card. V1 has no action that
   reopens a card marked done by mistake.
 - Out of scope: pause and Kill, which are control states (ADR-0017), and the timing of stale and offline (ADR-0019).
 

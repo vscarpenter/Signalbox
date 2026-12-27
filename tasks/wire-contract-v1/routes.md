@@ -47,9 +47,11 @@ A request passes these steps in order, and the first refusal is the answer (M0-2
    there, on either listener and with or without a credential.
 6. The channel: a row that the local socket alone serves refuses a TCP request here, before anything about the caller.
 7. The access class. Then the task match, when the path or the query names the task. Both run before the body is decoded.
+   On two rows a request without a credential passes this step and is judged at step 9 (below).
 8. Decoding and validation.
 9. The task match, when the task is known only now: from the body (`/tasks/upsert`, `/escalations`), or through the
-   escalation or the command that the path names. Then the handler.
+   escalation or the command that the path names. An upsert that names no task is matched through its client key or its
+   worktree path (below). Then the handler.
 
 The task match compares the task of an ingest credential with the task of the request (section 2.6). A malformed id in the
 path or the query is refused before it, as `VALIDATION_FAILED`. **Default.** When a body names another task and has an invalid
@@ -59,12 +61,33 @@ the handler, after the task match, also when its code is `VALIDATION_FAILED`. Ro
 upsert with the credential of its client key and the id of another task gets `FORBIDDEN`, and the validation error of that row
 only when the task match passes.
 
+Two rows can admit a request that has no credential: `POST /api/v1/tasks/upsert` and `POST /api/v1/escalations`. Such a
+request passes step 7 with no principal yet and is judged at step 9, because only the body tells whether it may come
+without one. An invalid body is answered at step 8 first, and that answer speaks about the body alone. An unknown
+credential is refused at step 7, as on every other row. At step 9 a request without a credential is refused with
+`UNAUTHENTICATED` when it is no first call: an upsert whose client key already has a credential is a repeat and needs
+it, and so does an escalation that names a task. Whether a client key has a credential is a stored value, so the handler
+decides this, before its other refusals. What admits a first upsert and an escalation without a task is set by M2-01
+(section 10). The order is a default of the security baseline (`tasks/security-baseline/spec.md` section 5.1).
+
+The task of an upsert is the one that `taskId` names. When `taskId` is null and the client key is known, it is the card
+of that key (row 2 of `lifecycle.md` section 3.2), so a repeat presents the credential of that card. **Default.** When
+`taskId` is null and the client key is new, it is the card of the pair that `worktreePath` leads to (row 6), which the
+handler knows only after it has looked up the path. A credential that comes with such a request is compared with that
+card: the credential of another card gets `FORBIDDEN` and nothing is stored, also when the pair has no card yet. So the
+first upsert of a new client key comes without a credential, or with the credential of the card that it joins. Row 7 of
+that table and a worktree list that failed find no card to compare with, and keep their own refusals (section 3.4). An
+escalation whose `taskId` is null names no task, so there is nothing to match: who may open it is set by M2-01
+(section 10).
+
 The checks behind steps 2 and 7 are in `tasks/security-baseline/spec.md` (M0-14).
 
 ### 2.3 Content type and requests without a body
 
-- Every `POST` and `PATCH` carries `Content-Type: application/json`, also when it has no body. Otherwise it gets
-  `UNSUPPORTED_MEDIA_TYPE`.
+- Every `POST`, `PUT`, `PATCH` and `DELETE` carries `Content-Type: application/json`, also when it has no body.
+  Otherwise it gets `UNSUPPORTED_MEDIA_TYPE`. The check is by method and comes before routing (section 2.2). No row has
+  the method `PUT` or `DELETE`: under `/api` such a request gets 415 without the media type, and with it the 405 or the
+  404 of section 2.1 (`tasks/security-baseline/spec.md` section 4.4).
 - A row with `-` under Request takes no body. The server does not read one. **Default.** Its limit is 1 KiB and not zero, so
   that a missing limit in the route table stays a detectable mistake (M1-03).
 
@@ -77,13 +100,16 @@ The checks behind steps 2 and 7 are in `tasks/security-baseline/spec.md` (M0-14)
 | Refusal or failure | The status of the code (section 5), with the envelope of section 4. |
 | Replay of an idempotency key | The stored status and the stored body, byte for byte, refusals included (M2-10). **Default.** Two kinds of answer are never stored, so a request with the same key runs again: a refusal by the checks of section 2.2, which come before the action, and every answer with a status of 500 or above (`INTERNAL_ERROR`, `SHUTTING_DOWN`, `HEAD_UNREADABLE`). Such a status says something about the daemon or the worktree at that time, not about the request. |
 
-Every response carries the header `X-Request-Id`. The server makes the value; an id that a client sends is ignored
-(M0-28).
+Every response that the middleware or a handler writes carries the header `X-Request-Id`. The server makes the value; an
+id that a client sends is ignored (M0-28). An answer of `net/http` itself has no such header (section 4).
+
+Every answer under `/api` that the middleware or a handler writes also carries `Cache-Control: no-store`. The header is
+a default of the security baseline (`tasks/security-baseline/spec.md` section 4.5).
 
 ### 2.5 Write deadline
 
 An ordinary route has the default write deadline that M0-28 sets for each request. The default write deadline does not apply
-while a request of these rows waits. Each clears it and sets a new deadline before it writes:
+while a request of these rows waits or works. Each clears it and sets a new deadline before it writes:
 
 | Row | While |
 |---|---|
@@ -91,6 +117,7 @@ while a request of these rows waits. Each clears it and sets a new deadline befo
 | `GET /api/v1/escalations/{id}/wait` | It waits for an answer (M2-09) |
 | `POST /api/v1/hooks/claude/{event}` | It holds a repeated exchange of a gated call open (M2-48) |
 | `POST /api/v1/backup` | **Default.** It copies the database, whose size has no bound (the route is built in M2-62) |
+| `GET /api/v1/tasks/{id}/diff/files` and `GET /api/v1/tasks/{id}/diff/file` | **Default.** Each runs git, every call under its own deadline (`tasks/collectors/spec.md` section 5.1), and the second filters the patch, which can take seconds (`tasks/security-baseline/spec.md` section 9.2). The routes are built in M1-28 |
 
 ### 2.6 Access classes
 
@@ -98,7 +125,7 @@ while a request of these rows waits. Each clears it and sets a new deadline befo
 |---|---|
 | `public-meta` | Anyone who passes the request checks of step 2. Two rows: the meta route, and the session exchange, whose credential is the token in its body. |
 | `operator` | The operator session of a browser (M2-03), or the CLI over the local socket (M2-04). In simulate mode no credential is needed (D-09; `ServerMeta.sessionRequired`). |
-| `ingest` | A runner with the ingest credential of the task, or the hook channel of the local socket (M2-05). |
+| `ingest` | A runner with the ingest credential of the task, or the hook channel of the local socket (M2-05). Two rows can admit a request without a credential (section 2.2). |
 | `simulate-only` | Registered only when the daemon runs with `--simulate`. In live mode the path gets the JSON 404 (M1-31). |
 
 - Until M2-03 and M2-05 the class of a row is recorded and not enforced: the request checks are the only gate (D-09 (a)).
@@ -138,7 +165,7 @@ The column "Error codes" names groups and codes. A group stands for these codes:
 | Group | Codes | Applies to |
 |---|---|---|
 | `base` | `HOST_NOT_ALLOWED`, `FORBIDDEN_ORIGIN`, `INTERNAL_ERROR`, `SHUTTING_DOWN` | Every row |
-| `access` | `UNAUTHENTICATED`, `FORBIDDEN` | Every row whose class is not `public-meta` |
+| `access` | `UNAUTHENTICATED`, `FORBIDDEN` | Every row of class `operator` or `ingest`. A `simulate-only` row checks no principal (`tasks/security-baseline/spec.md` section 5.1). |
 | `write` | `UNSUPPORTED_MEDIA_TYPE`, `PAYLOAD_TOO_LARGE` | Every `POST` and `PATCH` |
 | `body` | `INVALID_JSON`, `VALIDATION_FAILED` | Every row with a request type |
 | `key` | `IDEMPOTENCY_KEY_REUSED` | Every row whose request type has an `idempotencyKey` |
@@ -163,9 +190,9 @@ No row names `METHOD_NOT_ALLOWED`, because the catch-all of section 2.1 answers 
 | GET | `/api/v1/control/state` | operator | M1 | - | `FreezeState` | `base`, `access` | - |
 | GET | `/api/v1/metrics` | operator | M1 | - | `FleetMetrics` | `base`, `access`, `VALIDATION_FAILED`, `NOT_FOUND` | - |
 | POST | `/api/v1/repos` | operator | M1 | `RepoRegisterRequest` | `Repo` | `base`, `access`, `write`, `body`, `key`, `SIMULATE_MODE` | 64 KiB |
-| POST | `/api/v1/simulate/clock` | simulate-only | M1 | `SimClockRequest` | 204 | `base`, `access`, `write`, `body` | 64 KiB |
-| POST | `/api/v1/simulate/reset` | simulate-only | M1 | - | 204 | `base`, `access`, `write` | 1 KiB |
-| POST | `/api/v1/simulate/trigger` | simulate-only | M1 | `SimTriggerRequest` | 204 | `base`, `access`, `write`, `body`, `NOT_FOUND` | 64 KiB |
+| POST | `/api/v1/simulate/clock` | simulate-only | M1 | `SimClockRequest` | 204 | `base`, `write`, `body` | 64 KiB |
+| POST | `/api/v1/simulate/reset` | simulate-only | M1 | - | 204 | `base`, `write` | 1 KiB |
+| POST | `/api/v1/simulate/trigger` | simulate-only | M1 | `SimTriggerRequest` | 204 | `base`, `write`, `body`, `NOT_FOUND` | 64 KiB |
 | POST | `/api/v1/tasks/upsert` | ingest | M2 | `TaskUpsertRequest` | `TaskUpsertResponse` | `base`, `access`, `write`, `body`, `NOT_FOUND`, `REPO_NOT_REGISTERED`, `SIMULATE_MODE` | 64 KiB |
 | POST | `/api/v1/tasks/{id}/heartbeat` | ingest | M2 | `HeartbeatRequest` | 204 | `base`, `access`, `write`, `body`, `NOT_FOUND`, `SIMULATE_MODE` | 64 KiB |
 | POST | `/api/v1/tasks/{id}/checks` | ingest | M2 | `CheckReportRequest` | 204 | `base`, `access`, `write`, `body`, `NOT_FOUND`, `SIMULATE_MODE` | 2 MiB |
@@ -243,7 +270,7 @@ above are what it needs.
 
 | Route | Rule |
 |---|---|
-| `POST /repos` | The daemon resolves the path itself (`spec.md` section 8.3). A second registration of the same git common directory answers 200 with the existing `Repo` and adds no row (`lifecycle.md` RI-1, M1-17). A path that is no git repository, a bare repository, or one with SHA-256 object names is `VALIDATION_FAILED` on `path`. |
+| `POST /repos` | The daemon resolves the path itself (`spec.md` section 8.3). A second registration of the same git common directory answers 200 with the existing `Repo` and adds no row. It reads the path of the main worktree, the default branch and the GitHub identity again and stores them, and it changes nothing else (`lifecycle.md` RI-1, `tasks/store-schema-v1/spec.md` section 7.4, M1-17). A path that the registration refuses is `VALIDATION_FAILED` on `path`, and the `message` of that field says which case it is: a path in no git repository, a bare repository, a repository with SHA-256 object names, one whose path holds a newline, one whose main worktree cannot be found from the path, and one in which no default branch with a valid name is found (`lifecycle.md` RI-6, `tasks/collectors/spec.md` section 4.1, and `tasks/collectors/spec.md` section 3.5 for the newline). When the daemon cannot ask git, because git is missing or too old or the probe times out or ends in another way, the path is not at fault: the answer is `INTERNAL_ERROR` with a `message` that says so, and no repository is stored or changed. **Default.** |
 | Diff, both routes | They answer 200 with `available: false` and a reason, never `NOT_FOUND`, before the first collection pass of the repository has finished, for a removed worktree, and for a simulated task (until M2-69). **Default.** They answer the same when git fails or takes too long. **Default.** So does a worktree that has no commit yet: without a HEAD there is no commit to compare a request with. An unknown task is `NOT_FOUND`. |
 | `GET /tasks/{id}/diff/file` | The server reads HEAD itself. A `head` that is not the current HEAD is 409 `HEAD_SHA_MISMATCH` with the comparison `requested_vs_head`. A `base` that is not a full commit id, or not an ancestor of HEAD, is `VALIDATION_FAILED`. So is a `path` that is not in the list of the requested group; it is refused before git runs (M1-28). |
 | `POST /tasks/upsert` | A `worktreePath` in no registered repository is `REPO_NOT_REGISTERED`, and nothing is stored (D-06). When the worktree list failed or timed out and gave no match, the daemon does not know whether the path is registered: the upsert is refused with a code that allows another try, never with `REPO_NOT_REGISTERED`, and nothing is stored (`lifecycle.md` CW-7). No code of section 5 has that meaning yet. M2-01 names it (section 10). |
@@ -251,15 +278,15 @@ above are what it needs.
 | `GET /escalations/{id}/wait` | One waiter for each escalation. A second one is refused; it does not replace the first (M2-09). An escalation that is already closed is answered at once. An unknown id is `NOT_FOUND`, and an escalation of another task is `FORBIDDEN` (section 2.6). A waiter that is attached when the daemon stops gets `SHUTTING_DOWN`. |
 | `GET /control/poll` | No side effect. A command is live while it is neither acknowledged nor expired, and the poll returns live commands only, by `sequence`. **Default.** The `cursor` of an answer never passes a live command: it stands before the oldest one, or after the newest command of the task when none is live. So a poll with the cursor of the poll before returns every live command again, whether or not the runner saw it. Delivery is at least once, and a runner knows a repeat by its `sequence` (M2-16). |
 | `POST /control/commands/{id}/ack` | A command of another task is `FORBIDDEN`. A second acknowledgement keeps the first and answers 204. What an expired command does is set by M2-01. |
-| `POST /tasks/{id}/holds/{holdId}/ack` | A standing hold that has no live command, for example because the command expired, is acknowledged by the id of the hold. The path names the task too, because a repo or fleet hold covers many tasks and the acknowledgement is about one. **Default** for the rest; M2-01 confirms it. `observed` is `stopped` for a hold with the reason `kill` and `paused` for any other; another value is `VALIDATION_FAILED` on `observed`. A hold that does not cover the task now, because it was released, has another scope or never existed, is `NOT_FOUND`, and the runner polls again. When a live command of this hold for this task still exists, the command is acknowledged with the hold and is not delivered again. A second acknowledgement of the same hold by the same task keeps the first and answers 204. When several holds cover the task, `stopped` is not replaced by `paused` as long as a `kill` hold is among them. |
+| `POST /tasks/{id}/holds/{holdId}/ack` | A standing hold that has no live command, for example because the command expired, is acknowledged by the id of the hold. The path names the task too, because a repo or fleet hold covers many tasks and the acknowledgement is about one. **Default** for the rest; M2-01 confirms it. `observed` is `stopped` for a hold with the reason `kill` and `paused` for any other; another value is `VALIDATION_FAILED` on `observed`. A hold that does not cover the task now, because it was released, has another scope or never existed, is `NOT_FOUND`, and the runner polls again. When a live command of this hold for this task still exists, the command is acknowledged with the hold and is not delivered again. A second acknowledgement of the same hold by the same task answers 204. It keeps the first while no hold over the task has changed since. After such a change `observed` is null again (`spec.md` section 7.4), so the next acknowledgement of a hold that still covers the task counts again and sets `observed`, `ackAt` and `ackVia`. When several holds cover the task, `stopped` is not replaced by `paused` as long as a `kill` hold is among them. |
 | `POST /hooks/claude/{event}` | The local socket alone serves it. Over TCP it answers 403 `LOCAL_SOCKET_ONLY` (in simulate mode `SIMULATE_MODE`, like every ingest row). On the socket it answers 200 with a `HookExchangeResponse`, also when there is nothing to print (`outcome` `empty`). **Default.** An exchange that finds another one attached to the same escalation is answered `pending` at once and attaches nothing: a repeat can arrive before the daemon has seen the end of the one before. It never gets `WAITER_ATTACHED`, because the hook ends in a deny after any bad answer that follows a `pending` (M2-44). The names of `{event}`, and the answer to a name the daemon does not know, are set by M2-39. |
 | `POST /escalations/{id}/resolve` | **Default** for the order of the refusals; M2-01 confirms it. First `ESCALATION_NOT_OPEN`, then `VALIDATION_FAILED` on `optionId` for an option that the escalation does not have, then `ACTION_NOT_SUPPORTED`, `ESCALATION_NOT_RESOLVABLE`, `VALIDATION_FAILED` for a missing note or commit, the commit sent against the pin, `HEAD_UNREADABLE`, HEAD against the pin, and last `MERGE_GATE_BLOCKED`. The two comparisons are section 5.2. HEAD is read before the transaction, in the `prepare` step of M2-10. A read that fails is not a failed `prepare`: the step hands on "no HEAD" in place of a commit, and the transaction refuses at the place that the order gives. So a closed escalation or an old commit gets its 409 also when the worktree is gone, and a resolution that compares no commit does not need HEAD at all. **Default.** A merge review of a card whose worktree is gone (`lifecycle.md` section 6.3) cannot be approved or overridden: a try that passes the checks before it answers `HEAD_UNREADABLE`, until the worktree is listed again. An action that compares no commit, such as `reject`, is not affected, and the review expires as `superseded` when the pull request is merged or closed (M2-13). Whether such a review still offers `approve` and `override` is set by M2-01. |
-| `POST /tasks/{id}/merge-review` | Only for a repository without a GitHub identity: with one, the daemon opens the review itself (M2-13). The review is pinned to the local HEAD. **Default.** A second request while a review is open answers 200 with that review, also when HEAD cannot be read, and moves no pin. **Default.** The pin follows the local HEAD: when the git collector sees a new one, the daemon moves the pin of the open review, as it does for a new pull request head. M2-01 confirms it. `HEAD_UNREADABLE` is the last refusal, as on the resolve route. |
+| `POST /tasks/{id}/merge-review` | Only for a repository without a GitHub identity: with one, the daemon opens the review itself (M2-13). The review is pinned to the local HEAD. **Default.** A second request while a review is open answers 200 with that review, also when HEAD cannot be read, and moves no pin. **Default.** The pin follows the local HEAD: when the git collector sees a new one, the daemon moves the pin of the open review, as it does for a new pull request head. M2-01 confirms it. `HEAD_UNREADABLE` is the last refusal of this route: `NOT_FOUND`, `PRECONDITION_REFUSED` and the answer to a repeat come before it. HEAD is read as on the resolve route, in the `prepare` step. When the worktree of such a card is removed, the card is `canceled`, as every queued or working card is: without a pull request it is never in review (`lifecycle.md` section 6.2). No rule ends its open review then: M2-13 ends a review with its pull request, and this one has none. So the review stays open and keeps the card listed (`lifecycle.md` section 9.2), `approve` and `override` answer `HEAD_UNREADABLE` until the worktree is listed again, as the row of the resolve route says, and `reject` is not affected. Whether a canceled card ends its review is set by M2-01. |
 | `POST /tasks/{id}/done` | An open awaiting-input item does not refuse the action, and marking the task done ends that item as `superseded` (`lifecycle.md` section 9.4, M2-71). Every other open escalation is `PRECONDITION_REFUSED` with `escalation_open`. |
 | `PATCH /repos/{id}/policy` | The body is the complete set of editable values, although the method is `PATCH`: the values that `Repo` has and the request lacks stay as they are (`spec.md` section 8.3). |
 | `POST /control/holds` | **Default** for the order of the refusals; M2-01 confirms it. First `NOT_FOUND` for an unknown task or repository, then `CONTROL_SEQUENCE_STALE`, then `ACTION_NOT_SUPPORTED`. |
 | `POST /control/holds/{id}/release` | **Default** for the order of the refusals; M2-01 confirms it. First `NOT_FOUND` for an id that never named a hold, then `CONTROL_SEQUENCE_STALE`, then `NOT_FOUND` for a hold that is not in force any more, then `PRECONDITION_REFUSED` for a hold that this route may not lift, then `ACTION_NOT_SUPPORTED`. When another tab released the hold, the release raised the sequence: a view from before it gets `CONTROL_SEQUENCE_STALE`, and a view from after it gets `NOT_FOUND`. Which holds the route may not lift is set by M2-01. |
-| `POST /session` | Exchanges the one-time token of the printed URL for the session cookie, set in the answer. The token is in the body, so that it is in no request line and no `GET` changes anything. A used, unknown or malformed token is `UNAUTHENTICATED` and sets no cookie. Where the token stands in the URL, and the name and life of the cookie, are set by M0-14. |
+| `POST /session` | Exchanges the one-time token of the printed URL for the session cookie, set in the answer. The token is in the body, so that it is in no request line and no `GET` changes anything. A used, expired, unknown or malformed token is `UNAUTHENTICATED` and sets no cookie. Where the token stands in the URL, and the name and life of the cookie, are set by M0-14. |
 | `POST /session/links` | Issues a new one-time URL. Local socket only. It ends no session (M2-03). |
 | `POST /backup`, `POST /repos/{id}/purge` | Local socket only (M2-62). A relative backup path is `VALIDATION_FAILED`; an existing target is `PRECONDITION_REFUSED`. A purge ends every open stream after its commit (`stream.md` section 3.3). |
 
@@ -290,27 +317,31 @@ Every answer with a status of 400 or above, on any path under `/api`, is `applic
 | Extra members | Some codes have more members, on the top level beside the two (section 5.1). An answer has every extra member of its own code and none of another code: such a member is absent, not null. |
 | Types | An answer whose code has no extra members is an `ErrorEnvelope`, with the two members. A code with extra members has a type of its own, with the two members and its own. Its name is the words of the code, each with a capital first letter, and `Error`: `HeadShaMismatchError` for `HEAD_SHA_MISMATCH`. Each type is registered (M0-21, M1-03), and within each every member is present (`spec.md` section 3.6). `error` says which type an answer has. No other member of the contract selects the type of its object; here the product spec fixes the shape (L460). So `reason` is a text under two codes and a `PreconditionReason` under a third. |
 | Unknown code | A client treats it as a generic failure and shows `message` (M2-26). |
-| One writer | One function writes the envelope (M0-28), and one table holds the status of each code (M1-03). |
+| One writer | Each shape has one writer. One function writes the `ErrorEnvelope` of every code that has no extra members (M0-28). Each type of a code with extra members has one function that writes it (M1-03; M0-28 has the one for `PAYLOAD_TOO_LARGE`). Every writer takes the status from the one table that holds the status of each code (M1-03). No handler builds an error body by hand. |
 
-Two failures lie outside this rule, because no handler runs. `net/http` answers a request whose headers are too large or
-malformed itself, and not as JSON (expected and **unverified**; M0-28 checks it by hand). And a stream that has started cannot
-answer an error any more: it ends, and the client connects again.
+Two failures lie outside this rule, because no handler runs. `net/http` answers a request itself, and not as JSON, when
+its headers are malformed or too large, or when an HTTP/1.1 request has no `Host`, two of them or a malformed one: a
+plain 400, and 431 for headers that are too large. Such an answer has no envelope, no `X-Request-Id` and none of the
+response headers of the security baseline. This was run for `tasks/security-baseline/spec.md` section 4.2; M0-28 repeats
+it with its own header limit and notes the status. And a stream that has started cannot answer an error any more: it
+ends, and the client connects again.
 
 ## 5. Error codes
 
 The product spec fixes one string, `HEAD_SHA_MISMATCH` (L460). The other strings are a **default** of this document, and so is
 the status of a failed validation: 422 for every such failure, a missing `reviewedHeadSha` and a blank override note included.
 The findings name 400 for the first and 422 for the second; the plan tests 422 for the blank note (M2-12) and asks for one
-status (M1-03). 400 is left for a body that is not JSON. Section 9 names the other statuses that this document chose.
+status (M1-03). 400 is left for a body that is not one JSON object. Section 9 names the other statuses that this
+document chose.
 
 | Code | Status | Trigger | Extra members | Test |
 |---|---|---|---|---|
-| `INVALID_JSON` | 400 | V2-06. The body is not one JSON value: a syntax error, data after the value, a duplicate member, or invalid UTF-8. | - | `should_return_invalid_json_code_when_body_is_not_json` (M1-04) |
-| `VALIDATION_FAILED` | 422 | V2-06. The body or a parameter parses and breaks a rule: an unknown member of an operator request, a missing member, a bad id, cursor or limit, an option that the escalation does not have, a text over its limit, a pattern that does not compile. | `fields` | `should_return_field_list_when_validation_fails` (M1-04) |
-| `UNAUTHENTICATED` | 401 | V2-06. The row needs a principal and the request has no valid one: no session, an unknown credential, a used one-time token. | - | `should_return_unauthenticated_when_operator_route_has_no_session` (M2-03) |
+| `INVALID_JSON` | 400 | V2-06. The body is not one JSON object: an empty body, a syntax error, another value such as `null` or an array, data after the value, a duplicate member, or invalid UTF-8. | - | `should_return_invalid_json_code_when_body_is_not_json` (M1-04) |
+| `VALIDATION_FAILED` | 422 | V2-06. The body or a parameter parses and breaks a rule: an unknown member of an operator request, a member that is missing where the contract needs it (`spec.md` section 3.6), a bad id, cursor or limit, an option that the escalation does not have, a text over its limit, a pattern that does not compile. | `fields` | `should_return_field_list_when_validation_fails` (M1-04) |
+| `UNAUTHENTICATED` | 401 | V2-06. The row needs a principal and the request has no valid one: no session, an unknown credential, a used or expired one-time token. | - | `should_return_unauthenticated_when_operator_route_has_no_session` (M2-03) |
 | `FORBIDDEN` | 403 | The principal is valid and may not do this: another access class, or the task of another credential. | - | `should_return_forbidden_when_ingest_principal_calls_an_operator_route` (M2-05) |
 | `FORBIDDEN_ORIGIN` | 403 | V2-06. Fetch metadata or `Origin` says that another site sent the request. | - | `should_refuse_when_origin_differs_from_host_or_is_null` (M0-29) |
-| `HOST_NOT_ALLOWED` | 403 | The `Host` header is not on the allow-list: another name, another port, or none. | - | `should_refuse_get_and_stream_when_host_header_is_not_allowed` (M0-29) |
+| `HOST_NOT_ALLOWED` | 403 | The `Host` header is not on the allow-list: another name, another port, no port, an empty header, or none at all in HTTP/1.0. An HTTP/1.1 request without `Host` never reaches this check: `net/http` answers it (section 4). | - | `should_refuse_get_and_stream_when_host_header_is_not_allowed` (M0-29) |
 | `LOCAL_SOCKET_ONLY` | 403 | The row is served on the local socket alone, and the request came over TCP. | - | `should_refuse_hook_endpoint_when_request_arrives_over_tcp` (M2-45) |
 | `NOT_FOUND` | 404 | V2-06. No such path, a well-formed id that names nothing, or a hold that is not in force or does not cover the task (section 3.4). | - | `should_return_json_404_when_api_path_is_unknown` (M0-28) |
 | `METHOD_NOT_ALLOWED` | 405 | V2-06. The path exists under another method. The `Allow` header lists the methods. | - | `should_return_json_405_with_allow_header_when_method_is_wrong` (M0-28) |
@@ -327,7 +358,7 @@ status (M1-03). 400 is left for a body that is not JSON. Section 9 names the oth
 | `SIMULATE_MODE` | 409 | The daemon runs with `--simulate` and takes no real work: ingest, a hook call, a repository registration, a session link. | - | `should_refuse_ingest_request_when_daemon_runs_in_simulate_mode` (M1-31) |
 | `IDEMPOTENCY_KEY_REUSED` | 409 | V2-06. The key was used for a request with another body. Nothing ran. | - | `should_reject_with_key_reused_when_same_key_has_a_different_hash` (M2-10) |
 | `PAYLOAD_TOO_LARGE` | 413 | V2-06. The body is larger than the limit of its row. | `limitBytes` | `should_reject_body_with_payload_too_large_when_over_route_limit` (M0-28) |
-| `UNSUPPORTED_MEDIA_TYPE` | 415 | V2-06. A `POST` or `PATCH` whose content type is not `application/json`. | - | `should_return_415_when_mutating_request_is_text_plain` (M0-29) |
+| `UNSUPPORTED_MEDIA_TYPE` | 415 | V2-06. A `POST`, `PUT`, `PATCH` or `DELETE` whose content type is not `application/json`. | - | `should_return_415_when_mutating_request_is_text_plain` (M0-29) |
 | `INTERNAL_ERROR` | 500 | V2-06. A panic, a failed store write, or any failure without a code of its own. | - | `should_return_internal_error_envelope_when_handler_panics` (M0-28) |
 | `SHUTTING_DOWN` | 503 | V2-06. The daemon is stopping. The client may try again. | - | `should_answer_shutting_down_when_daemon_stops_while_waiter_is_attached` (M2-09) |
 | `HEAD_UNREADABLE` | 503 | The daemon could not read HEAD of the worktree, so it cannot compare a pin or set one: git failed or took too long, or the worktree is gone (section 3.4). Nothing was resolved. | - | `should_refuse_and_record_no_resolution_when_head_cannot_be_read` (M2-11) |
@@ -489,7 +520,7 @@ Not an operator request: it carries no idempotency key, because the token works 
 | Field | Type | Null | Meaning |
 |---|---|---|---|
 | `url` | `string` | no | The one-time URL to open. It holds a secret and is treated like the token. |
-| `expiresAt` | `Timestamp` | yes | When the link stops working. Null when it has no end but its first use; M0-14 decides. |
+| `expiresAt` | `Timestamp` | no | When the link stops working if nobody opens it. A link always has this end (`tasks/security-baseline/spec.md` section 6.1). It also stops working at its first use, and when a newer link replaces it. |
 
 #### BackupRequest
 
@@ -567,10 +598,12 @@ member of `RepoPolicyRequest` is a breaking change after the freeze at M1-05 (`s
 |---|---|---|---|
 | `HEAD` on the stream and the wait route opens and attaches nothing | 2.1 | This document. The router sends `HEAD` to the `GET` handler (V2-03). | A probe could take the one waiter slot of an escalation. |
 | The order of the checks for a task that only the body names: `VALIDATION_FAILED` before `FORBIDDEN` | 2.2 | This document. M2-05 compares the task in the path or the body and does not say when. | With the match first, the server reads the task id out of a body it has not validated. |
+| A credential that comes with an upsert of a new client key and a null `taskId` is compared with the card that `worktreePath` leads to: the credential of another card gets `FORBIDDEN`, also when the pair has no card yet | 2.2 | This document, after the default of section 2.6 that an ingest credential belongs to one task. `tasks/security-baseline/spec.md` section 8 and M2-05 compare a credential with the task that the path or the body names. Neither names a request whose body has no task id. | With such a credential ignored, the request counts as a first call: a principal that is bound to one task creates or joins the card of another worktree, and no answer says that the credential was the wrong one. |
 | A limit of 1 KiB for a row without a body, which must still send the JSON content type | 2.3 | This document. M0-29 checks the content type of every `POST`. | An exception in the check for single rows. |
 | 200 for every success with a body, 204 for every success without one | 2.4 | This document. `spec.md` section 16 leaves the status here. | Other statuses change the client and the tests, not a type. |
 | Refusals by the checks before the action, and answers of 500 and above, are not stored under the idempotency key | 2.4 | This document. M2-10 leaves the answer of a failed HEAD read to the area spec and stores no key for an internal error. | A stored 503 answers every retry of that intent for 24 hours, although HEAD can be read again. |
 | The backup route has no default write deadline while it copies | 2.5 | This document. The plan names the stream, the wait and the hook route only. | When a copy outlasts the deadline, its answer cannot be sent: the command reports a failure although the copy may be complete. |
+| The two diff routes have no default write deadline while git runs and a patch is filtered | 2.5 | This document. The plan names the stream, the wait and the hook route only. A git call may use its whole deadline (`tasks/collectors/spec.md` section 5.1), and the filter is slow (`tasks/security-baseline/spec.md` section 9.2). | With the default deadline on these routes, M0-28 has to choose a value above the slowest diff answer, which no document bounds. Below it the connection ends before the answer, also before the `available: false` of section 3.4. |
 | A credential of another task gets `FORBIDDEN`, also for an id that does not exist | 2.6 | This document. The card of M2-06 leaves it to the area spec. | `NOT_FOUND` hides the task as well, but tells a misconfigured runner less. |
 | An escalation or a command of another task is `FORBIDDEN`, and an unknown one is `NOT_FOUND` | 2.6 | M2-09 and M2-16 test a refusal for the first and the 404 for the second; the code of the first is this document's. | `NOT_FOUND` for both hides that the id exists, and tells a misconfigured runner less. |
 | The strict decoder for the session exchange, and the ingest decoder for the envelope of the hook | 2.7 | This document. M1-04 names three decoders by sender and not by row. | A strict envelope refuses the exchange of a newer hook, which then follows its fail mode. |
@@ -582,6 +615,7 @@ member of `RepoPolicyRequest` is a breaking change after the freeze at M1-05 (`s
 | "Recently closed" is 24 hours and at most 200 | 3.3 | This document. The plan names no number. | A shorter time hides a lapsed gate sooner after a reload. |
 | The diff is not available when git fails or takes too long | 3.4 | This document. The card of M1-28 names the first pass, a removed worktree, a simulated task and a git strategy without patches. | `INTERNAL_ERROR`: the drawer shows a failed request with Retry in place of a reason. |
 | The diff is not available for a worktree without a commit | 3.4 | This document. `TaskDiff.headSha` can be null, and the plan does not name the case. | A patch request without `head`, and a mismatch answer whose `expected` can be null. |
+| A registration that cannot ask git answers `INTERNAL_ERROR` | 3.4 | This document. `tasks/collectors/spec.md` section 4.1 refuses a path for what git says about it; no card names a git that is missing, too old or too slow. | `VALIDATION_FAILED` blames the path of the operator for a fault of git. A reason of `PRECONDITION_REFUSED`, or the code that M2-01 names for an upsert that cannot be decided (section 10), is a new value in the contract. |
 | The cursor of the poll never passes a live command | 3.4 | This document. M2-16 asks for delivery until the acknowledgement; `spec.md` calls the cursor opaque. | With a cursor that moves past what was sent, a runner that crashes after a poll never sees the pause again. |
 | The acknowledgement by hold id: the values of `observed`, `NOT_FOUND` for a hold that does not cover the task, and what happens to a live command, to a repeat and under several holds | 3.4 | This document. The plan asks for the form only (M2-16, M2-49). | M2-01 may change the rules; the route and its body stay. |
 | A second hook exchange is answered `pending` | 3.4 | This document. M2-09 refuses a second wait call; the plan does not name the case for the hook. | With `WAITER_ATTACHED` the hook denies a call that the operator can still approve. |
@@ -600,7 +634,7 @@ member of `RepoPolicyRequest` is a breaking change after the freeze at M1-05 (`s
 | Owner | Has to settle |
 |---|---|
 | `tasks/security-baseline/spec.md` (M0-14) | The checks of each access class, the place of the token in the URL, the cookie, the life of a link, the `Host` value of a socket request. |
-| `tasks/control-plane/spec.md` (M2-01) | The server window of the wait. How the ingest credential is sent, and what admits a first upsert. The code that refuses an upsert when the worktree list failed (`lifecycle.md` CW-7): it allows another try and is not `REPO_NOT_REGISTERED`. The order of the refusals of the resolve route and of the two hold routes. How `Execute` audits a refusal that is not stored under its key (section 2.4). The rules of an acknowledgement by hold id (section 3.4). The holds that the release route may lift. What an acknowledgement of an expired command does. That the pin of a merge review without GitHub follows the local HEAD, and what follows when HEAD has moved away from a permission that is pinned to it (section 5.2). Who may open an escalation without a task and wait on it. Whether a merge review of a card whose worktree is gone still offers `approve` and `override`, which answer `HEAD_UNREADABLE` then (section 3.4). Whether `SCOPE_FROZEN` gets a sender. |
+| `tasks/control-plane/spec.md` (M2-01) | The server window of the wait. How the ingest credential is sent, and what admits a first upsert. The code that refuses an upsert when the worktree list failed (`lifecycle.md` CW-7): it allows another try and is not `REPO_NOT_REGISTERED`. The order of the refusals of the resolve route and of the two hold routes. How `Execute` audits a refusal that is not stored under its key (section 2.4). The rules of an acknowledgement by hold id (section 3.4). The holds that the release route may lift. What an acknowledgement of an expired command does. That the pin of a merge review without GitHub follows the local HEAD, and what follows when HEAD has moved away from a permission that is pinned to it (section 5.2). Who may open an escalation without a task and wait on it. Whether a merge review of a card whose worktree is gone still offers `approve` and `override`, which answer `HEAD_UNREADABLE` then (section 3.4). Whether a merge review without GitHub ends when its card is canceled because the worktree was removed (section 3.4). Whether `SCOPE_FROZEN` gets a sender. |
 | `tasks/claude-hook/spec.md` (M2-39) | The names of `{event}` and the answer to an unknown one. What the hook does after `PAYLOAD_TOO_LARGE`. The pause between two exchanges, which must also hold when the daemon answers a repeated exchange with `pending` at once (section 3.4). |
 | `tasks/store-schema-v1/spec.md` (M0-13) | That a released hold keeps its row, so that the release route can tell it from an id that never named a hold (section 3.4). |
 | M1-03, M1-04 | The route table and the error catalogue in code, from sections 3 and 5; the decoder column from section 2.7. |

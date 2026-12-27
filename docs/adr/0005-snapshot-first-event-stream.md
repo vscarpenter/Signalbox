@@ -35,7 +35,7 @@ work from it.
 5. A `keep_alive` event with the server time goes out every 15 s, also while other events flow.
 6. Each connection has a bounded buffer. When it overflows, the server closes that stream only. The publisher never
    waits for a reader.
-7. Heartbeat and spend changes of one task go out at most once per second. Every other change goes out at once.
+7. Changes of one task that move only times, activity and spend go out at most once per second. Others go out at once.
 8. The client opens one stream per tab, closes it while the tab is hidden, and reconnects itself with a growing delay.
 9. `GET /api/v1/snapshot` returns the content of the first event, for the CLI and for tests.
 
