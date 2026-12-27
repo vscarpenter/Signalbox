@@ -49,12 +49,7 @@ func WireContract() WireRegistry {
 			{reflect.TypeFor[Date](), jsontext.KindString},
 			{reflect.TypeFor[MicroUSD](), jsontext.KindNumber},
 		},
-		Enums: []WireEnum{
-			wireEnum(TaskStageQueued, TaskStageWorking, TaskStageNeedsYou, TaskStageInReview,
-				TaskStageDone, TaskStageFailed, TaskStageCanceled),
-			wireEnum(ServerModeLive, ServerModeSimulate),
-			wireEnum(CostSourceNone, CostSourceRunnerReported, CostSourceTranscriptEstimate, CostSourceSimulator),
-		},
+		Enums: wireEnums(),
 		Structs: []WireStruct{
 			wireStruct(serverMetaSamples()),
 			wireStruct(repoSamples()),
@@ -63,7 +58,30 @@ func WireContract() WireRegistry {
 			wireStruct(costSamples()),
 			wireStruct(tokenCountsSamples()),
 			wireStruct(snapshotSamples()),
+			wireStruct(keepAliveSamples()),
+			wireStruct(errorEnvelopeSamples()),
+			wireStruct(payloadTooLargeErrorSamples()),
 		},
+	}
+}
+
+func wireEnums() []WireEnum {
+	return []WireEnum{
+		wireEnum(TaskStageQueued, TaskStageWorking, TaskStageNeedsYou, TaskStageInReview,
+			TaskStageDone, TaskStageFailed, TaskStageCanceled),
+		wireEnum(ServerModeLive, ServerModeSimulate),
+		wireEnum(CostSourceNone, CostSourceRunnerReported, CostSourceTranscriptEstimate, CostSourceSimulator),
+		wireEnum(StreamEventNameSnapshot, StreamEventNameRepo, StreamEventNameRepoHealth, StreamEventNameTask,
+			StreamEventNameEscalation, StreamEventNameTimelineEvent, StreamEventNameFreeze, StreamEventNameMetrics,
+			StreamEventNameKeepAlive),
+		wireEnum(ErrorCodeInvalidJSON, ErrorCodeValidationFailed, ErrorCodeUnauthenticated, ErrorCodeForbidden,
+			ErrorCodeForbiddenOrigin, ErrorCodeHostNotAllowed, ErrorCodeLocalSocketOnly, ErrorCodeNotFound,
+			ErrorCodeMethodNotAllowed, ErrorCodeHeadSHAMismatch, ErrorCodeEscalationNotOpen,
+			ErrorCodeEscalationNotResolvable, ErrorCodeMergeGateBlocked, ErrorCodeScopeFrozen,
+			ErrorCodeControlSequenceStale, ErrorCodeActionNotSupported, ErrorCodePreconditionRefused,
+			ErrorCodeWaiterAttached, ErrorCodeRepoNotRegistered, ErrorCodeSimulateMode, ErrorCodeIdempotencyKeyReused,
+			ErrorCodePayloadTooLarge, ErrorCodeUnsupportedMediaType, ErrorCodeInternalError, ErrorCodeShuttingDown,
+			ErrorCodeHeadUnreadable),
 	}
 }
 

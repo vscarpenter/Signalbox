@@ -70,7 +70,8 @@ every member (M0-22).
 `StreamEvent` is the pair of name and data (`stream.md` 2.2). It is not a JSON value: the name goes into the `event:`
 line and the data into the `data:` line. `NewStreamEvent(data)` takes the name from the type of the data, so a pair
 that does not match cannot be made. The interface `StreamData` lists the types that have an event: here `Snapshot`,
-`Repo`, `TaskCard` and `KeepAlive`. M1-01 adds a method to each new one.
+`Repo`, `TaskCard` and `KeepAlive`. M1-01 adds a method to each new one. The data is a value, never a pointer or nil.
+Nothing checks this, so the comment of the function says it.
 
 ### Registry
 
@@ -92,19 +93,29 @@ Types that are exported and not on the wire are on a list in the test, each with
 
 One file per sample: `internal/domain/testdata/golden/<TypeName>.<sample>.json`, indented by two spaces, with a newline
 at the end. ADR-0004 fixes no other layout. The test writes them only with `go test ./internal/domain/ -update`. Sample
-values use fixed ids and times. A text in a sample shows a form and is not a ruling on wording.
+values use fixed ids and times. A text in a sample shows a form and is not a ruling on wording. `docs/testing.md` says
+how to run and to change them.
+
+A sample card without an agent is never `queued`. `lifecycle.md` starts every card at `working` (section 3.1), and only
+a runner's upsert, which has a session, gives `queued` (SE-7 and the grid in section 6.2). A test holds every sample to
+this, also a card inside another sample.
 
 Two groups of enum values cannot be in a fixture yet. The test lists them with the reason, and fails when an entry of
-the list is in a fixture after all:
+the list is in a fixture after all, or names a value that no enum has. So a value that no fixture shows cannot be
+deleted unnoticed either:
 
 - All of `StreamEventName`: the name stands in the `event:` line and never in JSON.
 - The ten error codes whose type M1-03 registers. An `ErrorEnvelope` with such a code would break `routes.md` section 4.
 
-### Split point
+### Split point and delivery
 
 Part 1: `Date`, the read types, the registry, their fixtures and all checks. Part 2: the stream envelope, the error codes
-and the error types with their fixtures. Part 1 builds and passes its tests alone. They are two commits when the
-production code of the task passes 400 lines, and in any case written in this order.
+and the error types with their fixtures. Part 1 builds and passes its tests alone.
+
+The production code of the task passes 400 lines. So the branch goes into `develop` in two merges, back to back and with
+one push: first the commit of part 1, `d23b5c6`, then the tip of the branch, which adds part 2 and the fixes of the
+independent review. Each merge brings at most 400 lines of production code. What the review found in part 1 is thus on
+`develop` only between the two merges.
 
 ## Constraints
 
@@ -113,6 +124,8 @@ production code of the task passes 400 lines, and in any case written in this or
 - Every field has an explicit `json` name in camelCase and no option. A nullable field is a pointer. A list is a slice
   and never a pointer to one.
 - The generator can walk every type: no map, interface value, float, `time.Time` or embedded struct in a wire struct.
+  The type of a member is in the registry, or it is `string`, `bool` or `int64`, or a pointer to one of these or a list
+  of them. No type is in the registry twice.
 - Works with cgo off. The tests read files of their own package, need no build tag, and take less than 100 ms each.
 - No fixture holds a machine path, the address of a person or a text in the form of a token.
 
@@ -126,13 +139,17 @@ production code of the task passes 400 lines, and in any case written in this or
 | Encoding a `Date` that was never set | Not checked: it is written as `""`, as an id is. A date that can be unknown is a `*Date`. |
 | A body with an enum value that this version does not know | Decodes, and keeps the value. |
 | A body with an unknown member | The caller's options decide, as for every type of the package. |
+| A body with `null` in a member that is not nullable | An id, a `Timestamp`, a `Date`, a `MicroUSD` and `TokenCounts` refuse it. In a member of another type it gives the zero value without an error. |
 | `PayloadTooLargeError` read as `ErrorEnvelope` | Gives the two common members. |
 | A fixture that is missing, or differs by one byte | The test fails, names the file and leaves it as it is. |
 | A fixture without a sample, as after a type was removed | The test fails and names the file. `-update` does not delete it. |
 | An exported type, an enum constant or a nullable field without its entry or sample | The test fails and names it. |
-| A sample name used twice for one type | Does not compile: the samples of a type are a map literal. |
+| An enum value that is deleted from the code and the registry | The test fails: a fixture or the list of values without one still names it. |
+| A type that is registered twice, or a member whose type is not registered | The test fails and names it. |
+| A sample name used twice for one type | Not possible: the samples of a type are a map, and a key that stands twice in its literal does not compile. |
+| Encoding a `StreamEvent` itself | An error, because it has no exported field. Only its data is JSON. |
 
-Rollback: revert the commits. Nothing outside the package uses the new types yet.
+Rollback: revert the two merges, the later one first. Nothing outside the package uses the new types yet.
 
 ## Out of scope
 
@@ -157,27 +174,29 @@ Git.
 
 ## Acceptance criteria and verification steps
 
-All tests are in `internal/domain`. Each check of rows 4 to 10 is a function that a small bad input shows to work and
-that then runs on the real package.
+All tests are in `internal/domain`. Each check of rows 2, 4 to 10, 17 and 18 is a function that a small bad input shows
+to work and that then runs on the real package.
 
 | # | Criterion | Proved by |
 |---|---|---|
 | 1 | Each sample encodes to the bytes of its golden file. | `should_match_golden_file_when_each_registered_type_is_marshalled` |
-| 2 | Each golden file decodes, with unknown members refused, to a value equal to its sample, and encodes to the same bytes again. | `should_decode_golden_file_back_to_an_equal_value_when_round_tripped` |
+| 2 | Each golden file decodes, with unknown members refused, to a value equal to its sample, and encodes to the same bytes again. | `should_decode_golden_file_back_to_an_equal_value_when_round_tripped`, `should_fail_when_the_text_has_an_unknown_member`, `should_fail_when_the_text_holds_another_value`, `should_fail_when_the_text_has_another_form` |
 | 3 | A primitive encodes as the JSON kind that the registry gives. | `should_encode_as_the_registered_kind_when_a_primitive_is_marshalled` |
 | 4 | A list of any registered struct is `[]`, whether it is nil or empty. | `should_emit_empty_array_not_null_when_a_list_field_is_empty` |
-| 5 | Every exported type is in the registry or on the list of types off the wire, and that list has no stale entry. | `should_fail_when_an_exported_wire_type_is_missing_from_the_registry` |
+| 5 | Every exported type is in the registry or on the list of types off the wire, and that list has no stale entry. No type is in the registry twice. | `should_fail_when_an_exported_wire_type_is_missing_from_the_registry`, `should_fail_when_a_type_is_registered_twice` |
 | 6 | The constants of each enum in the source are its values in the registry, in the same order. No exported constant lacks a type. | `should_list_every_enum_value_when_registry_is_enumerated` |
-| 7 | The fixtures show every nullable field as null and set, and every enum value but the two listed groups. | `should_fail_when_a_nullable_field_or_enum_value_has_no_fixture_showing_it` |
+| 7 | The fixtures show every nullable field as null and set, and every enum value but the two listed groups, also inside a nested value. The list of these groups has no stale entry. | `should_fail_when_a_nullable_field_or_enum_value_has_no_fixture_showing_it`, `should_find_a_value_when_it_is_behind_a_pointer_or_in_a_list` |
 | 8 | Every field of a wire struct has a camelCase `json` name and no option. | `should_fail_when_a_wire_field_has_no_json_name_or_uses_an_omit_option` |
-| 9 | Without `-update` a difference is an error that names the file, and the file keeps its bytes. With it the file is written. | `should_fail_and_leave_the_file_unchanged_when_output_differs_and_update_is_not_set`, `should_write_the_file_when_update_is_set` |
+| 9 | Without `-update`, which is off by default, a difference is an error that names the file, and the file keeps its bytes. With it the file is written. | `should_only_compare_when_the_update_flag_is_not_given`, `should_fail_and_leave_the_file_unchanged_when_output_differs_and_update_is_not_set`, `should_fail_and_write_nothing_when_the_file_is_missing_and_update_is_not_set`, `should_pass_when_the_file_holds_the_output`, `should_write_the_file_when_update_is_set` |
 | 10 | A file in the golden directory that belongs to no sample is an error that names it. | `should_fail_when_a_golden_file_matches_no_registered_sample` |
 | 11 | A `Date` that is not a real day in the one form is refused; a real one comes back as it was. | `should_reject_date_when_text_is_not_a_real_day_in_the_one_form`, `should_return_the_same_text_when_date_is_a_real_day` |
-| 12 | An event has the name that `stream.md` 3.1 gives to its data. | `should_name_the_event_after_its_data_when_a_stream_event_is_made` |
+| 12 | An event has the name that `stream.md` 3.1 gives to its data, and is no JSON value itself. | `should_name_the_event_after_its_data_when_a_stream_event_is_made`, `should_refuse_to_encode_when_the_event_itself_is_marshalled` |
 | 13 | The answer for a payload that is too large decodes as `ErrorEnvelope`. | `should_give_code_and_message_when_an_error_with_extra_members_is_read_as_the_envelope` |
 | 14 | An enum value that this version does not know survives a round trip. | `should_keep_the_value_when_an_enum_value_is_unknown` |
 | 15 | Every member name, its order and nullability, and every enum value equal the approved tables. | A script outside the repository compares the fixtures and the constants with the Markdown tables; the run is recorded in `todo.md`. |
 | 16 | One changed byte in a fixture, a new exported type, a new enum value and a new nullable field without a sample each make the suite fail and name the culprit. | Tried once each; the red runs are in `todo.md`. |
+| 17 | The type of each member of a wire struct is one that the generator finds, as "Constraints" says. | `should_fail_when_a_member_has_a_type_the_generator_cannot_find` |
+| 18 | No card in a sample is `queued` without an agent. | `should_fail_when_a_sample_card_is_queued_without_an_agent` |
 
 Checks, from the repository root. Each exits 0, and the last two print nothing:
 

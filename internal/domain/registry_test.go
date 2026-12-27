@@ -9,6 +9,7 @@ import (
 	"slices"
 	"testing"
 	"testing/fstest"
+	"time"
 )
 
 // typesOffWire are the exported types that are not in the JSON of the
@@ -16,15 +17,44 @@ import (
 var typesOffWire = map[string]string{
 	"IDGenerator":   "makes ids",
 	"ValueError":    "a Go error; a response tells of it in a type of its own",
+	"StreamEvent":   "its name is in the event line and its data in the data line, so it is no JSON value itself",
+	"StreamData":    "the interface of the types that a StreamEvent carries",
 	"WireRegistry":  "describes the wire types",
 	"WirePrimitive": "describes the wire types",
 	"WireEnum":      "describes the wire types",
 	"WireStruct":    "describes the wire types",
 }
 
+const (
+	inEventLine = "stands in the event line of the stream and never in JSON"
+	typeMissing = "has members of its own, and the type with them does not exist yet"
+)
+
 // valuesNotInJSON are the enum values that no golden file can show, each with
-// the reason.
-var valuesNotInJSON = map[string]string{}
+// the reason. An entry has to go when a golden file shows its value. The test also
+// fails when no enum has the value of an entry, because nothing but this list
+// would tell that such a value was deleted.
+var valuesNotInJSON = map[string]string{
+	"StreamEventName snapshot":            inEventLine,
+	"StreamEventName repo":                inEventLine,
+	"StreamEventName repo_health":         inEventLine,
+	"StreamEventName task":                inEventLine,
+	"StreamEventName escalation":          inEventLine,
+	"StreamEventName timeline_event":      inEventLine,
+	"StreamEventName freeze":              inEventLine,
+	"StreamEventName metrics":             inEventLine,
+	"StreamEventName keep_alive":          inEventLine,
+	"ErrorCode VALIDATION_FAILED":         typeMissing,
+	"ErrorCode HEAD_SHA_MISMATCH":         typeMissing,
+	"ErrorCode ESCALATION_NOT_OPEN":       typeMissing,
+	"ErrorCode ESCALATION_NOT_RESOLVABLE": typeMissing,
+	"ErrorCode MERGE_GATE_BLOCKED":        typeMissing,
+	"ErrorCode SCOPE_FROZEN":              typeMissing,
+	"ErrorCode CONTROL_SEQUENCE_STALE":    typeMissing,
+	"ErrorCode ACTION_NOT_SUPPORTED":      typeMissing,
+	"ErrorCode PRECONDITION_REFUSED":      typeMissing,
+	"ErrorCode REPO_NOT_REGISTERED":       typeMissing,
+}
 
 // The bad inputs of the checks are built from these types.
 type (
@@ -44,6 +74,23 @@ type (
 		Hidden    string `json:"-"`
 		Snake     string `json:"snake_case"`
 		Upper     string `json:"Upper"`
+	}
+	badBoard struct {
+		Top   *badCard  `json:"top"`
+		Cards []badCard `json:"cards"`
+	}
+	badMembers struct {
+		Stage   *badStage         `json:"stage"`
+		Stages  []badStage        `json:"stages"`
+		Seen    bool              `json:"seen"`
+		Count   int64             `json:"count"`
+		Price   float64           `json:"price"`
+		Card    badCard           `json:"card"`
+		Cards   []badCard         `json:"cards"`
+		Flags   *[]string         `json:"flags"`
+		Labels  map[string]string `json:"labels"`
+		Payload any               `json:"payload"`
+		SeenAt  *time.Time        `json:"seenAt"`
 	}
 )
 
@@ -116,14 +163,48 @@ func TestRegistryIsComplete(t *testing.T) {
 
 		wantNone(t, enumProblems(declared(t, os.DirFS(".")), WireContract()))
 	})
+}
+
+func TestTypesForTheGenerator(t *testing.T) {
+	t.Run("should_fail_when_a_type_is_registered_twice", func(t *testing.T) {
+		type Known struct{}
+		registry := registryOf(map[string]Known{}, wireEnum[badStage]())
+		registry.Structs = append(registry.Structs, registry.Structs...)
+		registry.Primitives = []WirePrimitive{{reflect.TypeFor[badStage](), jsontext.KindString}}
+		wantProblems(t, typeProblems(declared(t, badSource("type Known struct{}")), registry, nil),
+			"Known is in the registry twice",
+			"badStage is in the registry twice",
+		)
+
+		wantNone(t, typeProblems(declared(t, os.DirFS(".")), WireContract(), typesOffWire))
+	})
+	t.Run("should_fail_when_a_member_has_a_type_the_generator_cannot_find", func(t *testing.T) {
+		const want = ", want a registered type, string, bool or int64, a pointer to one or a list of them"
+		registry := registryOf(map[string]badMembers{}, wireEnum[badStage]())
+		wantProblems(t, memberProblems(registry),
+			"badMembers.Price has the type float64"+want,
+			"badMembers.Card has the type domain.badCard"+want,
+			"badMembers.Cards has the type []domain.badCard"+want,
+			"badMembers.Flags has the type *[]string"+want,
+			"badMembers.Labels has the type map[string]string"+want,
+			"badMembers.Payload has the type interface {}"+want,
+			"badMembers.SeenAt has the type *time.Time"+want,
+		)
+
+		wantNone(t, memberProblems(WireContract()))
+	})
+}
+
+func TestSamples(t *testing.T) {
 	t.Run("should_fail_when_a_nullable_field_or_enum_value_has_no_fixture_showing_it", func(t *testing.T) {
 		stages := wireEnum[badStage]("queued", "done", "waived", "stale")
 		registry := registryOf(map[string]badCard{"one": {Stage: "queued", Note: new("text")}, "two": {Stage: "stale"}}, stages)
-		waived := map[string]string{"badStage waived": "a reason", "badStage stale": "a reason"}
+		waived := map[string]string{"badStage waived": "a reason", "badStage stale": "a reason", "badStage gone": "a reason"}
 		wantProblems(t, coverageProblems(registry, waived),
 			"badCard.Flags with a value is in no fixture",
 			"badStage done is in no fixture",
 			"badStage stale is in a fixture and on the list of values that cannot be in one",
+			"badStage gone is on the list of values that cannot be in a fixture and is in no enum",
 		)
 		registry = registryOf(map[string]badCard{"one": {Note: new("text"), Flags: new([]string{})}})
 		wantProblems(t, coverageProblems(registry, nil),
@@ -132,6 +213,24 @@ func TestRegistryIsComplete(t *testing.T) {
 		)
 
 		wantNone(t, coverageProblems(WireContract(), valuesNotInJSON))
+	})
+	t.Run("should_find_a_value_when_it_is_behind_a_pointer_or_in_a_list", func(t *testing.T) {
+		registry := registryOf(map[string]badBoard{
+			"pointer": {Top: &badCard{Stage: "queued"}},
+			"list":    {Cards: []badCard{{Stage: "working"}, {Stage: "done"}}},
+		}, wireEnum[badStage]("queued", "working", "done"))
+		wantNone(t, coverageProblems(registry, nil))
+	})
+	t.Run("should_fail_when_a_sample_card_is_queued_without_an_agent", func(t *testing.T) {
+		queued := TaskCard{Stage: TaskStageQueued, Agent: &AgentIdentity{}}
+		registry := registryOf(map[string]Snapshot{
+			"allowed": {Tasks: []TaskCard{queued, {Stage: TaskStageWorking}}},
+			"wrong":   {Tasks: []TaskCard{queued, {Stage: TaskStageQueued}}},
+		})
+		wantProblems(t, queuedProblems(registry),
+			"Snapshot.wrong has a card that is queued without an agent")
+
+		wantNone(t, queuedProblems(WireContract()))
 	})
 }
 

@@ -4,7 +4,7 @@
   "branch": null,
   "agent": null,
   "title": "checkout-service-detached",
-  "stage": "queued",
+  "stage": "working",
   "lastHeartbeatAt": null,
   "cost": {
     "source": "none",

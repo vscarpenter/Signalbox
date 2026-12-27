@@ -26,10 +26,13 @@ type Repo struct {
 
 // TaskCard is the state of one task: one card for each registered repository,
 // worktree and branch.
+//
+// A card keeps its branch while its worktree is detached, for example in a
+// stopped rebase. Only a card that is keyed by the path of its worktree has none.
 type TaskCard struct {
 	ID              TaskID         `json:"id"`
 	RepoID          RepoID         `json:"repoId"`
-	Branch          *string        `json:"branch"` // nil for a detached worktree
+	Branch          *string        `json:"branch"` // nil for a card that is keyed by its path
 	Agent           *AgentIdentity `json:"agent"`  // nil when no session ever attached
 	Title           string         `json:"title"`
 	Stage           TaskStage      `json:"stage"`

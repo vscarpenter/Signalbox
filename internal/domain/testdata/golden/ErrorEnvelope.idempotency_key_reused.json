@@ -1,0 +1,4 @@
+{
+  "error": "IDEMPOTENCY_KEY_REUSED",
+  "message": "One sentence that tells a person what went wrong."
+}
