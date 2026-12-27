@@ -187,8 +187,8 @@ directory. Section 11.2, 4.6, 7.1 and 9.4 of the spec use these.
 
 ## Review
 
-Three rounds: a review of the first version (R-1 to R-14), a verification of the whole branch (V-1 to V-3) and a second
-verification (V-4 to V-8).
+Four rounds: a review of the first version (R-1 to R-14), a verification of the whole branch (V-1 to V-3), a second
+verification (V-4 to V-8) and a third (V-9 to V-12).
 
 ### Round 1: review
 
@@ -312,6 +312,43 @@ Two gaps came up on the way, both older than the rule, and section 9.8 names the
 filtered text is longer than 4096 bytes leaves its start at the bound; and a value in quotes stays if an unclosed quote in front
 of it takes its opening quote.
 
+### Round 4: third verification
+
+A third independent verifier examined the branch at `7ddd759` on 2026-12-27 and passed it, with four NIT. All four were
+valid.
+
+| Id | Severity | Action | Evidence |
+|---|---|---|---|
+| V-9 | NIT | Fixed: 9.3, 9.4, 9.5, 17 (`6c53865`) | The pattern table left three points open: where the search goes on after a value that is not replaced, the padding of `Basic` credentials, and the marker under a secret-like member name. The spec now states the reading of the reference filter, with four built texts for the corpus. Runs below |
+| V-10 | NIT | Fixed: 16, 17 (`6c53865`) | The row `available` of `FilePatch` in the contract read: it names two cases, and section 9.6 has three more. New words are proposed. The question whether a person is told why a whole value is the marker is an open decision without a text |
+| V-11 | NIT | Fixed: ADR-0011 (`6c53865`) | Two consequences are extended, and one pass over the list is a rejected alternative. The record has 78 lines |
+| V-12 | NIT | No figure changed | The series behind the figures for 1 MiB (1.59, 3.12, 4.75 and 7.85 s) was not saved. Three later series on the same machine lie 2 to 6 percent lower: 1.519, 3.001, 4.511 and 7.458 s, the saved log of this task; 1.489, 3.065, 4.516 and 7.502 s, the same test run again by the verifier; 1.50, 2.99, 4.53 and 7.45 s, the verifier's own model. The figures of the spec err on the slow side and say "about" |
+
+What the verifier reported, from its own runs:
+
+- Its own model, read from the table of the spec: with one pass, a second pass replaces more in six of six forms. With
+  the rule, each form takes three passes.
+- 400,000 built texts, 3,496,500 texts of a pair matrix and 135 seconds of fuzzing: no text that a second filtering
+  changes, and no text whose passes ran out and that is not the marker alone. No pair of table rows needs more than two
+  replacing passes.
+- The reference filter and its own model differ on 31 of 300,000 built texts. That is V-9.
+- It ran the runs of this task again, with the same results. The checks gave 39 of 39 and 44 of 44. A trial of the merge
+  with `develop` on scratch copies had no conflict.
+
+The runs of this task for the four points:
+
+| Run, 2026-12-27 PST | Red | Green |
+|---|---|---|
+| The two search texts and the padding, in the model of the verifier and in the reference filter | 03:26, the text as verified: both filters replace the last part when it stands alone. In the whole text the value stays in the model of the verifier, and the reference filter replaces it. A `Basic` credential of 18 characters with one padding character: replaced by the reference filter, not by strict decoding | 03:29, a copy of that model with the new words of 9.3 and 9.4: it replaces all of them too |
+| 300,000 built texts in both | 03:29, the text as verified: 31 differ | 03:29, the copy with the new words: none differs |
+| The four built texts, put together from the words of 9.4, on the reference filter | None: the filter did not change | 03:31: 20,000 texts for each of the first three, with other characters each time. Each has one replacement and takes two passes, and a second filtering changes nothing and counts nothing. The document comes back unchanged from two walks |
+| Family C with four levels (section 16) | None | 03:31: 73 bytes, and the passes run out; three levels settle. As a string value of a tool input, alone or inside a longer one, it leaves the marker alone |
+| The script of this task, with three new checks for V-9 to V-11 | 03:31, the text of `7ddd759`: 44 of 47 | The new text and these notes: 47 of 47 |
+
+The words for V-9 (search and padding) explain all 31 texts. The third point, the marker under a member name, concerns
+the JSON walker, which that comparison does not run. V-12 concerns these notes only and has no test. With `6c53865` the
+branch has 1,777 insertions and 2 deletions, and the spec has 1,257 lines.
+
 ## Follow-ups
 
 - The 21 tests marked "(new)" in the spec are not in the cards of M0-27, M0-29, M1-04, M1-09, M1-24, M1-28, M2-03, M2-04, M2-07
@@ -323,21 +360,23 @@ of it takes its opening quote.
 - M0-28: `http.Server.DisableGeneralOptionsHandler` is not in its card (section 4.2).
 - The card of M2-05 names an unreadable session file as a case for the internal-error code, and the card of M2-03 says that no
   session is valid then. The spec follows M2-03 (its section 17).
-- The six texts proposed for `routes.md` and the one for `tasks/wire-contract-v1/spec.md` need a hand of the orchestrating
-  session or of M0-18.
-- M0-27: the rule that the list repeats, with the families A, B and C in its corpus (section 9.3 and 9.4). Its card says "second
-  pass" for what the spec calls a second filtering.
+- The six texts proposed for `routes.md` and the two for `tasks/wire-contract-v1/spec.md` need a hand of the
+  orchestrating session or of M0-18.
+- M0-27: the rule that the list repeats, with the families A, B and C in its corpus (section 9.3 and 9.4). Its card says
+  "second pass" for what the spec calls a second filtering. The four built texts of section 9.4 go into its corpus too.
+  They fix three points: where the search goes on after a match that is not replaced, the padding of a `Basic`
+  credential, and the marker under a secret-like member name.
 - M2-39 and M2-44: the deadline of the first answer has to leave room for the slowest filtering, 2.1 s here (section 9.7).
-- The link check of the orchestrating session reports one problem, at `73325a4` as well: it takes the example of a link with a
-  user name in section 12.3 of the spec for a mail address. The text is right and stays.
+- M2-28 and M2-31: their views show the marker in a tool input. Whether they can tell a value whose passes ran out from
+  a secret that was replaced hangs on the open decision of section 16.
 
 ## Last verified state
 
-On 2026-12-27 at 01:46 PST, after the fixes of round 3, on the text of `650c31c` and these notes: 39 of 39 of the script of this
-task and 44 of 44 with the checks of round 3; 29 of 29, 21 of 21 and 15 of 15 for the wire contract; nothing printed by the record
-checks and by the search for token-shaped texts. The link check reports the one old problem named under Follow-ups and no other.
-Not run in this round: the Go checks of the repository and the planted faults, because no Go file changed since they ran on
-2026-12-26 at 23:54 PST.
+On 2026-12-27 at 03:33 PST, after round 4, on the text of `6c53865` and these notes: 39 of 39 of the script of this
+task, 44 of 44 with the checks of round 3 and 47 of 47 with those of round 4; 29 of 29, 21 of 21 and 15 of 15 for the
+wire contract; nothing printed by the record checks and by the four commands of section 2.6 of the spec, except the
+three file names of the first; no problem in the link check. Not run in this round: the Go checks of the repository and
+the planted faults, because no Go file changed since they ran on 2026-12-26 at 23:54 PST.
 
 ## Open decisions
 
@@ -357,8 +396,12 @@ Those that change another document:
 5. `routes.md`: `INVALID_JSON` covers a body that is no object.
 6. `routes.md`: what `net/http` answers itself, now run.
 7. `tasks/wire-contract-v1/spec.md`: `inputTruncated` is true when the stored copy was cut, whatever the size of the input.
+8. `tasks/wire-contract-v1/spec.md`: `FilePatch.available` is false also when the filter withholds the patch.
+
+One is for the owner and has no proposed text (section 16): should a person be told why a whole value is the marker,
+because its passes ran out or because it was a secret? A flag for it would be a new member of `EscalationRequest`, to be
+decided before the contract is frozen (M1-05).
 
 ## Next action
 
-An independent verification of round 3 (`650c31c` and the commit of these notes), then the merge into `develop` by the
-orchestrating session, then the owner's decision at gate M0-18.
+The merge into `develop` by the orchestrating session, then the owner's decision at gate M0-18.
