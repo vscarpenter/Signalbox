@@ -782,7 +782,7 @@ licence file of its system package. No task installs it.
 | `gcc` | Any that `go test -race` accepts | Unverified which is the oldest | M0-19, on the runner |
 | `node` | `^22.12.0 \|\| ^24.0.0 \|\| >=26.0.0` | [Section 11](#11-node-and-npm-policy) | `engine-strict`, at every install |
 | `npm` | 11.10.0 or newer to create or change the lockfile | `min-release-age` first appears in npm 11.10.0, per npm's changelog | M0-36 records `npm --version` |
-| `git` | 2.45.0 or newer | The collectors pass `--no-lazy-fetch` on every call (task M1-16). The release notes of git 2.45.0 introduce that option, and git ends with status 129 on a global option it does not know (run on 2.56.1). ADR-0014 (M0-15) records the reason. Corrected on 2026-12-26, after the review of the plan. | M1-16 reads `git version` at start-up. M1-13 ran its fixtures on 2.56.1. M0-19 runs them once on 2.45.0 (`tasks/foundation-ci/spec.md`, section 6.4). |
+| `git` | 2.45.1 or newer | The collectors pass `--no-lazy-fetch` on every call (task M1-16). The release notes of git 2.45.0 introduce that option, and git ends with status 129 on a global option it does not know (run on 2.56.1). 2.45.0 itself fetches missing content in a diff in spite of the option, and that can start a program that the repository names (run in M1-15). 2.45.1 obeys it, and its release notes name five security issues that it fixes. ADR-0014 (M0-15) records the reason. Corrected on 2026-12-26, after the review of the plan. Raised from 2.45.0 on 2026-12-27 by the owner (`tasks/v1-plan/todo.md`, the record of gate M0-17). | M1-16 reads `git version` at start-up. M1-13 ran its fixtures on 2.56.1. The integration tier ran on 2.45.0 and on 2.45.1 on 2026-12-27 (`tasks/M0-19/todo.md`). |
 | `gh` | Unverified | Optional at run time | M1-22 |
 | `make` | Unverified | 4.4.1 is what was checked | M0-45 |
 | `sqlite3` | 3.38 or newer | The tables are `STRICT` and use JSON functions (`tasks/store-schema-v1/spec.md`, section 8.3) | M0-25 records `sqlite3 --version` |
@@ -1011,7 +1011,7 @@ that is needed.
 | 8 | The macOS browser archives, and the licences inside them | M0-40, when first run on macOS |
 | 9 | Whether Playwright's ffmpeg build enables any GPL part of FFmpeg | Not planned. The program is never linked or redistributed. |
 | 10 | The contents of the `ubuntu-24.04` runner image, and which Go patch release CI runs | M0-09 and M0-19 |
-| 11 | The oldest `gh`, `gcc` and `make` that work. For `git` the floor is 2.45.0 ([10.3](#103-accepted-versions)); that the collectors and the fixtures run on 2.45.0 itself is unverified | M1-22, M0-19, M0-45; for `git`, M0-19 with the fixtures and M1-15 with the commands of the collectors |
+| 11 | The oldest `gh`, `gcc` and `make` that work. For `git` the floor is 2.45.1 ([10.3](#103-accepted-versions)): the fixtures ran on it on 2026-12-27, and M1-15 runs the commands of the collectors on it | M1-22, M0-45; for `git`, M1-16 with the runner itself |
 | 12 | Any browser other than Chromium 161, and the floor versions of section 12 | No task in the plan |
 | 13 | Packages that tools other than Vite bundle into their own files | Not planned |
 | 14 | The "workflow lockfile" that finding V2-30 mentions | Not planned; full SHAs are used |

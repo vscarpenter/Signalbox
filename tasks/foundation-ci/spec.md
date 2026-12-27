@@ -346,14 +346,15 @@ A hosted run needs a push, which only the owner authorises. When the local part 
 and tasks that depend on it may start. The task becomes `[x]` when the owner confirms the green run. Green runs of the
 six required jobs are a precondition of gate M0-43.
 
-**The oldest git.** The hosted image carries git 2.56.1 (its readme), so no job runs git 2.45.0, the oldest version that
+**The oldest git.** The hosted image carries git 2.56.1 (its readme), so no job runs git 2.45.1, the oldest version that
 the dependency sheet accepts ([section 10.3](../deps-baseline/spec.md#103-accepted-versions)). M0-19 therefore runs the
 integration tier once by hand, `go test -race -count=1 -tags=integration ./...`, with that version first on the `PATH`.
-`tasks/M0-19/spec.md` says how the version is supplied, and `tasks/M0-19/todo.md` keeps the output of `git version` and
-of the run. This is no CI job and no step of `make ci`. It covers the tests that exist then: the git fixtures, and the
-parsers on real git output (M1-13). M1-15 tries the git commands of the collectors on the same version (item U-1 in
-section 12 of the collectors spec). If the version can only be supplied by something that has no row in the sheet, M0-19
-records a Needs decision note, and row 9 of [section 17](#17-unverified) stays open.
+It did so on 2.45.0, the oldest version until 2026-12-27, and the tier ran again when the owner raised it to 2.45.1. A
+task that changes code which calls git repeats the run. `tasks/M0-19/todo.md` says how the versions were supplied, and
+keeps the output of `git version` and of both runs. This is no CI job and no step of `make ci`. It covers the tests that
+exist then: the git fixtures, and the parsers on real git output (M1-13). M1-15 tries the git commands of the collectors
+on the same version (item U-1 in section 12 of the collectors spec). If the version can only be supplied by something
+that has no row in the sheet, M0-19 records a Needs decision note, and row 9 of [section 17](#17-unverified) stays open.
 
 `macos` runs only from the default branch: GitHub starts a scheduled workflow only when its file is there. So its first
 run comes after a merge into `main`.
@@ -857,7 +858,7 @@ Each criterion is checked by the task in the last column, with the test or the c
 | 6 | That the label `macos-26` works for this repository. The readme of the runner images lists it (read on 2026-12-26). | M2-65 |
 | 7 | `make test` on macOS, with its make and its C compiler | M2-65 |
 | 8 | `npm ci --ignore-scripts` and `npm audit signatures` on the real packages | M0-36 |
-| 9 | That the integration tier passes on git 2.45.0, the oldest version the sheet accepts. Verified on 2026-12-27 for the tests that existed then | M0-19, with the one run of [6.4](#64-what-a-local-run-proves) |
+| 9 | That the integration tier passes on git 2.45.1, the oldest version the sheet accepts. Verified on 2026-12-27 for the tests that existed then, as before on 2.45.0 | M0-19, with the runs of [6.4](#64-what-a-local-run-proves) |
 
 ## 18. Decisions and what changes otherwise
 
@@ -878,7 +879,7 @@ Choices of this spec that no decision names. The owner can object to each at M0-
 | The `status` line is fixed here and not in M1-44 | It is a public interface, and only an area spec is approved at a gate |
 | `status` prints ` advisory` after the state of a held task whose mode is `advisory_only`, also when a runner acknowledged the hold | Section 7.4 of the wire contract never shows the confirmed state for that mode. The other form is the label of the card, "held (advisory)", in place of both words. |
 | `127.0.0.1:5173` as the development origin | The daemon uses the same host spelling, and `localhost` can also mean `::1` |
-| git 2.45.0 is tried in one recorded run and in no CI job (6.4) | The card of M0-19 asks for one run. A job would try every later change on the oldest git, the collectors included. It needs a source for that version on the runner, and the sheet has none. |
+| The oldest git, 2.45.1, is tried in recorded runs by hand and in no CI job (6.4) | The card of M0-19 asks for one run. A job would try every later change on the oldest git, the collectors included. It needs a source for that version on the runner, and the sheet has none. |
 
 ## 19. Traceability
 

@@ -88,7 +88,7 @@ Signalbox's own.
 ### 1.7 What was checked
 
 Statements about git were run on git 2.56.1 in temporary repositories on Linux, for this document or in the spec review.
-**Nothing was run on git 2.45.0**, the oldest version allowed; M1-15 names the version it used. Statements about `gh`
+**Nothing was run for this document on git 2.45.1**, the oldest version allowed; M1-15 does it. Statements about `gh`
 come from the help texts of gh 2.106.0, read without a network and without a credential, and in section 6.6 from the
 query text in its binary. No `gh` command was run against GitHub. Section 12 lists what is unverified. **Default** marks
 a value this document sets; section 11 lists them for the owner.
@@ -151,9 +151,11 @@ binary holds the second name and the name of the Secret Service (M1-47). Proxy v
 
 ### 3.1 Version
 
-git 2.45.0 is the minimum. `--no-lazy-fetch` first appears there (its release notes), and an unknown global option ends
-git with exit 129 (checked). The daemon runs `git version` once at start. If the version is lower or the answer cannot
-be read, it starts no other git command, and each repository shows both versions as its health reason.
+git 2.45.1 is the minimum. `--no-lazy-fetch` first appears in 2.45.0 (its release notes), and an unknown global option
+ends git with exit 129 (checked). 2.45.0 does not obey the option in a diff: it fetches missing content, and that can
+start a program that the repository names (run in M1-15). 2.45.1 obeys it. The daemon runs `git version` once at start.
+If the version is lower or the answer cannot be read, it starts no other git command, and each repository shows both
+versions as its health reason.
 
 ### 3.2 Fixed flags
 
@@ -700,7 +702,7 @@ The texts of `CollectorHealth.reason`. Clients show them and do not branch on th
 | Collector | State | Reason | Next pass |
 |---|---|---|---|
 | git | `unavailable` | git is not installed | At restart |
-| git | `unavailable` | git 2.43.0 is too old; Signalbox needs 2.45.0 or later | At restart |
+| git | `unavailable` | git 2.43.0 is too old; Signalbox needs 2.45.1 or later | At restart |
 | git | `unavailable` | The repository directory is gone | Back-off |
 | git | `failing` | Listing the worktrees timed out | Back-off |
 | git | `failing` | The directory no longer belongs to the registered repository | Back-off |
@@ -1157,7 +1159,7 @@ Values that the product spec, the review and the plan leave open. Each stands un
 
 | Id | Statement | Settled by |
 |---|---|---|
-| U-1 | Everything said about git holds on 2.45.0 as it does on 2.56.1, first of all that an index time of exactly 0 turns the check of section 3.6 off, which its help pages do not describe | M1-15, with the git 2.45.0 that M0-19 uses (`tasks/foundation-ci/spec.md`, section 6.4), if it can run that version; else it says so |
+| U-1 | Everything said about git holds on 2.45.1 as it does on 2.56.1, first of all that an index time of exactly 0 turns the check of section 3.6 off, which its help pages do not describe | M1-15, which runs on 2.45.0, 2.45.1 and 2.56.1 and names the differences (`tasks/M1-15/todo.md`) |
 | U-2 | Strategy A and the private index behave the same on macOS and its file system | M1-15 for Linux only; the owner's trial on macOS |
 | U-3 | `gh` needs `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` for a token in the keyring | M1-47 |
 | U-4 | Field names inside `statusCheckRollup` and `hosts`, and the form of `gh api --include` | M1-22 writes them by hand; M1-47 compares them |

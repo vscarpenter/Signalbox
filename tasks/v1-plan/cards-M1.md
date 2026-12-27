@@ -890,7 +890,7 @@ One card per task, in execution order. Depends on, Unblocks and Covers were gene
   - T2 `should_fire_no_marker_when_chosen_strategy_runs_every_collector_command_on_every_vector`: one case for each vector of section 3.8 of the collectors spec, V11 included. Under (D) the set includes the patch command, and the result table shows it in a row of its own.
   - T3 `should_leave_no_lock_file_in_user_repository_when_collection_runs_during_a_held_index_lock`: the test holds `index.lock`; collection finishes without an error and without waiting for the lock.
   - T4 `should_leave_real_index_unchanged_when_chosen_strategy_runs`
-  - C1: the ADR-0014 result table has one row per vector and candidate with markers, lock files, index change, time and disk use, and names the git version used. The commands are also tried on git 2.45.0, supplied as in M0-19 (section 6.4 of `tasks/foundation-ci/spec.md`), or the table says that this was not possible. The table is for Linux; macOS is the owner's trial (U-1 and U-2 of the collectors spec).
+  - C1: the ADR-0014 result table has one row per vector and candidate with markers, lock files, index change, time and disk use, and names the git version used. The commands are also tried on git 2.45.0 and on 2.45.1, the oldest version accepted since 2026-12-27, both supplied as `tasks/M0-19/todo.md` says. The table is for Linux; macOS is the owner's trial (U-1 and U-2 of the collectors spec).
   - C2: each vector row names the plain command that fired its marker, or says "not shown live". Section 3.8 of the collectors spec has the command for each, run on git 2.56.1. The spike runs these controls again in its own fixtures.
 - **Acceptance:**
   - Under the chosen strategy the suite passes on every vector: no marker, no new lock file, real index unchanged (T2 to T4).
@@ -917,7 +917,7 @@ One card per task, in execution order. Depends on, Unblocks and Covers were gene
 - **Parallel:** M1-08, M1-09, M1-32. Single-writer file: `README.md` (written by M0-44; M2-66 edits it later).
 - **Scope:**
   - `internal/collectors/gitrun`: one exported typed method per allowed subcommand in the collectors spec, and no method that takes a raw argument list. Calls go through `proc.Run` with the git path resolved at start-up; output is parsed by `internal/gitparse`.
-  - Version check: at start-up run `git version` once through `proc`. Below 2.45.0, or when the answer cannot be read, start no other git command: every method returns a typed "git too old" error with the found and the needed version. `--no-lazy-fetch` first appears in git 2.45.0 (its release notes), and an older git exits 129 on an option it does not know.
+  - Version check: at start-up run `git version` once through `proc`. Below 2.45.1, or when the answer cannot be read, start no other git command: every method returns a typed "git too old" error with the found and the needed version. `--no-lazy-fetch` first appears in git 2.45.0 (its release notes), and an older git exits 129 on an option it does not know. 2.45.0 itself does not obey the option in a diff (M1-15), so it is refused too.
   - Fixed arguments on every call: `--no-pager --no-optional-locks --no-lazy-fetch -c core.fsmonitor=false -c core.hooksPath=/dev/null -c safe.bareRepository=explicit`. Diff calls add `--no-ext-diff --no-textconv --ignore-submodules=all`. No `status`, `log`, `show` or patch-form `diff` runs in place in the user's repository (finding V3-04). The one patch command is `diff-tree -r -p` between two commits, if ADR-0014 allows it.
   - Argument rules: `--end-of-options` before every revision, `--` before every path, `-z` output, `--literal-pathspecs`. `rev-parse` resolves with `--verify --end-of-options`; without `--verify` git 2.56.1 prints the terminator as a first line. A branch name is checked with `git check-ref-format --branch`, which takes no terminator. The name is valid only when the command exits 0 and prints exactly the input: for `@{-1}` it exits 0 and prints another name. The name is then resolved once to an object id; only ids go to later commands.
   - Flags the parsers rely on: `-z` always, two trees or `--no-commit-id` for `diff-tree`, and `-M` where a rename should be one record.
@@ -953,7 +953,7 @@ One card per task, in execution order. Depends on, Unblocks and Covers were gene
   - T8 `should_finish_without_error_when_another_process_holds_the_index_lock` (integration).
   - T9 `should_return_typed_error_when_git_times_out_or_exits_nonzero` (unit, fake runner): the error names the method and the exit code and carries no output text.
   - T10 `should_fail_when_a_git_call_site_exists_outside_gitrun` (unit): the scan fails on a planted `testdata` tree and passes on the module.
-  - T11 `should_refuse_every_method_when_git_is_older_than_the_floor` (unit, fake runner, table): 2.43.0, 2.44.0 and an answer that is not a version are refused and only `git version` was started; 2.45.0 passes.
+  - T11 `should_refuse_every_method_when_git_is_older_than_the_floor` (unit, fake runner, table): 2.43.0, 2.44.0, 2.45.0 and an answer that is not a version are refused and only `git version` was started; 2.45.1 passes.
   - T12 `should_report_capped_output_when_the_cut_falls_between_two_records` (unit, fake runner).
   - T13 `should_fail_the_pass_when_the_index_time_is_not_zero` (under D).
   - T14 `should_reload_the_shadow_when_a_request_reads_a_new_head`; T15 `should_keep_the_shadow_when_a_caller_times_out_on_its_lock` (both under A).
@@ -966,7 +966,8 @@ One card per task, in execution order. Depends on, Unblocks and Covers were gene
   - A timeout or a non-zero exit returns a typed error; nothing panics (T9).
   - No method returns a capped list as a complete one (T12).
   - Non-test code starts git only in `gitrun` (T10).
-  - With a git older than 2.45.0 nothing but `git version` runs, and the error names both versions (T11).
+  - With a git older than 2.45.1 nothing but `git version` runs, and the error names both versions (T11).
+  - The integration tier also passes on git 2.45.1, in a run by hand (section 6.4 of `tasks/foundation-ci/spec.md`).
   - The README section names the git commands, every vector class of M1-15 and the unseen settings of ADR-0014.
 - **Verify:** from the repository root:
   - `go test -race ./internal/collectors/gitrun/`

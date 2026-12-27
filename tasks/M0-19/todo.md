@@ -316,7 +316,23 @@ with `-v`: 15 packages `ok` again, and no skipped test. Three packages name git 
 M1-15 can use the same build while the folder exists. That the answer covers it is the session's reading.
 
 Open for the next change of the dependency sheet: item 11 of its section 17 and the row `git` of its section 10.3 still say
-that the fixtures have not run on 2.45.0. They have; the commands of the collectors are open (M1-15).
+that the fixtures have not run on 2.45.0. They have; the commands of the collectors are open (M1-15). Closed on
+2026-12-27 with the change to 2.45.1, below.
+
+**Later on 2026-12-27: git 2.45.1.** M1-15 found that 2.45.0 fetches missing content in a diff in spite of
+`--no-lazy-fetch`. The session asked whether it may raise the oldest accepted version, and download and build 2.45.1.
+The owner wrote: "raise the oldest git version Signalbox accepts from 2.45.0 to 2.45.1, and download the git 2.45.1
+source from the git project and build it in a temporary folder to run the tests on it". Nothing was installed.
+
+- Source: `git-2.45.1.tar.xz` from the same directory on kernel.org. Its SHA-256 is
+  `e64d340a8e627ae22cfb8bcc651cca0b497cf1e9fdf523735544ff4a732f12bf`, as `sha256sums.asc` there says. The signature of
+  that file was not checked, for the reason above.
+- Built with the same settings as 2.45.0, into a temporary folder of its own.
+- `git version` answers `git version 2.45.1`.
+- The run, by the orchestrating session on linux/amd64, on `develop` at `feffe39` with the branch of M1-15 at `215f330`
+  merged in a scratch clone: the command above, in four parts side by side. All 17 packages with tests are `ok`; 16 of
+  them ran a second time with `-v`, and in the output of all 17 no test failed and none was skipped.
+- What 2.45.1 does with the commands of the collectors is in `tasks/M1-15/todo.md`.
 
 **Needs decision 3, closed: production code over the limit.** The review fixes brought it to 405 lines, and the limit is
 400. On 2026-12-27 the orchestrating session decided to use the split point of the card. The decision is the session's,
