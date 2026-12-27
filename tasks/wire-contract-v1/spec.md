@@ -378,9 +378,9 @@ collectors spec (M0-15).
 
 | Rule | Value |
 |---|---|
-| Final numbers | **Default.** `tasks/security-baseline/spec.md` (M0-14) owns the limits on agent-authored text and may change a number before M0-18. |
+| Final numbers | **Default.** `tasks/security-baseline/spec.md` (M0-14) owns the limits on agent-authored text. It confirms every number of the table above (heading "The numbers"), for the owner to approve at M0-18. |
 | Values from a Claude Code payload | **Default.** The daemon cannot refuse a hook payload for a long value, because the hook must get its answer. A value of the class "Harness value", or a `cwd`, that exceeds its limit is stored as null where the field is nullable, and the event is counted. `EscalationRequest.input` is cut at its limit and flagged with `inputTruncated`. Three values have no null to fall back on, because a gate cannot do without them: `harnessSessionId`, `toolCallId` and `toolName`. What the daemon answers when one of them exceeds its limit is set by the hook spec (M2-39). |
-| Forbidden characters | Control characters other than line feed and tab, and Unicode direction-override characters, are rejected in every agent-authored string (M2-07). |
+| Forbidden characters | Control characters other than line feed and tab, and Unicode direction characters, are rejected in every agent-authored string (M2-07). The list of code points is in `tasks/security-baseline/spec.md` (heading "Refused characters"). |
 | Links | Every `url` follows the one link rule of `tasks/security-baseline/spec.md` (heading "Links"): `https` only, also for a loopback address, with a host, and without a user name or a password. |
 | Rendering | Every string is plain text. No field carries HTML or Markdown that a client renders. |
 | Blank | A required string must contain a character that is not white space. |
