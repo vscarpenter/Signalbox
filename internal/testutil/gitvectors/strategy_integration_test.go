@@ -73,18 +73,14 @@ func checkClean(t *testing.T, c *collector, o outcome, failures ...string) {
 func TestStrategies(t *testing.T) {
 	for _, s := range strategies {
 		for _, v := range gitvectors.All() {
-			var failures []string
 			if v.ID == "V12" {
-				if !s.guarded {
-					continue // the result depends on the version of git: TestLazyFetch
-				}
-				failures = s.missing
+				continue // the result depends on the version of git: TestLazyFetch
 			}
 			t.Run(s.name+"/should_fire_no_marker_when_"+v.Condition, func(t *testing.T) {
 				t.Parallel()
 				r := v.Plant(t)
 				c, o := observe(t, r, s)
-				checkClean(t, c, o, failures...)
+				checkClean(t, c, o)
 				checkControl(t, r) // the vector was live while the collector ran
 				t.Log(o)
 			})

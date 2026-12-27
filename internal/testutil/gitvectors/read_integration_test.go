@@ -15,8 +15,8 @@ import (
 
 var (
 	committedCounts = []gitparse.NumStat{
-		{Path: "added.txt", Added: 3}, {Path: "committed.txt", Added: 1}, {Path: gitvectors.GeneratedFile, Binary: true},
-		{Path: "new name.txt", OldPath: "old name.txt", Added: 1},
+		{Path: "added.txt", Added: 3}, {Path: "committed.txt", Added: 1},
+		{Path: gitvectors.GeneratedFile, Binary: true}, {Path: "new name.txt", OldPath: "old name.txt", Added: 1},
 	}
 	committedLetters = []string{
 		"A added.txt", "M committed.txt", "M " + gitvectors.GeneratedFile, "R old name.txt -> new name.txt",
@@ -130,6 +130,32 @@ func checkPatches(t *testing.T, got, lines map[string]string) {
 			t.Errorf("the patch of %s is %q, want the line %q", file, got[file], line)
 		}
 	}
+}
+
+// TestSettings is the control of the settings that TestWhatIsRead runs under:
+// each of them changes what git prints when a command does not override it.
+func TestSettings(t *testing.T) {
+	r := gitvectors.Settings().Plant(t)
+	c := newCollector(t, r, shadowDirectory)
+	w := c.read(r.Path(gitfix.MainWorktree), gitvectors.BaseRef)
+	t.Run("should_list_unchanged_files_when_the_settings_of_the_repository_are_not_copied", func(t *testing.T) {
+		w.copied = nil
+		shadowNames(c, &w)
+		checkNames(t, "uncommitted", w.uncommitted,
+			"edited.txt", "line ends.txt", "staged away.txt", "staged.txt", "touched.txt")
+	})
+	t.Run("should_find_no_rename_when_a_command_has_no_limit_of_its_own", func(t *testing.T) {
+		revisions := []string{"--end-of-options", w.base, w.head, "--"}
+		for where, output := range map[string][]byte{
+			"in place":                c.at("G13", w.root, diffArgs("diff-tree -r -M --raw -z", revisions...)...),
+			"in the shadow directory": c.inShadow("G13", &w, diffArgs("diff-tree -r -M --raw -z", revisions...)...),
+		} {
+			w.note("G13", c.records(output))
+			if got := w.letters["G13"]; !slices.Contains(got, "D old name.txt") {
+				t.Errorf("letters %s = %q, want the old name of the rename as deleted", where, got)
+			}
+		}
+	})
 }
 
 // TestLocalDiffSettings shows what a shadow directory does not see: attributes

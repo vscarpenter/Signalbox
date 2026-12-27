@@ -13,9 +13,10 @@ import (
 	"github.com/vscarpenter/Signalbox/internal/testutil/gitvectors"
 )
 
-// traits are the points in which versions of git differ for this suite. No other
-// file has a condition on the version. Plain commands find the traits out, so
-// that the suite also runs on a version that nobody has written down here.
+// traits are the points in which versions of git differ for this suite. Beside
+// the Setting of a vector, which says when that vector is live, no other place
+// has a condition on the version. Plain commands find the traits out, so that
+// the suite also runs on a version that nobody has written down here.
 type traits struct {
 	// A diff fetches missing content although --no-lazy-fetch forbids it. That
 	// starts what the repository names, and writes its configuration.
@@ -71,33 +72,44 @@ func TestVersions(t *testing.T) {
 	})
 }
 
-// TestLazyFetch is V12 for the strategies as they are without the guard, also
-// with a sparse index.
+// TestLazyFetch is V12, also with a sparse index. TestGuard has the guard
+// without the help of --no-lazy-fetch.
 func TestLazyFetch(t *testing.T) {
-	for _, s := range []strategy{shadowDirectory, shadowForContent, privateIndex} {
+	for _, s := range strategies {
 		for _, id := range []string{"V12", sparseFetch} {
 			v := vector(t, id)
-			t.Run(s.name+"/should_fetch_only_when_this_git_ignores_no_lazy_fetch_and_"+v.Condition, func(t *testing.T) {
+			t.Run(s.name+"/should_fetch_only_when_nothing_in_this_git_forbids_it_and_"+v.Condition, func(t *testing.T) {
 				t.Parallel()
 				r := v.Plant(t)
 				c, o := observe(t, r, s)
-				fired := lazyRows(s, id, thisGit(t))
-				var want []gitvectors.Change
-				if len(fired) != 0 {
-					want = []gitvectors.Change{
-						{Path: "repo/.git", What: gitvectors.EntryChanged}, {Path: "repo/.git/config", What: gitvectors.Rewritten},
-					}
-				}
-				_, changes := splitObjects(o.changes)
-				if !slices.Equal(o.fired, fired) || !slices.Equal(changes, want) {
-					t.Errorf("the collector started %q and changed %q, want %q and %q", o.fired, changes, fired, want)
-				}
 				t.Log(o)
-				o.fired, o.changes = nil, nil // compared above
-				checkClean(t, c, o, s.missing...)
+				checkFetches(t, o, lazyRows(s, id, thisGit(t)))
+				o.fired, o.changes = nil, nil
+				failures := s.missing
+				if s.guarded && thisGit(t).ignoresNoLazyFetch {
+					failures = guardedFailures(s, id, thisGit(t))
+				}
+				checkClean(t, c, o, failures...)
 				checkControl(t, r)
 			})
 		}
+	}
+}
+
+// checkFetches fails the test when other commands than those in want started a
+// program, or when the repository changed in another way than a fetch changes it.
+func checkFetches(t *testing.T, o outcome, want []string) {
+	t.Helper()
+	var changes []gitvectors.Change
+	if len(want) != 0 {
+		changes = []gitvectors.Change{
+			{Path: "repo/.git", What: gitvectors.EntryChanged},
+			{Path: "repo/.git/config", What: gitvectors.Rewritten},
+		}
+	}
+	_, got := splitObjects(o.changes)
+	if !slices.Equal(o.fired, want) || !slices.Equal(got, changes) {
+		t.Errorf("the collector started %q and changed %q, want %q and %q", o.fired, got, want, changes)
 	}
 }
 
@@ -107,7 +119,7 @@ const sparseFetch = "F9"
 // lazyRows returns the commands of a strategy that start the program of a
 // repository in which content is missing, as "row: program".
 func lazyRows(s strategy, id string, git traits) []string {
-	if !git.ignoresNoLazyFetch {
+	if s.guarded || !git.ignoresNoLazyFetch {
 		return nil
 	}
 	rows := slices.Clone(s.fetching)
@@ -150,7 +162,7 @@ func splitObjects(changes []gitvectors.Change) (objects, others []gitvectors.Cha
 
 func TestSparseIndex(t *testing.T) {
 	for _, s := range strategies {
-		t.Run(s.name+"/should_write_only_objects_and_only_when_this_git_builds_trees_for_a_sparse_index", func(t *testing.T) {
+		t.Run(s.name+"/should_write_objects_only_when_this_git_builds_the_trees_of_a_sparse_index", func(t *testing.T) {
 			t.Parallel()
 			r := gitvectors.SparseIndex().Plant(t)
 			for _, worktree := range gitvectors.Worktrees() {

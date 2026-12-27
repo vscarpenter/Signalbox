@@ -127,7 +127,8 @@ func answer(call proc.Spec) string {
 func TestFilterByName(t *testing.T) {
 	t.Run("should_start_the_filter_of_the_operator_when_it_is_named_without_its_path", func(t *testing.T) {
 		r := gitvectors.OperatorPrograms()[0].Plant(t)
-		r.Git(gitfix.MainWorktree, "config", "--file", r.Path("home/.gitconfig"), "filter.operator.clean", "operator-filter")
+		r.Git(gitfix.MainWorktree,
+			"config", "--file", r.Path("home/.gitconfig"), "filter.operator.clean", "operator-filter")
 		c := newCollector(t, r, guarded(shadowDirectory))
 		c.git = r.GitProgram("PATH=" + r.Path("bin") + ":" + os.Getenv("PATH"))
 		c.pass()
