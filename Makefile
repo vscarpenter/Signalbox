@@ -7,6 +7,9 @@
 #   make test-nocgo        both tiers with cgo off, which is how the product is built
 #   make vet               go vet, for the files of both tiers
 #   make fmt-check         fail if gofmt would change a Go file
+#   make mod-check         fail if a module was altered, or go.mod or go.sum is not tidy
+#   make adr-check         run the checks that docs/adr/README.md lists for the decision records
+#   make ci                the steps of .github/workflows/ci.yml, except the job fresh-clone
 #   make recorder          build bin/hookrecorder, a development aid that is not part of the product
 #
 # Only Go is needed, and a C compiler for the race detector. docs/testing.md describes the tiers.
@@ -39,7 +42,7 @@ VERSION_SYMBOL := github.com/vscarpenter/Signalbox/internal/buildinfo.Version
 # join the list once they exist.
 GOFMT_PATHS := cmd internal $(wildcard tools web/*.go)
 
-.PHONY: build test test-unit test-integration test-nocgo vet fmt-check recorder
+.PHONY: build test test-unit test-integration test-nocgo vet fmt-check mod-check adr-check ci recorder
 
 # cgo is off for every build, so that a build on any machine is the pure Go binary that
 # cross-compiles. With cgo on, a native build can link against the system C library.
@@ -58,13 +61,16 @@ test-unit:
 	go test -race ./...
 
 # The tag adds the integration tests to the unit tests. It does not leave the unit tests out.
+# -count=1 turns the test cache off. The cache does not notice that the git program changed, so
+# after an update of git it would repeat a result that the old one gave.
 test-integration:
-	go test -race -tags=integration ./...
+	go test -race -count=1 -tags=integration ./...
 
 # `make test` runs with cgo on, so it never tests the configuration that `make build` ships.
-# This target does. It has the tag because the tests of the built binary are integration tests.
+# This target does. It has the tag because the tests of the built binary are integration tests,
+# and -count=1 for the same reason as test-integration.
 test-nocgo:
-	CGO_ENABLED=0 go test -tags=integration ./...
+	CGO_ENABLED=0 go test -count=1 -tags=integration ./...
 
 # go vet skips the files that a build tag leaves out, so it runs once without the tag and once
 # with it.
@@ -82,6 +88,31 @@ fmt-check:
 		exit 1; \
 	fi; \
 	exit $$gofmt_status
+
+# Neither command may change go.mod or go.sum: -mod=readonly, and -diff instead of a rewrite.
+mod-check:
+	GOFLAGS=-mod=readonly go mod verify
+	GOFLAGS=-mod=readonly go mod tidy -diff
+
+# The checks are the sh blocks under the heading "Checks" of that file. They report a problem by
+# printing a line, not by their exit status. Finding no check at all is a failure as well.
+adr-check:
+	@script=$$(awk '/^## /{checks = ($$0 == "## Checks")} /^```/{code = (checks && $$0 == "```sh"); next} code' \
+		docs/adr/README.md); \
+	if [ -z "$$script" ]; then echo 'adr-check: no checks found in docs/adr/README.md' >&2; exit 1; fi; \
+	problems=$$(printf '%s\n' "$$script" | sh 2>&1); \
+	if [ -n "$$problems" ]; then printf '%s\n' "$$problems" >&2; exit 1; fi
+
+# Each step is a make of its own, so that the steps keep this order under make -j as well. The
+# job fresh-clone is not here, because it needs a clean checkout.
+ci:
+	$(MAKE) fmt-check
+	$(MAKE) mod-check
+	$(MAKE) adr-check
+	$(MAKE) vet
+	$(MAKE) test
+	$(MAKE) build
+	$(MAKE) test-nocgo
 
 # The comment at the top of tools/hookrecorder/main.go says how to use it.
 recorder:
