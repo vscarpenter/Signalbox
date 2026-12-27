@@ -691,7 +691,9 @@ So the operator sees the filtered copy and approves the raw call. Three limits f
 - A token split over lines or strings, encoded once more, or glued to a word, as in `\nTOKEN` inside a shell string.
 - A token with a foreign character inside: a refused one in a tool input or in an operator's text, or an invisible one that
   section 12.2 does not refuse, such as U+200B, in any text.
-- The start of a password of more than 4096 bytes that the bound of section 9.7 cuts.
+- The start of a secret of more than 4096 bytes that the bound of section 9.7 cuts, if the part before the cut matches no
+  pattern: a password in quotes or in a URL, a JSON web token without its second dot, an unquoted value without a digit after
+  a lower-case name, `Basic` credentials whose first part does not decode (run).
 - A key in the format of PuTTY or of `ssh.com`.
 - Member names of JSON, and every typed field.
 
