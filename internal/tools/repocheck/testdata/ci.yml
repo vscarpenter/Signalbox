@@ -1,0 +1,42 @@
+# A workflow that keeps every rule. Each test changes it in one place.
+name: ci
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v7.0.1
+      - name: Set up Go
+        uses: actions/setup-go@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb # v7.1.0
+        with:
+          go-version: '1.27'
+          check-latest: true
+      - uses: actions/setup-node@cccccccccccccccccccccccccccccccccccccccc # v7.2.0
+        with:
+          node-version: '26'
+          check-latest: true
+      - run: make test
+
+  fresh-clone:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v7.0.1
+      - uses: actions/setup-go@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb # v7.1.0
+        with:
+          go-version: '1.27'
+          check-latest: true
+      - run: |
+          if command -v node || command -v npm; then
+            PATH="$stubs:$PATH"
+          fi
+          if node --version || npm --version; then
+            echo 'fresh-clone: node or npm still runs' >&2
+            exit 1
+          fi
+          go test ./...

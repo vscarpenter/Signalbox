@@ -1,0 +1,87 @@
+# The Go checks of every change. `make ci` runs the steps of go and nocgo on a developer machine.
+# The rules for this file are in tasks/foundation-ci/spec.md, section 6. The tests of
+# internal/tools/repocheck check the pins, the permissions, the Go version and the job fresh-clone.
+#
+# The job names are the required checks on main. A job must not get a name, a condition or a matrix.
+
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - develop
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A bare 1.27.0, as in go.mod, would install that release without its later fixes. The cache
+      # is off because it can hold test results, and a restored result runs no test.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27'
+          check-latest: true
+          cache: false
+      - run: make fmt-check
+      - run: make mod-check
+      - run: make adr-check
+      - run: make vet
+      - run: make test
+
+  nocgo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27'
+          check-latest: true
+          cache: false
+      - run: make build
+      - run: make test-nocgo
+
+  # What a person with only Go sees after a clone: no Node, no UI build, no make. The runner image
+  # carries Node, so the script hides it, and fails if node or npm still runs. This is the one job
+  # that calls go vet and go test directly. Both leave the integration tests out without a word.
+  fresh-clone:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27'
+          check-latest: true
+          cache: false
+      - run: |
+          go_bin=$(dirname "$(command -v go)")
+          PATH="$go_bin:/usr/bin:/bin"
+          if command -v node || command -v npm; then
+            stubs=$(mktemp -d)
+            trap 'rm -f "$stubs/node" "$stubs/npm"; rmdir "$stubs"' EXIT
+            printf '#!/bin/sh\necho "fresh-clone: $0 was called" >&2\nexit 1\n' | tee "$stubs/node" > "$stubs/npm"
+            chmod +x "$stubs/node" "$stubs/npm"
+            PATH="$stubs:$PATH"
+          fi
+          export PATH
+          if node --version || npm --version; then
+            echo 'fresh-clone: node or npm still runs' >&2
+            exit 1
+          fi
+          go build ./...
+          go vet ./...
+          go test ./...
