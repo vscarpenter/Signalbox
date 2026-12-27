@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"strconv"
 	"sync"
 )
 
@@ -35,6 +36,7 @@ func (s *Server) Listen(address string) (net.Addr, error) {
 		return nil, err
 	}
 	s.listener = onceListener{listener, sync.OnceValue(listener.Close)}
+	s.hosts = loopbackHosts(strconv.Itoa(listener.Addr().(*net.TCPAddr).Port))
 	return listener.Addr(), nil
 }
 
