@@ -171,60 +171,61 @@ func TestJoinWithHeldHeartbeat(t *testing.T) {
 	}
 }
 
-// rounds is how often a test repeats a race. Each round has a broker of its own.
-const rounds = 100
-
-// endWindowInRound fires the timer of the window. The clock has no step
-// function in these tests, so the goroutine of the window meets the next call
-// of the test on the way. In every second round it gets a head start, so that
-// either side is the first in some rounds.
-func endWindowInRound(c *clock.Manual, round int) {
-	c.Advance(time.Second)
-	if round%2 == 1 {
-		runtime.Gosched()
-	}
+// endOfWindowRaces begin with a broker that has sent the heartbeat "one" to sub
+// and holds the heartbeat "held". endWindow fires the timer of its window. The
+// goroutine of the window then meets the next call of the test on the way.
+var endOfWindowRaces = []struct {
+	name string
+	race func(t *testing.T, broker *Broker, sub *Subscription, endWindow func())
+}{
+	{"should_not_send_the_held_heartbeat_after_a_state_change_when_the_window_ends_with_it", func(t *testing.T, broker *Broker, sub *Subscription, endWindow func()) {
+		endWindow()
+		broker.Publish(taskChange(taskA, "new state"))
+		synctest.Wait()
+		wantOneOf(t, sub, []string{"one", "held", "new state"}, []string{"one", "new state"})
+	}},
+	{"should_send_nothing_after_the_end_when_the_broker_closes_as_a_window_ends", func(t *testing.T, broker *Broker, sub *Subscription, endWindow func()) {
+		endWindow()
+		broker.Close()
+		synctest.Wait()
+		wantOneOf(t, sub, []string{"one", "held"}, []string{"one"})
+		wantEnded(t, sub, EndedByClose)
+		wantWindows(t, broker, 0)
+	}},
+	{"should_still_deliver_to_the_others_when_a_subscriber_cancels_as_a_window_ends", func(t *testing.T, broker *Broker, sub *Subscription, endWindow func()) {
+		other := broker.Subscribe()
+		endWindow()
+		sub.Cancel()
+		synctest.Wait()
+		wantOneOf(t, sub, []string{"one", "held"}, []string{"one"})
+		wantEvents(t, other, "2 task_a held")
+	}},
 }
 
 func TestEndOfWindowRaces(t *testing.T) {
-	t.Run("should_not_send_the_held_heartbeat_after_a_state_change_when_the_window_ends_with_it", func(t *testing.T) {
-		synctest.Test(t, func(t *testing.T) {
-			for round := range rounds {
-				broker, sub, c := brokerWithHeldHeartbeat()
-				endWindowInRound(c, round)
-				broker.Publish(taskChange(taskA, "new state"))
-				synctest.Wait()
-				wantOneOf(t, sub, []string{"one", "held", "new state"}, []string{"one", "new state"})
-				broker.Close()
-			}
+	const rounds = 100
+	for _, tt := range endOfWindowRaces {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				for round := range rounds {
+					c := newManualClock()
+					c.OnStep(nil) // Advance does not wait for the goroutine of the window
+					broker := NewBroker(c, 8)
+					sub := broker.Subscribe()
+					broker.Publish(heartbeat(taskA, "one"))
+					broker.Publish(heartbeat(taskA, "held"))
+					tt.race(t, broker, sub, func() {
+						c.Advance(time.Second)
+						if round%2 == 1 {
+							// A head start, so that each side is the first in some rounds.
+							runtime.Gosched()
+						}
+					})
+					broker.Close()
+				}
+			})
 		})
-	})
-	t.Run("should_send_nothing_after_the_end_when_the_broker_closes_as_a_window_ends", func(t *testing.T) {
-		synctest.Test(t, func(t *testing.T) {
-			for round := range rounds {
-				broker, sub, c := brokerWithHeldHeartbeat()
-				endWindowInRound(c, round)
-				broker.Close()
-				synctest.Wait()
-				wantOneOf(t, sub, []string{"one", "held"}, []string{"one"})
-				wantEnded(t, sub, EndedByClose)
-				wantWindows(t, broker, 0)
-			}
-		})
-	})
-	t.Run("should_still_deliver_to_the_others_when_a_subscriber_cancels_as_a_window_ends", func(t *testing.T) {
-		synctest.Test(t, func(t *testing.T) {
-			for round := range rounds {
-				broker, sub, c := brokerWithHeldHeartbeat()
-				other := broker.Subscribe()
-				endWindowInRound(c, round)
-				sub.Cancel()
-				synctest.Wait()
-				wantOneOf(t, sub, []string{"one", "held"}, []string{"one"})
-				wantEvents(t, other, "2 task_a held")
-				broker.Close()
-			}
-		})
-	})
+	}
 }
 
 // Each publisher writes one task, so the numbers in the titles of a task grow.
@@ -289,18 +290,6 @@ func heartbeat(id, title string) Change {
 	change := taskChange(id, title)
 	change.Heartbeat = true
 	return change
-}
-
-// brokerWithHeldHeartbeat returns a broker that has sent the heartbeat "one"
-// to sub and holds the heartbeat "held". Its clock has no step function.
-func brokerWithHeldHeartbeat() (*Broker, *Subscription, *clock.Manual) {
-	c := newManualClock()
-	c.OnStep(nil)
-	broker := NewBroker(c, 8)
-	sub := broker.Subscribe()
-	broker.Publish(heartbeat(taskA, "one"))
-	broker.Publish(heartbeat(taskA, "held"))
-	return broker, sub, c
 }
 
 // recordingClock keeps the timers that it has started.
