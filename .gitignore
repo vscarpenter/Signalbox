@@ -1,2 +1,27 @@
 # The binary that `go build ./cmd/signalbox` leaves in the repository root.
 /signalbox
+
+# Every pattern in this file names a path from the repository root: a slash at the start or in
+# the middle anchors it there. A directory of the same name deeper in the tree, such as a Go
+# package called coverage, stays tracked.
+
+# Other build output.
+/bin/
+
+# The frontend: the installed packages, and the built UI. The placeholder stays tracked, so that
+# a fresh clone has a web/dist for the Go build to embed before the UI is built.
+web/node_modules/
+web/dist/*
+!web/dist/.placeholder
+
+# Coverage reports: /coverage/ for the Go code, web/coverage/ for the web code. The two file
+# names are the profiles that `go test -coverprofile` is most often given in the root.
+/coverage/
+web/coverage/
+/coverage.out
+/cover.out
+
+# Claude Code: the linked worktrees of tasks that run in parallel, and one person's own settings.
+# The shared setup (AGENTS.md, CLAUDE.md, the rest of .claude/) and tasks/ stay tracked.
+.claude/worktrees/
+.claude/settings.local.json

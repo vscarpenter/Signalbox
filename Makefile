@@ -1,0 +1,72 @@
+# Build, test and format commands for the Go code. Run them from the repository root.
+#
+#   make build       build ./signalbox with cgo off and the version set at link time
+#   make test        go vet, then the tests under the race detector
+#   make test-nocgo  the tests with cgo off, which is how the product is built
+#   make vet         go vet
+#   make fmt-check   fail if gofmt would change a Go file
+#
+# Only Go is needed, and a C compiler for `make test`.
+
+.DEFAULT_GOAL := build
+
+# The version that `make build` links into the binary. Set it on the command line, as in
+# `make build VERSION=1.2.3`. A variable of this name in the environment is not read, so that
+# an unrelated one cannot label a build.
+VERSION := dev
+
+# An empty VERSION would link a binary whose `version` command prints no version, and a space
+# would split the value into separate arguments for the linker.
+ifneq ($(words $(VERSION)),1)
+$(error VERSION must be one word such as 1.2.3, not "$(VERSION)")
+endif
+
+# The build recipe reads the version from its environment and never from its own text, so that
+# no character of the value reaches the shell as code. The recipe refuses a value with any
+# character outside letters, digits, ".", "_", "+" and "-".
+export SIGNALBOX_BUILD_VERSION := $(VERSION)
+
+# The Go variable that the linker sets. The linker ignores a name that matches no variable, so
+# a renamed module or package has to be renamed here as well.
+VERSION_SYMBOL := github.com/vscarpenter/Signalbox/internal/buildinfo.Version
+
+# What gofmt checks: the places that hold this module's Go code, by name. Never ".", because
+# gofmt walks into every directory, including web/node_modules and the linked worktrees under
+# .claude/worktrees, which the go command skips. tools/ and the Go files directly in web/
+# join the list once they exist.
+GOFMT_PATHS := cmd internal $(wildcard tools web/*.go)
+
+.PHONY: build test test-nocgo vet fmt-check
+
+# cgo is off for every build, so that a build on any machine is the pure Go binary that
+# cross-compiles. With cgo on, a native build can link against the system C library.
+build:
+	@case "$$SIGNALBOX_BUILD_VERSION" in \
+		*[!A-Za-z0-9._+-]*) \
+			echo 'build: VERSION may hold only letters, digits and the characters . _ + -' >&2; \
+			exit 1 ;; \
+	esac
+	CGO_ENABLED=0 go build -ldflags "-X $(VERSION_SYMBOL)=$$SIGNALBOX_BUILD_VERSION" ./cmd/signalbox
+
+# The race detector needs cgo and a C compiler such as gcc. The product itself does not.
+test: vet
+	go test -race ./...
+
+# `make test` runs with cgo on, so it never tests the configuration that `make build` ships.
+# This target does.
+test-nocgo:
+	CGO_ENABLED=0 go test ./...
+
+vet:
+	go vet ./...
+
+# gofmt -l exits 0 when it lists a file, so the list decides. Its exit status counts as well:
+# it is 2 for a file that does not parse, and gofmt does not list such a file.
+fmt-check:
+	@unformatted=$$(gofmt -l $(GOFMT_PATHS)); gofmt_status=$$?; \
+	if [ -n "$$unformatted" ]; then \
+		printf '%s\n' "$$unformatted"; \
+		echo 'fmt-check: gofmt would change the files listed above; run "gofmt -w" on them' >&2; \
+		exit 1; \
+	fi; \
+	exit $$gofmt_status
