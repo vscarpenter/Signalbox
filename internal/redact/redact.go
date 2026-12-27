@@ -10,7 +10,7 @@
 // "sk-", AWS access key ids, JSON web tokens, Bearer and Basic credentials,
 // and values that are assigned to a name such as "password" or "api_key". It
 // does not guess: there is no entropy detection, so a secret without one of
-// these shapes stays.
+// these shapes stays. The names of JSON members are not redacted either.
 //
 // The patterns, their order and the rules around them are section 9 of
 // tasks/security-baseline/spec.md, which also lists what they do not find. A
@@ -52,7 +52,7 @@ type Report struct {
 	// Counts has the number of replaced matches by kind, over all passes.
 	Counts map[Kind]int
 	// RanOut says that the last allowed pass still replaced something. The
-	// whole value is then the marker.
+	// whole value is then the marker; in a document, each such string value.
 	RanOut bool
 }
 
