@@ -40,13 +40,15 @@ func (e *DamagedError) Error() string {
 func (e *DamagedError) Unwrap() error { return e.Err }
 
 // whatChanged says what the check has done to the files. It does not compare
-// them, so after an undo it says only what SQLite can have done.
+// them, so after an undo it says only what SQLite can have done. It speaks of
+// this start alone: an earlier one can have undone a write, and removed the
+// journal that would show it.
 func whatChanged(undone bool) string {
 	if undone {
 		return "SQLite first tried to undo an unfinished write in it, which can have changed signalbox.db " +
 			"and signalbox.db-wal and removed signalbox.db-journal"
 	}
-	return "signalbox has not changed it"
+	return "this start has not changed it"
 }
 
 // checkContent returns a *DamagedError if the content of the database is broken,
@@ -72,18 +74,20 @@ func checkContent(ctx context.Context, path string) error {
 
 // errJournalAlone says what a person does with a journal that has lost its
 // database.
-var errJournalAlone = errors.New("it is missing, but signalbox.db-journal has content: " +
+var errJournalAlone = errors.New("it is missing or empty, but signalbox.db-journal has content: " +
 	"put signalbox.db back, or move that journal away before a backup takes its place")
 
 // checkSideFiles refuses a log or a journal with content that has lost its
 // database. A database that was only moved can need its journal to be whole, and
-// SQLite would delete it. Beside an empty database a journal is in order: a kill
-// of the first start leaves that.
+// SQLite would delete it. Beside a database of 0 bytes a journal is in order: a
+// kill of the first start leaves that. It never leaves 1 byte, which SQLite takes
+// for empty too.
 func checkSideFiles(path string) error {
 	if err := checkLog(path); err != nil {
 		return err
 	}
-	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+	info, err := os.Lstat(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) || err == nil && info.Size() != 1 {
 		return err
 	}
 	journal, err := fileSize(path + "-journal")
