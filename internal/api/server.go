@@ -53,12 +53,17 @@ type Options struct {
 	// each called in this order. A closer that never returns blocks Shutdown.
 	CloseStreams []func()
 	CloseLast    []func() error
+
+	// DevOrigin is one more origin that may call the API: that of the Vite server
+	// in development. Empty means none.
+	DevOrigin string
 }
 
 // Server answers the requests of one loopback address.
 type Server struct {
 	options Options
 	http    *http.Server
+	hosts   []string // the values of Host that pass
 
 	mu       sync.Mutex // guards listener
 	listener net.Listener
@@ -111,8 +116,10 @@ func newServer(options Options) *Server {
 func (s *Server) install(table []route) {
 	handler := newRouter(table)
 	handler = s.refuseWhenStopping(handler)
+	handler = s.checkRequest(handler)
 	handler = s.setWriteDeadline(handler)
 	handler = s.recoverPanics(handler) // around everything that could panic
+	handler = setSecurityHeaders(handler)
 	handler = giveRequestID(handler)
 	s.http.Handler = handler
 }

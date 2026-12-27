@@ -54,6 +54,7 @@ func TestRouting(t *testing.T) {
 	t.Run("should_build_the_router_when_the_real_table_is_registered", func(t *testing.T) {
 		// Two patterns that conflict panic here, which would be the start of the daemon.
 		s := New(Options{Clock: clock.System(), ReportPanic: func(PanicReport) {}})
+		s.hosts = loopbackHosts(ownPort)
 		wantError(t, ask(s.http.Handler, "GET", "/api/v1/none"), http.StatusNotFound, domain.ErrorCodeNotFound)
 	})
 }

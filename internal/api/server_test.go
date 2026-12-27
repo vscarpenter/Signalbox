@@ -30,7 +30,10 @@ func receive[T any](t *testing.T, from <-chan T, what string) T {
 
 // ownHost is the address that the server of a unit test takes for its own.
 // Nothing listens there.
-const ownHost = "127.0.0.1:1234"
+const (
+	ownPort = "1234"
+	ownHost = "127.0.0.1:" + ownPort
+)
 
 // newRequest returns a request that passes the request checks: it has the
 // address of the server, and a write has the JSON media type.
@@ -55,6 +58,7 @@ func testServer(t *testing.T, options Options, table ...route) *Server {
 		options.ReportPanic = func(report PanicReport) { t.Errorf("a handler panicked: %v", report.Value) }
 	}
 	s := newServer(options)
+	s.hosts = loopbackHosts(ownPort)
 	s.install(table)
 	return s
 }
