@@ -90,8 +90,10 @@ func (r *Runner) call(ctx context.Context, method string, repo Identity, args []
 	return fail(KindUnreadable, problem)
 }
 
-// saysRateLimit looks for the words that GitHub uses for its limits. Nothing
-// else is ever taken from standard error, because it could hold a token.
+// saysRateLimit looks for the words that GitHub uses for its limits. An
+// Enterprise host whose limits are off says so with the same words. Nothing else
+// is ever taken from standard error, because it could hold a token.
 func saysRateLimit(stderr []byte) bool {
-	return bytes.Contains(bytes.ToLower(stderr), []byte("rate limit"))
+	text := bytes.ReplaceAll(bytes.ToLower(stderr), []byte("rate limiting is not enabled"), nil)
+	return bytes.Contains(text, []byte("rate limit"))
 }

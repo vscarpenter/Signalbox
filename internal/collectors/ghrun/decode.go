@@ -18,8 +18,10 @@ func decode(data []byte, value any) error {
 }
 
 // nullable are the members that are null when GitHub knows no such thing: a
-// deleted account, a merge that did not happen, a commit without checks.
-var nullable = []string{"headRepositoryOwner", "author", "mergedAt", "mergedBy", "closedAt", "statusCheckRollup"}
+// deleted account, a merge that did not happen, a commit without checks, a check
+// that has not started or ended.
+var nullable = []string{"headRepositoryOwner", "author", "mergedAt", "mergedBy", "closedAt", "statusCheckRollup",
+	"conclusion", "startedAt"}
 
 // decodeObject is decode for an object that must have all the members, and none
 // of them null unless it is one of nullable. decode alone takes a member that is

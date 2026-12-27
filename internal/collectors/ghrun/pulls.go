@@ -134,6 +134,14 @@ const (
 	CommitStatus CheckKind = "StatusContext"
 )
 
+// checkStates are the members of each kind of check that say how it stands. All
+// of them have to be in the answer: without one the check would read as unknown
+// for ever, and nobody would see that the name of the member is wrong.
+var checkStates = map[CheckKind][]string{
+	CheckRun:     {"status", "conclusion", "startedAt"},
+	CommitStatus: {"state"},
+}
+
 // UnmarshalJSON reads both kinds of check. Another kind, or a check without a
 // name, is an error, because a check that is left out could be a failed one.
 func (c *Check) UnmarshalJSON(data []byte) error {
@@ -156,6 +164,9 @@ func (c *Check) UnmarshalJSON(data []byte) error {
 	name := found.Kind.nameOf(found.Name, found.Context)
 	if name == "" {
 		return errors.New("a check has an unknown kind or no name")
+	}
+	if err := decodeObject(data, &found, checkStates[found.Kind]...); err != nil {
+		return err
 	}
 	*c = Check{Kind: found.Kind, Name: name, StartedAt: found.StartedAt}
 	if found.Kind == CommitStatus {

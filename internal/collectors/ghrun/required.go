@@ -24,7 +24,9 @@ type RequiredAnswer struct {
 	RetryAfter time.Duration
 	// Pulls has an entry for each pull request, by number, that GitHub answered
 	// for in full. One that it does not find, or that has more than 100 checks,
-	// is missing here, and then nobody knows what it requires.
+	// is missing here, and then nobody knows what it requires. So is one without
+	// checks when the answer holds an error, about whatever it is: GitHub says
+	// null for checks that it could not read, too.
 	Pulls map[int]RequiredChecks
 }
 
@@ -132,6 +134,7 @@ func requiredPulls(body []byte, numbers []int) (map[int]RequiredChecks, error) {
 		Data struct {
 			Repository map[string]jsontext.Value `json:"repository"`
 		} `json:"data"`
+		Errors []jsontext.Value `json:"errors"`
 	}
 	if err := decode(body, &answer); err != nil {
 		return nil, err
@@ -149,7 +152,8 @@ func requiredPulls(body []byte, numbers []int) (map[int]RequiredChecks, error) {
 		if err != nil {
 			return nil, err
 		}
-		if whole {
+		// The path in an error is not looked at, because nothing vouches for it.
+		if whole && (len(pull.Checks) > 0 || len(answer.Errors) == 0) {
 			pulls[number] = pull
 		}
 	}
