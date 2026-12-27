@@ -44,15 +44,18 @@ type Tool struct {
 //
 //   - a name that is put together, as in proc.Spec{Tool: "g" + "h"}
 //   - a constant of a package that does not import internal/proc
+//   - internal/proc itself, which has no such import: a helper there can name gh
 //   - in such a package, a proc.Tool that it reaches without the name of a type:
 //     the field of a Spec that it gets from a function, a variable or a struct of
 //     another package, or the parameter of a function that is handed on, as in
 //     var Find = proc.Find
 //   - a type parameter: a conversion to one, and a generic type of proc.Spec
 //   - a Tool that reflection writes, as encoding/json does
+//   - a Tool that is written through a pointer, as in *(*string)(&spec.Tool) = name
 //   - a Spec of another tool that starts gh all the same, by its Path or because
 //     that program does
 //   - a package in a directory testdata, which another one can import
+//   - a package in a directory that begins with a dot, for the same reason
 func CallSites(tree fs.FS, tool Tool) ([]string, error) {
 	var sites []string
 	err := fs.WalkDir(tree, ".", func(name string, entry fs.DirEntry, err error) error {
@@ -88,7 +91,7 @@ func callSitesInPackage(tree fs.FS, dir string, tool Tool) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !slices.ContainsFunc(files, func(file *ast.File) bool { return len(typeNames(file, "Tool")) > 0 }) {
+	if !slices.ContainsFunc(files, func(file *ast.File) bool { return len(localNames(file, "Tool")) > 0 }) {
 		return nil, nil
 	}
 	var sites []string
@@ -126,9 +129,9 @@ func parsePackage(tree fs.FS, dir string, positions *token.FileSet) ([]*ast.File
 	return files, nil
 }
 
-// typeNames returns what the type name of internal/proc is called in file, for
-// each import of that package.
-func typeNames(file *ast.File, name string) []string {
+// localNames returns what the type or constant name of internal/proc is called in
+// file, for each import of that package.
+func localNames(file *ast.File, name string) []string {
 	var names []string
 	for _, spec := range file.Imports {
 		switch {
@@ -147,10 +150,13 @@ func typeNames(file *ast.File, name string) []string {
 // callSitesInFile returns the nodes of file that CallSites reports, in their
 // order.
 func callSitesInFile(file *ast.File, tool Tool) []ast.Node {
-	tools, specs := typeNames(file, "Tool"), typeNames(file, "Spec")
-	// fine has the nodes that look like the type proc.Tool and are no call site:
-	// the type in the conversion of a literal and, beside a dot import, a field
-	// called Tool. The walk meets each of them after the node that puts it here.
+	names, specs := localNames(file, "Tool"), localNames(file, "Spec")
+	constants := localNames(file, tool.Constant)
+	names = append(names, constants...)
+	// fine has the nodes that look like the type proc.Tool or the constant and are
+	// no call site: the type in the conversion of a literal and, beside a dot
+	// import, a member with one of the two names. The walk meets each of them after
+	// the node that puts it here.
 	fine := map[ast.Node]bool{}
 	var sites []ast.Node
 	ast.Inspect(file, func(node ast.Node) bool {
@@ -159,9 +165,9 @@ func callSitesInFile(file *ast.File, tool Tool) []ast.Node {
 		case *ast.BasicLit:
 			found = text(node) == tool.Program
 		case *ast.Ident:
-			found = node.Name == tool.Constant || !fine[node] && isOne(node, tools)
+			found = !fine[node] && isOne(node, names)
 		case *ast.SelectorExpr:
-			found = !fine[node] && isOne(node, tools)
+			found = !fine[node] && isOne(node, names)
 			fine[node.Sel] = true
 		case *ast.CallExpr:
 			if len(node.Args) == 1 {
@@ -169,7 +175,7 @@ func callSitesInFile(file *ast.File, tool Tool) []ast.Node {
 				fine[ast.Unparen(node.Fun)] = literal
 			}
 		case *ast.KeyValueExpr:
-			fine[node.Key] = true
+			fine[node.Key] = !isOne(node.Key, constants) // it can be the key of a map
 		case *ast.Field:
 			for _, name := range node.Names {
 				fine[name] = true

@@ -82,7 +82,7 @@ The rules are those of section 6.1 of the area spec. How the package keeps them:
 | Values | `--flag=value`. H1 and H2 have no bare value. |
 | Path of `gh` | Each probe looks it up. The path holds for every call until the next probe. Before the first probe, and after one that found nothing, a call is refused. |
 | Answer | Exit code 0 or not, the JSON decides. It has to be one whole JSON value with every member that was asked for. A member that was not asked for is ignored; one that is there twice makes the answer unreadable, because two readers could take two values from it. Every other failure of the call (timeout, cancel, cut output) is an error, whatever was printed. A signal that did not come from `internal/proc` counts as an exit code: when `gh` had printed its whole answer before, the answer is read, and one that was cut is never a whole object or list. |
-| Exit code | The reader of an answer gets it, for an answer that says "there is none". M1-53 needs it. |
+| Exit code | The reader of an answer gets it, for an answer that says "there is none". M1-52 and M1-53 need it. |
 | Errors | The text has the method, the kind, words of this package and the text of a `*proc.Error`. It never has output, an argument or the message of the JSON decoder, which quotes its input. Standard error of `gh` could hold a token: it is searched for the words "rate limit" and then dropped. The sentence "rate limiting is not enabled" does not count. |
 | Tokens | No token variable is passed (`internal/proc`). `--show-token` and `gh auth token` are not used. The members `tokenSource` and `scopes` of the probe are not read. |
 | Logins | Control and direction characters are removed and a login over 100 characters counts as unknown, as section 9 of the area spec says. An unknown login is empty. |
@@ -145,7 +145,10 @@ The scan decides per directory. When one file there that is no test imports `int
 are no tests, because Go accepts a plain `"gh"` for a `proc.Tool` also in a file without the import. A directory below
 the runner is another package and is looked at. The scan reports:
 
-- the name `GitHubCLI` and the literal `"gh"`
+- the constant `GitHubCLI` of `internal/proc`, whatever the import is called there, and the literal `"gh"`. A field, a
+  method or a constant of another package with the same name is not reported: for git the name is `Git`, and the wire
+  contract has a member that is called so. Beside a dot import a key with this name is reported, because it can be the
+  key of a map.
 - the type `proc.Tool` in every place, whichever tool it is for: a parameter, a result, a field, a variable, a list,
   another name for it, a conversion. A package without the import can give `"gh"` to such a parameter or field, and a
   conversion takes any text. Only the conversion of a literal, such as `proc.Tool("git")`, is left out.
@@ -160,13 +163,16 @@ each has a row in `should_miss_...` that fails when the scan finds it one day:
 
 - a name that is put together, as in `proc.Spec{Tool: "g" + "h"}`
 - a constant of a package that does not import `internal/proc`
+- `internal/proc` itself, which has no such import: a helper there can name `gh`
 - in such a package, a `proc.Tool` that it reaches without the name of a type: the field of a `Spec` that it gets from a
   function, a variable or a struct of another package, or the parameter of a function that is handed on, as in
   `var Find = proc.Find`
 - a type parameter: a conversion to one, and a generic type of `proc.Spec`
 - a `Tool` that reflection writes, as `encoding/json` does
+- a `Tool` that is written through a pointer, as in `*(*string)(&spec.Tool) = name`
 - a `Spec` of another tool that starts `gh` all the same, by its `Path` or because that program does
 - a package in a directory `testdata`, which another one can import
+- a package in a directory that begins with a dot, for the same reason
 
 ## 8. Verification steps
 
