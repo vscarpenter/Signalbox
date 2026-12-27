@@ -24,11 +24,21 @@ const (
 	childLocks     = "lock"      // try to get the write lock once
 
 	// childLeavesJournal waits to be killed in the middle of a transaction that
-	// uses a rollback journal and has written to the database file.
+	// uses a rollback journal and has written to the database file. A kill while
+	// SQLite changes a file to WAL mode leaves the same.
 	childLeavesJournal = "leave-journal"
 
-	// leftRows is how many rows the table "rows" has after childLeavesLog.
-	leftRows = "301"
+	// childLeavesFirstJournal does so in a new file, where nothing is committed.
+	childLeavesFirstJournal = "leave-first-journal"
+
+	// insertManyRows adds 300 rows, which take many pages.
+	insertManyRows = "INSERT INTO rows WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300)" +
+		" SELECT i || printf('%0200d', 0) FROM n"
+
+	// leftRows is how many rows the table "rows" has after childLeavesLog, and
+	// journalRows how many are committed there after childLeavesJournal.
+	leftRows    = "301"
+	journalRows = "300"
 )
 
 // TestOtherProcess is both the test and what it starts: its own test binary a
@@ -45,6 +55,29 @@ func TestOtherProcess(t *testing.T) {
 		s := openStore(t, dir)
 		wantText(t, s.reader, "SELECT count(*) FROM rows", leftRows)
 		wantText(t, s.reader, "SELECT count(*) FROM rows WHERE value = 'only in the log'", "1")
+	})
+
+	t.Run("should_open_with_the_committed_rows_when_a_killed_process_left_a_rollback_journal", func(t *testing.T) {
+		for _, tt := range []struct{ name, task, query, want string }{
+			{"database", childLeavesJournal, "SELECT count(*) FROM rows", journalRows},
+			{"new_database", childLeavesFirstJournal, "SELECT count(*) FROM sqlite_schema", "0"},
+			{"new_database_before_its_first_page", childLeavesFirstJournal, "SELECT count(*) FROM sqlite_schema", "0"},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				dir := newDir(t)
+				leaveJournal(t, tt.task, dir)
+				if tt.name == "new_database_before_its_first_page" {
+					if err := os.Truncate(filepath.Join(dir, "signalbox.db"), 0); err != nil {
+						t.Fatal(err)
+					}
+				}
+				s := openStore(t, dir)
+				wantText(t, s.reader, tt.query, tt.want)
+				wantText(t, s.reader, "PRAGMA integrity_check", "ok")
+				write(t, s, "CREATE TABLE more (value TEXT)")
+				wantNames(t, dir, "signalbox.db", "signalbox.db-shm", "signalbox.db-wal", "signalbox.lock")
+			})
+		}
 	})
 
 	t.Run("should_keep_the_lock_of_a_writer_when_the_store_is_opened_again_in_the_process", func(t *testing.T) {
@@ -85,8 +118,7 @@ func runChild(t *testing.T, task, dir string) {
 		db := rawDB(t, path, "journal_mode(WAL)")
 		for _, statement := range []string{
 			createRows,
-			"INSERT INTO rows WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300)" +
-				" SELECT i || printf('%0200d', 0) FROM n", // many pages
+			insertManyRows,
 			"PRAGMA wal_checkpoint(TRUNCATE)", // they go into the database file
 			insertRow("only in the log"),
 		} {
@@ -94,12 +126,15 @@ func runChild(t *testing.T, task, dir string) {
 				t.Fatal(err)
 			}
 		}
-	case childLeavesJournal:
+	case childLeavesJournal, childLeavesFirstJournal:
 		path := filepath.Join(dir, "signalbox.db")
 		writeFile(t, path, "")
 		db := rawDB(t, path, "journal_mode(DELETE)", "cache_size(1)")
-		for _, statement := range []string{createRows, "BEGIN", "INSERT INTO rows WITH RECURSIVE n (i) AS" +
-			" (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300) SELECT i || printf('%0200d', 0) FROM n"} {
+		statements := []string{createRows, insertManyRows, "BEGIN", insertManyRows}
+		if task == childLeavesFirstJournal {
+			statements = []string{"BEGIN", createRows, insertManyRows}
+		}
+		for _, statement := range statements {
 			if _, err := db.Exec(statement); err != nil {
 				t.Fatal(err)
 			}
@@ -152,8 +187,23 @@ func leaveLog(t *testing.T, dir string) {
 	if got := startChild(t, childLeavesLog, dir); got != "" {
 		t.Fatalf("the child printed %q", got)
 	}
-	info, err := os.Lstat(filepath.Join(dir, "signalbox.db-wal"))
-	if err != nil || info.Size() == 0 {
-		t.Fatalf("the child left no log: %v, %v", info, err)
+	wantContent(t, filepath.Join(dir, "signalbox.db-wal"))
+}
+
+// leaveJournal makes the files that a process leaves when it is killed while it
+// has a rollback journal. task is childLeavesJournal or childLeavesFirstJournal.
+func leaveJournal(t *testing.T, task, dir string) {
+	t.Helper()
+	if got := startChild(t, task, dir); got != "" {
+		t.Fatalf("the child printed %q", got)
+	}
+	wantContent(t, filepath.Join(dir, "signalbox.db"))
+	wantContent(t, filepath.Join(dir, "signalbox.db-journal"))
+}
+
+func wantContent(t *testing.T, path string) {
+	t.Helper()
+	if info, err := os.Lstat(path); err != nil || info.Size() == 0 {
+		t.Fatalf("the child left no content in %s: %v, %v", path, info, err)
 	}
 }

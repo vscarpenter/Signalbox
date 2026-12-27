@@ -14,8 +14,6 @@ import (
 )
 
 const (
-	pageSize = 4096
-
 	oldBackup = "20261226T204100.250Z-v1.db"
 	newBackup = "20261227T080000.000Z-v2.db"
 )
@@ -110,31 +108,30 @@ func TestDamagedDatabase(t *testing.T) {
 		}
 	})
 
-	t.Run("should_refuse_and_keep_the_log_when_the_database_beside_it_is_missing_or_empty", func(t *testing.T) {
-		for name, lose := range map[string]func(path string) error{
-			"missing": os.Remove,
-			"empty":   func(path string) error { return os.Truncate(path, 0) },
-		} {
+	t.Run("should_name_the_backup_when_a_log_has_lost_its_database", func(t *testing.T) {
+		for name, lose := range loseDatabase {
 			t.Run(name, func(t *testing.T) {
 				dir := newDir(t)
 				leaveLog(t, dir)
 				if err := lose(filepath.Join(dir, "signalbox.db")); err != nil {
 					t.Fatal(err)
 				}
-				before := snapshot(t, dir)
-				wantDamaged(t, openWith(t, systemEnvironment(), dir), dir, "signalbox.db-wal",
-					"There is no backup in "+filepath.Join(dir, "backups"))
-				wantUnchanged(t, before, snapshot(t, dir))
+				backups := makeBackups(t, dir, newBackup)
+				wantDamaged(t, openWith(t, systemEnvironment(), dir), dir, "or move that log away before a backup takes its place",
+					"Newest backup: "+filepath.Join(backups, newBackup))
 			})
 		}
 	})
 
-	t.Run("should_open_a_new_database_when_an_empty_log_is_all_that_is_left", func(t *testing.T) {
+	t.Run("should_name_the_journal_when_the_database_is_damaged_after_an_undone_write", func(t *testing.T) {
 		dir := newDir(t)
-		writeFile(t, filepath.Join(dir, "signalbox.db-wal"), "")
-		s := openStore(t, dir)
-		write(t, s, createRows, insertRow("a"))
-		wantText(t, s.reader, allRows, "a")
+		leaveJournal(t, childLeavesJournal, dir)
+		path := filepath.Join(dir, "signalbox.db")
+		overwrite(t, path, 3*pageSize, strings.Repeat("\xff", 100)) // the journal does not have this page
+		noBackup := "There is no backup in " + filepath.Join(dir, "backups")
+		err := openWith(t, systemEnvironment(), dir)
+		wantDamaged(t, err, dir, "page 4", noBackup)
+		wantDamaged(t, err, dir, ", after SQLite had read signalbox.db-journal", noBackup)
 	})
 }
 
@@ -150,17 +147,21 @@ func TestUncheckedDatabase(t *testing.T) {
 	}
 
 	t.Run("should_not_call_the_database_damaged_when_it_cannot_be_checked", func(t *testing.T) {
-		// Only a connection that writes can use a rollback journal.
+		// SQLite opens no file whose path is longer than 512 bytes.
 		dir := newDir(t)
-		if got := startChild(t, childLeavesJournal, dir); got != "" {
-			t.Fatalf("the child printed %q", got)
+		long := strings.Repeat("a", 250)
+		path := filepath.Join(dir, long, long, "signalbox.db")
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
 		}
-		if info, err := os.Lstat(filepath.Join(dir, "signalbox.db-journal")); err != nil || info.Size() == 0 {
-			t.Fatalf("the child left no journal: %v, %v", info, err)
-		}
+		writeFile(t, path, "content")
 		before := snapshot(t, dir)
-		wantUnchecked(t, openWith(t, systemEnvironment(), dir), filepath.Join(dir, "signalbox.db"))
+		wantUnchecked(t, checkContent(t.Context(), path), path)
 		wantUnchanged(t, before, snapshot(t, dir))
+	})
+
+	t.Run("should_create_no_file_when_the_check_finds_none", func(t *testing.T) {
+		wantNoFile(t, checkDSN, undoDSN)
 	})
 
 	t.Run("should_return_the_error_of_the_context_when_it_ends_during_the_check", func(t *testing.T) {

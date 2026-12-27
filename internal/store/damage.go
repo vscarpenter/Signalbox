@@ -138,3 +138,6 @@ func newestBackup(dir string) (string, error) {
 	}
 	return "", nil
 }
+
+// undoDSN is a stub.
+func undoDSN(string) string { return ":memory:" }

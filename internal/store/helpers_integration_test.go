@@ -76,6 +76,9 @@ func rawDB(t *testing.T, path string, pragmas ...string) *sql.DB {
 	return db
 }
 
+// pageSize is that of the databases in the tests.
+const pageSize = 4096
+
 const createRows = "CREATE TABLE rows (value TEXT NOT NULL)"
 
 func insertRow(value string) string { return "INSERT INTO rows VALUES ('" + value + "')" }

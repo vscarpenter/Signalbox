@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
@@ -114,49 +115,59 @@ func TestOpenPath(t *testing.T) {
 	})
 }
 
-func TestNewDatabase(t *testing.T) {
-	t.Run("should_make_no_rollback_journal_when_a_database_is_new", func(t *testing.T) {
-		for _, state := range []string{"missing", "empty"} {
-			t.Run(state, func(t *testing.T) {
-				dir := newDir(t)
-				path := filepath.Join(dir, "signalbox.db")
-				if state == "empty" {
-					writeFile(t, path, "")
-				}
-				// SQLite cannot make a journal where a directory has its name.
-				if err := os.Mkdir(path+"-journal", 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := createDatabase(t.Context(), path, os.Geteuid()); err != nil {
-					t.Errorf("createDatabase: %v", err)
-				}
-				if info, err := os.Lstat(path); err != nil || info.Size() == 0 {
-					t.Errorf("the database is %v, %v; want one that is not empty", info, err)
-				}
-				if err := os.Remove(path + "-journal"); err != nil {
-					t.Fatal(err)
-				}
-				openStore(t, dir)
-			})
-		}
+func TestConnections(t *testing.T) {
+	t.Run("should_create_no_file_when_a_connection_finds_none", func(t *testing.T) {
+		wantNoFile(t, writerDSN, readerDSN)
 	})
 
-	t.Run("should_create_no_file_when_a_connection_finds_none", func(t *testing.T) {
-		// SQLite would make the file with mode 0644.
-		dir := newDir(t)
-		path := filepath.Join(dir, "signalbox.db")
-		for _, dsn := range []string{writerDSN(path), readerDSN(path), checkDSN(path), createDSN(path)} {
-			db, err := sql.Open("sqlite", dsn)
+	t.Run("should_leave_no_descriptor_open_when_the_store_is_closed", func(t *testing.T) {
+		// The garbage collector would close what the code forgets.
+		defer debug.SetGCPercent(debug.SetGCPercent(-1))
+		open := func() int {
+			entries, err := os.ReadDir("/dev/fd")
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := db.PingContext(t.Context()); err == nil {
-				t.Errorf("%s: no error, want one", dsn)
-			}
-			_ = db.Close()
+			return len(entries)
 		}
-		wantNames(t, dir, "signalbox.lock")
+		for name, leave := range map[string]func(t *testing.T, dir string){
+			"new_database":    func(*testing.T, string) {},
+			"left_log":        leaveLog,
+			"left_journal":    func(t *testing.T, dir string) { leaveJournal(t, childLeavesJournal, dir) },
+			"closed_database": func(t *testing.T, dir string) { closeStore(t, openStore(t, dir)) },
+		} {
+			t.Run(name, func(t *testing.T) {
+				dir := newDir(t)
+				leave(t, dir)
+				before := open()
+				if err := openWith(t, systemEnvironment(), dir); err != nil {
+					t.Fatal(err)
+				}
+				if after := open(); after != before {
+					t.Errorf("%d descriptors are open, want %d as before", after, before)
+				}
+			})
+		}
 	})
+}
+
+// wantNoFile connects with each name to a database that is missing. SQLite would
+// make the file with mode 0644.
+func wantNoFile(t *testing.T, names ...func(path string) string) {
+	t.Helper()
+	dir := newDir(t)
+	for _, name := range names {
+		dsn := name(filepath.Join(dir, "signalbox.db"))
+		db, err := sql.Open("sqlite", dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.PingContext(t.Context()); err == nil {
+			t.Errorf("%s: no error, want one", dsn)
+		}
+		_ = db.Close()
+	}
+	wantNames(t, dir, "signalbox.lock")
 }
 
 func TestHandles(t *testing.T) {
@@ -164,7 +175,7 @@ func TestHandles(t *testing.T) {
 		s := openStore(t, newDir(t))
 		write(t, s, "CREATE TABLE parents (id INTEGER PRIMARY KEY)",
 			"CREATE TABLE children (parent INTEGER NOT NULL REFERENCES parents (id))")
-		wantPragmas(t, s.writer, "wal", map[string]string{"synchronous": "2", "secure_delete": "1", "query_only": "0"})
+		wantPragmas(t, s.writer, "wal", map[string]string{"synchronous": "2", "secure_delete": "1", "query_only": "0", "temp_store": "2"})
 		err := s.WriteTx(t.Context(), execAll("INSERT INTO children VALUES (1)"))
 		if err == nil || !strings.Contains(err.Error(), "FOREIGN KEY constraint failed") {
 			t.Errorf("a child without a parent: error = %v, want a broken foreign key", err)
@@ -182,7 +193,7 @@ func TestHandles(t *testing.T) {
 			conns = append(conns, conn)
 		}
 		for i, conn := range conns {
-			wantPragmas(t, conn, "wal", map[string]string{"query_only": "1"})
+			wantPragmas(t, conn, "wal", map[string]string{"query_only": "1", "temp_store": "2"})
 			_, err := conn.ExecContext(t.Context(), "INSERT INTO parents VALUES (1)")
 			if err == nil || !strings.Contains(err.Error(), "readonly") {
 				t.Errorf("a write on reader %d: error = %v, want a refusal", i, err)
@@ -236,13 +247,19 @@ func TestContext(t *testing.T) {
 		wantNames(t, dir, "signalbox.lock")
 	})
 
-	t.Run("should_return_the_error_of_the_context_when_it_ends_during_the_creation", func(t *testing.T) {
+	t.Run("should_return_the_error_of_the_context_when_it_ends_after_the_creation", func(t *testing.T) {
 		dir := newDir(t)
 		ctx, cancel := context.WithCancel(t.Context())
-		cancel()
-		if err := createDatabase(ctx, filepath.Join(dir, "signalbox.db"), os.Geteuid()); !errors.Is(err, context.Canceled) {
+		env := environmentWith(func(env *environment) {
+			env.readPragma = func(ctx context.Context, db *sql.DB, name string) (string, error) {
+				cancel()
+				return readPragma(ctx, db, name)
+			}
+		})
+		if _, err := env.open(ctx, dir); !errors.Is(err, context.Canceled) {
 			t.Errorf("error = %v, want %v", err, context.Canceled)
 		}
+		wantNames(t, dir, "signalbox.db", "signalbox.lock")
 		openStore(t, dir) // the empty file is no obstacle
 	})
 }
