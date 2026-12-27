@@ -3,19 +3,21 @@
 Risk: high. Public interface: statuses, the shape of an error, limits and shutdown are what the UI, the CLI and the hook
 rely on.
 
-Area specs: [`tasks/wire-contract-v1/`](../wire-contract-v1/spec.md), above all [`routes.md`](../wire-contract-v1/routes.md)
-sections 2, 3.2, 4 and 5, and [`tasks/security-baseline/spec.md`](../security-baseline/spec.md) sections 3.5, 4.2 and 11.3.
-They win where this file and they differ. Router: [ADR-0003](../../docs/adr/0003-standard-library-router.md).
-Gate: "Gate M0-18 record" in [`tasks/v1-plan/todo.md`](../v1-plan/todo.md) approves the area specs as they are on
-`develop` at `0800fa5`, under the owner's standing approval and not in the owner's own words.
+Area specs: [`tasks/wire-contract-v1/`](../wire-contract-v1/spec.md), above all
+[`routes.md`](../wire-contract-v1/routes.md) sections 2, 3.2, 4 and 5, and
+[`tasks/security-baseline/spec.md`](../security-baseline/spec.md) sections 3.5, 4.2 and 11.3. They win where this file
+and they differ. Router: [ADR-0003](../../docs/adr/0003-standard-library-router.md). Gate: "Gate M0-18 record" in
+[`tasks/v1-plan/todo.md`](../v1-plan/todo.md) approves the area specs as they are on `develop` at `0800fa5`, under the
+owner's standing approval and not in the owner's own words.
 
-Approval: standing approval from the owner of 2026-12-26 (plan section 1); reviewed independently together with the change.
+Approval: standing approval from the owner of 2026-12-26 (plan section 1); reviewed independently together with the
+change.
 
 ## Goal
 
-`internal/api` provides the server that every endpoint sits on, with one route table, JSON errors for every `/api` failure,
-panic recovery, request ids, body limits, safe timeouts and an ordered shutdown, so that a later handler adds a table row
-and behaves the same way under failure.
+`internal/api` provides the server that every endpoint sits on, with one route table, JSON errors for every `/api`
+failure, panic recovery, request ids, body limits, safe timeouts and an ordered shutdown, so that a later handler adds
+a table row and behaves the same way under failure.
 
 ## Inputs / Outputs
 
@@ -48,9 +50,9 @@ Inside the package the later tasks use the row type, `writeError`, `writePayload
 
 ### The default write deadline
 
-This answers point 29 of the second read across the specs (`tasks/cross-review-2/todo.md`). `routes.md` section 2.5 takes
-the stream, the wait, the hook, the backup and the two diff routes out of the default. The value is sized for the slowest
-of the others, with every wait at its limit:
+This answers point 29 of the second read across the specs (`tasks/cross-review-2/todo.md`). `routes.md` section 2.5
+takes the stream, the wait, the hook, the backup and the two diff routes out of the default. The value is sized for
+the slowest of the others, with every wait at its limit:
 
 | Route | What the request waits for | Sum |
 |---|---|---|
@@ -67,21 +69,22 @@ answer. It does not cancel the handler, so each route still needs the deadlines 
 
 ### Routing
 
-`routes.go` holds the row type (method, path with `{name}` wildcards, body limit, handler), the table and the one function
-that registers patterns. The table is empty until M0-33. Beside the rows that function registers only the catch-all
-`/api/`, by the constant `apiCatchAll`.
+`routes.go` holds the row type (method, path with `{name}` wildcards, body limit, handler), the table and the one
+function that registers patterns. The table is empty until M0-33. Beside the rows that function registers only the
+catch-all `/api/`, by the constant `apiCatchAll`.
 
-- The catch-all asks the router under each method of the table, and `HEAD`, whether another pattern matches the path. With a
-  match the answer is 405 and `Allow` lists those methods in alphabetical order, otherwise 404.
-- In front of the router the JSON 404 answers a path that is `/api`, or starts with `/api/` and differs from its cleaned form.
-  Both are read from the decoded path. It also answers a path that starts with `/api/` only after decoding, such as
-  `/api%2Fv1/meta`: the router sees one segment there and would answer in plain text (run on Go 1.27.5).
+- The catch-all asks the router under each method of the table, and `HEAD`, whether another pattern matches the path.
+  With a match the answer is 405 and `Allow` lists those methods in alphabetical order, otherwise 404.
+- In front of the router the JSON 404 answers a path that is `/api`, or starts with `/api/` and differs from its
+  cleaned form. Both are read from the decoded path. It also answers a path that starts with `/api/` only after
+  decoding, such as `/api%2Fv1/meta`: the router sees one segment there and would answer in plain text (run on Go
+  1.27.5).
 - Outside `/api` nothing is registered, and the router answers as it does by itself until M0-37.
 
 ### Order around a handler
 
-Request id; default write deadline; recovery; (the request checks of M0-29); shutting-down check; path check; router; body
-limit of the row; handler. This is the order of `routes.md` section 2.2.
+Request id; default write deadline; recovery; (the request checks of M0-29); shutting-down check; path check; router;
+body limit of the row; handler. This is the order of `routes.md` section 2.2.
 
 ### Error answers
 
@@ -94,22 +97,23 @@ limit of the row; handler. This is the order of `routes.md` section 2.2.
 | `SHUTTING_DOWN` | 503 | A request reaches the chain between step 1 and step 3 of the shutdown |
 
 One function writes `ErrorEnvelope` and one `PayloadTooLargeError`. Both take the status from one table, which M1-03
-completes. A code without a status is a mistake in the code and ends as `INTERNAL_ERROR`. An error answer drops the headers
-`Content-Length`, `Content-Encoding`, `ETag` and `Last-Modified` that a handler set for the answer it had planned. Every
-other header stays, because the request id and the headers of M0-29 are among them.
+completes. A code without a status is a mistake in the code and ends as `INTERNAL_ERROR`. An error answer drops the
+headers `Content-Length`, `Content-Encoding`, `ETag` and `Last-Modified` that a handler set for the answer it had
+planned. Every other header stays, because the request id and the headers of M0-29 are among them.
 
 ### Shutdown
 
 1. Stop accepting: the server is marked as shutting down, and the listener closes.
 2. Close the streams: the long-lived context is cancelled, then each function of `CloseStreams` runs. The context comes
    first, so that a closer that waits for its streams cannot block.
-3. Drain: requests in flight finish, until the deadline of the caller. When the deadline passes first, the base context of
-   all requests is cancelled and every connection is closed. Closing also ends a handler that waits for a body.
+3. Drain: requests in flight finish, until the deadline of the caller. When the deadline passes first, the base
+   context of all requests is cancelled and every connection is closed. Closing also ends a handler that waits for a
+   body.
 4. Each function of `CloseLast` runs, also after a deadline that passed and after a closer that failed.
 
-The result joins the error of closing the listener, the error of the deadline and the errors of `CloseLast`. A second call
-runs no step again. It waits for the first and returns the same result, or the error of its own context when that ends
-earlier.
+The result joins the error of closing the listener, the error of the deadline and the errors of `CloseLast`. A second
+call runs no step again. It waits for the first and returns the same result, or the error of its own context when that
+ends earlier.
 
 ### Split point and delivery
 
@@ -117,12 +121,12 @@ The commits are in three parts, and each part builds and passes its tests withou
 
 1. Routing, error answers, the server with its settings, the listener and the recovery.
 2. The shutdown: the four steps, the shutting-down check and the once-only close of the listener.
-3. The request id and the body limit with their tests: the header and the id in `PanicReport`, the column of the row, the
-   413 and its writer.
+3. The request id and the body limit with their tests: the header and the id in `PanicReport`, the column of the row,
+   the 413 and its writer.
 
-The card has its split point before part 3. Parts 1 and 2 together already pass 400 lines of production code, so that split
-does not help. The branch goes into `develop` in two merges, back to back and before M0-29 starts: first the last commit of
-part 1, then the tip of the branch. Each merge brings at most 400 lines.
+The card has its split point before part 3. Parts 1 and 2 together already pass 400 lines of production code, so that
+split does not help. The branch goes into `develop` in two merges, back to back and before M0-29 starts: first the
+last commit of part 1, then the tip of the branch. Each merge brings at most 400 lines.
 
 ## Constraints
 
@@ -130,8 +134,8 @@ part 1, then the tip of the branch. Each merge brings at most 400 lines.
   `internal/store` nor `internal/stream`: the closers are injected.
 - `http.Error` and `http.TimeoutHandler` are not used. Every wrapper of a response writer has `Unwrap`.
 - Time comes from the injected clock. `net/http` measures its own two timeouts on the real clock.
-- The request id comes from `crypto/rand.Text`, without injection: it cannot fail, no branch depends on the value, and the
-  id is in no body and in no stored row.
+- The request id comes from `crypto/rand.Text`, without injection: it cannot fail, no branch depends on the value, and
+  the id is in no body and in no stored row.
 - No message, header or answer repeats a panic text or a value of the request.
 - Tests listen on `127.0.0.1` with port 0, or on none. Tests with a socket are in the integration tier.
 
