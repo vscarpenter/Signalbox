@@ -68,26 +68,10 @@ func skipped(name string) bool {
 // them counts for all, because a file without it can pass "gh" to a function of
 // the package that takes a proc.Tool.
 func callSitesInPackage(tree fs.FS, dir string, tool Tool) ([]string, error) {
-	entries, err := fs.ReadDir(tree, dir)
+	positions := token.NewFileSet()
+	files, err := parsePackage(tree, dir, positions)
 	if err != nil {
 		return nil, err
-	}
-	positions := token.NewFileSet()
-	var files []*ast.File
-	for _, entry := range entries {
-		name := path.Join(dir, entry.Name())
-		if entry.IsDir() || skipped(name) || path.Ext(name) != ".go" {
-			continue
-		}
-		src, err := fs.ReadFile(tree, name)
-		if err != nil {
-			return nil, err
-		}
-		file, err := parser.ParseFile(positions, name, src, parser.SkipObjectResolution)
-		if err != nil {
-			return nil, err
-		}
-		files = append(files, file)
 	}
 	if !slices.ContainsFunc(files, func(file *ast.File) bool { return len(toolTypes(file)) > 0 }) {
 		return nil, nil
@@ -104,6 +88,31 @@ func callSitesInPackage(tree fs.FS, dir string, tool Tool) ([]string, error) {
 		})
 	}
 	return sites, nil
+}
+
+// parsePackage reads the Go files of one directory, but not the tests.
+func parsePackage(tree fs.FS, dir string, positions *token.FileSet) ([]*ast.File, error) {
+	entries, err := fs.ReadDir(tree, dir)
+	if err != nil {
+		return nil, err
+	}
+	var files []*ast.File
+	for _, entry := range entries {
+		name := path.Join(dir, entry.Name())
+		if entry.IsDir() || skipped(name) || path.Ext(name) != ".go" {
+			continue
+		}
+		src, err := fs.ReadFile(tree, name)
+		if err != nil {
+			return nil, err
+		}
+		file, err := parser.ParseFile(positions, name, src, parser.SkipObjectResolution)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, file)
+	}
+	return files, nil
 }
 
 // toolTypes returns what the type proc.Tool is called in file, for each import
