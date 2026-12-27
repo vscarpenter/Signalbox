@@ -30,6 +30,15 @@ After the revert, on linux/amd64, 2026-12-27:
 
 The code was written, reviewed and fixed on `feat/store-open` before the split, so the runs below are of the whole.
 
+**Trial merges**, in a scratch clone, onto `develop` at `ce3aa26`. No conflict, and `make ci` and `make test-nocgo` exit 0 after
+each:
+
+| Merge | Production Go |
+|---|---|
+| `refactor/private-files` at `acf7799` | 119 lines added, 52 removed |
+| `feat/store-open` at `4f24faf` | 400 added |
+| `feat/store-content-check` at `453cd4b` | 161 added, 5 removed |
+
 ## Red run
 
 Go 1.27.5 on linux/amd64. Each run is on stubs that compile, before the code it tests, and each is a commit.
@@ -103,11 +112,11 @@ next two starts must work, and every promised row must be there.
 2350 kills together. 60 more rounds with kills at random moments of a program that writes: 181,359 promised rows, none lost.
 60 rounds with two such programs and without the lock of `datadir.Open`: 157,213 promised rows, none lost.
 
-**A journal of the right file beside a log with commits**, which no kill left in these runs: put together by hand, the database
-opens and has the rows of the log.
+**A journal of the right file beside a log with commits**, which no kill left in these runs: put together by hand, the
+database opens and has the rows of the log.
 
-**A second restore**, with the commands of section 8.3 of the area spec but for the lines that need another program. A kill at
-the 243rd call has left the database in WAL mode with a journal of 4616 bytes, and a newer backup of 667,648 bytes is restored:
+**A second restore**, with the commands of section 8.3 of the area spec but for the lines that need another program. A kill
+at the 243rd call has left the database in WAL mode with a journal, and a newer backup of 667,648 bytes is restored:
 
 | Commands | Files moved away | Next start |
 |---|---|---|
@@ -148,8 +157,8 @@ other four are about this part:
 
 ## Last verified state
 
-2026-12-27: the fixer ran the checks under "On this branch" with the files that this commit adds. An independent
-verification of the three parts follows.
+2026-12-27: the fixer ran the checks under "On this branch" with the files of `453cd4b`, the last commit that changes code. An
+independent verification of the three parts follows.
 
 ## Open decisions
 
