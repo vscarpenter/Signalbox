@@ -96,6 +96,16 @@ var worktreeListTests = []parseTest[Worktree]{
 		input:   "worktree /repo/main\x00branch\x00\x00",
 		wantErr: &ParseError{Format: "worktree list", Offset: 20, Reason: "branch has no ref"},
 	},
+	{
+		name:    "should_return_error_when_detached_has_a_value",
+		input:   "worktree /repo/main\x00detached junk\x00\x00",
+		wantErr: &ParseError{Format: "worktree list", Offset: 20, Reason: "detached has a value"},
+	},
+	{
+		name:    "should_return_error_when_bare_has_a_value",
+		input:   "worktree /repo/main\x00bare junk\x00\x00",
+		wantErr: &ParseError{Format: "worktree list", Offset: 20, Reason: "bare has a value"},
+	},
 }
 
 func TestParseWorktreeList(t *testing.T) {

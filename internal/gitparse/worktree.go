@@ -5,9 +5,13 @@ import "strings"
 // Worktree is one record of "git worktree list --porcelain -z". Each field
 // is an attribute as git printed it. Nothing here checks that the attributes
 // fit together.
+//
+// A Head of all zeros means that git found no commit. With a Branch, that
+// branch has none, as in a new repository. Without one, git could not read
+// HEAD or the ref that it names, and Detached can be true or false.
 type Worktree struct {
 	Path        string // absolute path of the working tree, or of the repository when Bare
-	Head        string // object id of HEAD; empty when Bare, all zeros on a branch without a commit
+	Head        string // object id of HEAD; empty when Bare, and see above for all zeros
 	Branch      string // the checked-out ref in full, as in "refs/heads/main"; empty when git names none
 	Detached    bool   // HEAD names a commit and not a branch
 	Bare        bool   // the entry is a bare repository, which has no working tree
@@ -71,8 +75,14 @@ func (wt *Worktree) set(label, value string) (problem string) {
 		}
 		wt.Branch = value
 	case "detached":
+		if value != "" {
+			return "detached has a value"
+		}
 		wt.Detached = true
 	case "bare":
+		if value != "" {
+			return "bare has a value"
+		}
 		wt.Bare = true
 	case "locked":
 		wt.Locked, wt.LockReason = true, value

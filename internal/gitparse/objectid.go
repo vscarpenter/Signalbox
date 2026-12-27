@@ -12,8 +12,8 @@ const (
 // not valid. Neither is one in upper case, although git reads it: ids are
 // compared as strings, and two spellings of one id would not match.
 //
-// The id of all zeros is valid. Git prints it as the HEAD of a branch that
-// has no commit yet.
+// The id of all zeros is valid. Git prints it as the HEAD of a worktree in
+// which it finds no commit: the branch has none yet, or HEAD cannot be read.
 func ValidObjectID(s string) bool {
 	if len(s) != sha1HexLength && len(s) != sha256HexLength {
 		return false
