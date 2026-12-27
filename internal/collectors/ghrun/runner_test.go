@@ -37,7 +37,7 @@ var methods = map[string]method{
 		func(ctx context.Context, r *Runner, repo Identity) (any, error) { return r.OpenPullRequests(ctx, repo) },
 		fakegh.Canned("open_pull_requests.json"),
 		[]string{"number", "url", "headRefName", "headRefOid", "headRepositoryOwner", "isCrossRepository", "isDraft",
-			"author", "createdAt", "statusCheckRollup", "__typename", "context"},
+			"author", "createdAt", "statusCheckRollup", "__typename", "status", "conclusion", "startedAt", "context", "state"},
 	},
 	"MergedPullRequests": {
 		func(ctx context.Context, r *Runner, repo Identity) (any, error) {
@@ -51,7 +51,8 @@ var methods = map[string]method{
 		func(ctx context.Context, r *Runner, repo Identity) (any, error) { return r.PullRequest(ctx, repo, 12) },
 		fakegh.Canned("pull_request.json"),
 		[]string{"number", "url", "state", "isDraft", "headRefName", "headRefOid", "headRepositoryOwner",
-			"isCrossRepository", "author", "createdAt", "mergedAt", "mergedBy", "closedAt", "statusCheckRollup", "__typename"},
+			"isCrossRepository", "author", "createdAt", "mergedAt", "mergedBy", "closedAt", "statusCheckRollup", "__typename",
+			"status", "conclusion", "startedAt"},
 	},
 	"RequiredChecks": {
 		func(ctx context.Context, r *Runner, repo Identity) (any, error) {

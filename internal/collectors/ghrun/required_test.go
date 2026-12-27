@@ -62,6 +62,13 @@ func required(pulls ...string) string {
 
 var head = strings.Repeat("ab", 20)
 
+// withErrors puts errors, the elements of a list, beside the data of an answer.
+func withErrors(answer, errors string) string {
+	return strings.TrimSuffix(answer, "}") + `,"errors":[` + errors + `]}`
+}
+
+var noCommit = `{"headRefOid":"` + head + `","commits":{"nodes":[]}}`
+
 func pullWith(rollup string) string {
 	return `{"headRefOid":"` + head + `","commits":{"nodes":[{"commit":{"statusCheckRollup":` + rollup + `}}]}}`
 }
@@ -70,7 +77,13 @@ func contexts(nextPage string, nodes ...string) string {
 	return `{"contexts":{"pageInfo":{"hasNextPage":` + nextPage + `},"nodes":[` + strings.Join(nodes, ",") + `]}}`
 }
 
-const lintNode = `{"__typename":"CheckRun","name":"lint","isRequired":true}`
+const (
+	lintNode = `{"__typename":"CheckRun","name":"lint","isRequired":true}`
+	// What GitHub says about a field that it did not read.
+	errorAtFirst = `{"type":"FORBIDDEN","path":["repository","p0","commits","nodes",0,"commit","statusCheckRollup"]}`
+	// The same about the second pull request.
+	errorAtSecond = `{"type":"NOT_FOUND","path":["repository","p1"]}`
+)
 
 func TestRequiredChecks(t *testing.T) {
 	lint := RequiredChecks{HeadCommit: head, Checks: []RequiredCheck{{"lint", true}}}
@@ -88,7 +101,7 @@ func TestRequiredChecks(t *testing.T) {
 			required(pullWith(contexts("false", lintNode)), pullWith("null")), map[int]RequiredChecks{7: lint, 8: none},
 		},
 		"should_return_no_check_when_there_is_no_commit": {
-			required(`{"headRefOid":"` + head + `","commits":{"nodes":[]}}`), map[int]RequiredChecks{7: none},
+			required(noCommit), map[int]RequiredChecks{7: none},
 		},
 		"should_return_no_check_when_the_list_is_empty": {
 			required(pullWith(contexts("false"))), map[int]RequiredChecks{7: none},
@@ -96,12 +109,36 @@ func TestRequiredChecks(t *testing.T) {
 		"should_leave_out_a_pull_request_when_it_has_more_checks_than_one_page": {
 			required(pullWith(contexts("true", lintNode)), pullWith(contexts("false", lintNode))), map[int]RequiredChecks{8: lint},
 		},
+		"should_leave_out_a_pull_request_when_its_page_is_empty_and_there_are_more": {
+			required(pullWith(contexts("true"))), map[int]RequiredChecks{},
+		},
+		"should_return_no_check_when_the_list_of_errors_is_empty": {
+			withErrors(required(pullWith("null")), ""), map[int]RequiredChecks{7: none},
+		},
+		"should_leave_out_a_pull_request_when_an_error_stands_beside_its_missing_checks": {
+			withErrors(required(pullWith("null"), pullWith(contexts("false", lintNode))), errorAtFirst),
+			map[int]RequiredChecks{8: lint},
+		},
+		"should_leave_out_a_pull_request_when_an_error_stands_beside_its_missing_commit": {
+			withErrors(required(noCommit, pullWith(contexts("false", lintNode))), errorAtFirst),
+			map[int]RequiredChecks{8: lint},
+		},
+		"should_leave_out_a_pull_request_when_an_error_stands_beside_its_empty_list": {
+			withErrors(required(pullWith(contexts("false")), pullWith(contexts("false", lintNode))), errorAtFirst),
+			map[int]RequiredChecks{8: lint},
+		},
+		"should_leave_out_a_pull_request_when_the_error_names_only_another_one": {
+			withErrors(required(pullWith("null"), "null"), errorAtSecond), map[int]RequiredChecks{},
+		},
+		"should_leave_out_a_pull_request_when_the_error_says_nothing": {
+			withErrors(required(pullWith("null")), "null"), map[int]RequiredChecks{},
+		},
 		"should_leave_out_a_pull_request_when_github_does_not_find_it": {
 			required("null", pullWith(contexts("false", lintNode))), map[int]RequiredChecks{8: lint},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			numbers := []int{7, 8}[:max(1, strings.Count(tt.output, `"p1"`)+1)]
+			numbers := []int{7, 8}[:max(1, strings.Count(tt.output, `"p1":`)+1)]
 			got, err := printing(fakegh.Answer{Stdout: tt.output}).RequiredChecks(t.Context(), identity(t), numbers)
 			if want := (RequiredAnswer{Pulls: tt.want}); err != nil || !reflect.DeepEqual(got, want) {
 				t.Errorf("answer = %+v, %v; want %+v", got, err, want)
@@ -114,6 +151,7 @@ func TestRequiredChecks(t *testing.T) {
 			required(good),
 			fakegh.WithHeaders(`{"data":null}`),
 			fakegh.WithHeaders(`{"data":{"repository":null},"errors":[{"type":"NOT_FOUND"}]}`),
+			strings.Replace(withErrors(required(good, good), ""), `"errors":[]`, `"errors":{}`, 1),
 			required(good, `{}`),
 			required(good, `[]`),
 			required(good, strings.Replace(good, head, head[1:], 1)),

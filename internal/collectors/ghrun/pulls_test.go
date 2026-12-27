@@ -166,9 +166,12 @@ func TestPullRequestNumber(t *testing.T) {
 		}
 	})
 	t.Run("should_return_an_error_when_the_answer_is_about_another_pull_request", func(t *testing.T) {
-		got, err := printing(fakegh.Answer{Stdout: fakegh.Canned("pull_request.json")}).PullRequest(t.Context(), identity(t), 13)
-		checkKind(t, err, KindUnreadable)
-		checkZero(t, got)
+		for _, number := range []int{11, 13} { // the answer is about 12
+			r := printing(fakegh.Answer{Stdout: fakegh.Canned("pull_request.json")})
+			got, err := r.PullRequest(t.Context(), identity(t), number)
+			checkKind(t, err, KindUnreadable)
+			checkZero(t, got)
+		}
 	})
 }
 
@@ -218,25 +221,58 @@ func TestInvalidPullRequest(t *testing.T) {
 			}
 		}
 	})
+	// withCheck is a good answer whose second pull request has this check alone.
+	withCheck := func(t *testing.T, check string) fakegh.Answer {
+		t.Helper()
+		answer := fakegh.Canned("open_pull_requests.json")
+		output := strings.Replace(answer, `"statusCheckRollup": []`, `"statusCheckRollup": [`+check+`]`, 1)
+		if output == answer {
+			t.Fatal("the good answer has no pull request without checks")
+		}
+		return fakegh.Answer{Stdout: output}
+	}
 	t.Run("should_return_an_error_when_a_check_cannot_be_told", func(t *testing.T) {
+		const (
+			run    = `"status":"QUEUED","conclusion":"","startedAt":null`
+			status = `"state":"PENDING"`
+		)
 		for _, check := range []string{
-			"null", "{}", "7", `{"__typename":"CheckRun"}`, `{"__typename":"CheckRun","name":"","context":"x"}`,
-			`{"__typename":"StatusContext","name":"x"}`, `{"__typename":"Another","name":"x","context":"x"}`,
-			`{"__typename":"CheckRun","name":7}`, `{"name":"x","context":"x"}`,
-			`{"__typename":"CheckRun","name":"x","startedAt":"soon"}`,
+			"null", "{}", "7", `{"__typename":"CheckRun",` + run + `}`, `{"__typename":"CheckRun","name":"","context":"x",` + run + `}`,
+			`{"__typename":"StatusContext","name":"x",` + status + `}`,
+			`{"__typename":"Another","name":"x","context":"x",` + run + `,` + status + `}`,
+			`{"__typename":"CheckRun","name":7,` + run + `}`, `{"name":"x","context":"x",` + run + `,` + status + `}`,
+			`{"__typename":"CheckRun","name":"x","status":"QUEUED","conclusion":"","startedAt":"soon"}`,
+			// A state that is missing, or null where GitHub never says null.
+			`{"__typename":"CheckRun","name":"x","conclusion":"","startedAt":null}`,
+			`{"__typename":"CheckRun","name":"x","status":"QUEUED","startedAt":null}`,
+			`{"__typename":"CheckRun","name":"x","status":"QUEUED","conclusion":""}`,
+			`{"__typename":"CheckRun","name":"x","status":null,"conclusion":"","startedAt":null}`,
+			`{"__typename":"CheckRun","name":"x",` + status + `}`,
+			`{"__typename":"StatusContext","context":"x"}`,
+			`{"__typename":"StatusContext","context":"x","state":null}`,
+			`{"__typename":"StatusContext","context":"x",` + run + `}`,
 		} {
-			answer := fakegh.Canned("open_pull_requests.json")
-			output := strings.Replace(answer, `"statusCheckRollup": []`, `"statusCheckRollup": [`+check+`]`, 1)
-			if output == answer {
-				t.Fatal("the good answer has no pull request without checks")
-			}
-			got, err := printing(fakegh.Answer{Stdout: output}).OpenPullRequests(t.Context(), identity(t))
+			got, err := printing(withCheck(t, check)).OpenPullRequests(t.Context(), identity(t))
 			if err == nil {
 				t.Errorf("check %s gives no error", check)
 				continue
 			}
 			checkKind(t, err, KindUnreadable)
 			checkZero(t, got)
+		}
+	})
+	t.Run("should_accept_a_check_when_a_state_is_empty_or_not_reached", func(t *testing.T) {
+		for check, want := range map[string]Check{
+			`{"__typename":"CheckRun","name":"x","status":"QUEUED","conclusion":null,"startedAt":null}`: {
+				Kind: CheckRun, Name: "x", Status: "QUEUED"},
+			`{"__typename":"CheckRun","name":"x","status":"","conclusion":"","startedAt":"0001-01-01T00:00:00Z"}`: {
+				Kind: CheckRun, Name: "x"},
+			`{"__typename":"StatusContext","context":"x","state":""}`: {Kind: CommitStatus, Name: "x"},
+		} {
+			got, err := printing(withCheck(t, check)).OpenPullRequests(t.Context(), identity(t))
+			if err != nil || len(got) != 3 || !slices.Equal(got[1].Checks, []Check{want}) {
+				t.Errorf("check %s: list = %+v, %v; want %+v", check, got, err, want)
+			}
 		}
 	})
 }

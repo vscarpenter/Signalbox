@@ -98,6 +98,21 @@ func TestBudget(t *testing.T) {
 			t.Errorf("budget = %+v, %v; want %+v", got, err, want)
 		}
 	})
+	t.Run("should_report_a_failed_call_when_the_host_has_no_rate_limit", func(t *testing.T) {
+		// As an Enterprise host answers whose limits are off.
+		got, err := printing(fakegh.Answer{
+			Stdout: `{"message":"Rate limiting is not enabled."}`,
+			Stderr: "gh: Rate limiting is not enabled. (HTTP 404)\n", ExitCode: 1,
+		}).Budget(t.Context(), identity(t))
+		checkKind(t, err, KindFailed)
+		checkZero(t, got)
+	})
+	t.Run("should_report_a_rate_limit_when_the_complaint_names_both", func(t *testing.T) {
+		_, err := printing(fakegh.Answer{
+			Stderr: "Rate limiting is not enabled.\ngh: API rate limit exceeded (HTTP 403)\n", ExitCode: 1,
+		}).Budget(t.Context(), identity(t))
+		checkKind(t, err, KindRateLimited)
+	})
 	t.Run("should_return_an_error_when_a_figure_makes_no_sense", func(t *testing.T) {
 		for _, output := range []string{
 			budget("0", "0", "1"), budget("-1", "0", "1"), budget("null", "0", "1"), budget(`"60"`, "0", "1"),
