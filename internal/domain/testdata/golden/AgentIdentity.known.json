@@ -1,0 +1,9 @@
+{
+  "agentId": "payments-agent",
+  "agentRole": "test-fixer",
+  "gitAuthorName": "Dev Example",
+  "gitAuthorEmail": "dev@example.com",
+  "githubActor": "acme-agent",
+  "isPersonalAccount": false,
+  "tokenScopeSummary": "contents: read"
+}

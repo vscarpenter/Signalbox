@@ -1,0 +1,12 @@
+{
+  "source": "runner_reported",
+  "costMicroUsd": 1420000,
+  "tokens": {
+    "input": 48210,
+    "output": 9120,
+    "cacheRead": 512400,
+    "cacheWrite": 30800
+  },
+  "reason": null,
+  "updatedAt": "2026-12-26T16:28:41.900Z"
+}

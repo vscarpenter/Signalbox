@@ -1,0 +1,16 @@
+{
+  "id": "task_01a2b32f-2d92-7000-8000-000000000002",
+  "repoId": "repo_01a292bb-a220-7000-8a3e-a809f9f261dc",
+  "branch": null,
+  "agent": null,
+  "title": "checkout-service-detached",
+  "stage": "queued",
+  "lastHeartbeatAt": null,
+  "cost": {
+    "source": "none",
+    "costMicroUsd": null,
+    "tokens": null,
+    "reason": "No spend was reported",
+    "updatedAt": null
+  }
+}
