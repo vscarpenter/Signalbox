@@ -75,6 +75,18 @@ func eachMethod(t *testing.T, name string, test func(t *testing.T, m method)) {
 	}
 }
 
+// mergedInAnswer is how many pull requests the good merged list has. With this
+// limit the list does not say that there is no other merge.
+const mergedInAnswer = 2
+
+// withoutGaps gives a check to each pull request of a good answer that has none.
+// With the limit above the answer then says of nothing that it is not there, so
+// it counts also when gh ended with a failure.
+func withoutGaps(answer string) string {
+	check := `"statusCheckRollup": [{"__typename":"StatusContext","context":"x","state":"PENDING"}]`
+	return strings.NewReplacer(`"statusCheckRollup": []`, check, `"statusCheckRollup": null`, check).Replace(answer)
+}
+
 func identity(t *testing.T) Identity {
 	t.Helper()
 	repo, err := NewIdentity("github.com", "example-owner", "example-repo")
@@ -231,11 +243,14 @@ func TestAnswer(t *testing.T) {
 	})
 	eachMethod(t, "should_read_the_answer_when_a_signal_ended_gh", func(t *testing.T, m method) {
 		endedBySignal := func(output string) *Runner {
-			return stubRunner(func(spec proc.Spec) (proc.Result, error) {
+			r := stubRunner(func(spec proc.Spec) (proc.Result, error) {
 				return proc.Result{ExitCode: -1, Stdout: []byte(output)},
 					&proc.Error{Method: spec.Method, Kind: proc.KindExitCode, ExitCode: -1, Signal: syscall.SIGTERM}
 			})
+			r.options.MergedListLimit = mergedInAnswer
+			return r
 		}
+		m.healthy = withoutGaps(m.healthy)
 		want, err := m.call(t.Context(), printing(fakegh.Answer{Stdout: m.healthy}), identity(t))
 		if err != nil {
 			t.Fatalf("read the good answer: %v", err)

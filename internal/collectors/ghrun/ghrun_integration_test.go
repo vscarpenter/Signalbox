@@ -194,6 +194,9 @@ func TestExitCode(t *testing.T) {
 	eachMethod(t, "should_parse_output_when_exit_code_is_non_zero_but_json_is_valid", func(t *testing.T, m method) {
 		r, gh := fakeRunner(t)
 		probe(t, r)
+		r.options.MergedListLimit = mergedInAnswer
+		m.healthy = withoutGaps(m.healthy)
+		gh.Answer(fakegh.Answer{Stdout: m.healthy})
 		want, err := m.call(t.Context(), r, identity(t))
 		if err != nil || reflect.ValueOf(want).IsZero() {
 			t.Fatalf("call that ends with 0: %+v, %v", want, err)
