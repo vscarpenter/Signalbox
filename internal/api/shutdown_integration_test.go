@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,9 +35,15 @@ func dial(t *testing.T, address string) *connection {
 	return &connection{conn, bufio.NewReader(conn)}
 }
 
+// send writes the text of a request, with the address of the server for OWN.
+func (c *connection) send(request string) error {
+	_, err := io.WriteString(c, strings.ReplaceAll(request, "OWN", c.RemoteAddr().String()))
+	return err
+}
+
 // ask sends the text of a request and reads one answer.
 func (c *connection) ask(request string) (status int, body string, err error) {
-	if _, err := io.WriteString(c, request); err != nil {
+	if err := c.send(request); err != nil {
 		return 0, "", err
 	}
 	answer, err := http.ReadResponse(c.reader, nil)
@@ -48,7 +55,7 @@ func (c *connection) ask(request string) (status int, body string, err error) {
 	return answer.StatusCode, string(text), err
 }
 
-const askMeta = "GET /api/v1/meta HTTP/1.1\r\nHost: test\r\n\r\n"
+const askMeta = "GET /api/v1/meta HTTP/1.1\r\nHost: OWN\r\n\r\n"
 
 // dialIdle returns a connection that has had one answer and stays open.
 func dialIdle(t *testing.T, address string) *connection {
@@ -183,7 +190,7 @@ func TestShutdownOrder(t *testing.T) {
 		address = start(t, s)
 		idle := dialIdle(t, address)
 		for _, name := range []string{"stream", "work"} {
-			io.WriteString(dial(t, address), "GET /api/v1/"+name+" HTTP/1.1\r\nHost: test\r\n\r\n")
+			dial(t, address).send("GET /api/v1/" + name + " HTTP/1.1\r\nHost: OWN\r\n\r\n")
 			receive(t, entered, name)
 		}
 
@@ -205,7 +212,8 @@ func TestShutdownOrder(t *testing.T) {
 func TestShutdownDeadline(t *testing.T) {
 	// openPost starts a request that names ten bytes and sends three, so that
 	// net/http does not notice when its connection closes.
-	const openPost = "POST /api/v1/work HTTP/1.1\r\nHost: test\r\nContent-Length: 10\r\n\r\nabc"
+	const openPost = "POST /api/v1/work HTTP/1.1\r\nHost: OWN\r\nContent-Type: application/json\r\n" +
+		"Content-Length: 10\r\n\r\nabc"
 
 	t.Run("should_cancel_base_context_when_drain_deadline_passes", func(t *testing.T) {
 		contexts := make(chan context.Context, 1)
@@ -220,7 +228,7 @@ func TestShutdownDeadline(t *testing.T) {
 			metaRow, route{method: "POST", path: "/api/v1/work", bodyLimit: 1 << 10, handler: work})
 		address := start(t, s)
 		idle := dialIdle(t, address)
-		io.WriteString(dial(t, address), openPost)
+		dial(t, address).send(openPost)
 		request := receive(t, contexts, "the request")
 
 		deadline := newEndableContext()
@@ -250,7 +258,7 @@ func TestShutdownDeadline(t *testing.T) {
 					read <- err
 				}
 				s := testServer(t, Options{}, route{method: "POST", path: "/api/v1/work", bodyLimit: 1 << 10, handler: work})
-				io.WriteString(dial(t, start(t, s)), openPost)
+				dial(t, start(t, s)).send(openPost)
 				receive(t, entered, "the request")
 				if err := receive(t, inBackground(ended, s), "Shutdown"); !errors.Is(err, ended.Err()) {
 					t.Errorf("Shutdown = %v, want %v", err, ended.Err())
@@ -272,7 +280,7 @@ func TestShutdownDeadline(t *testing.T) {
 		s := testServer(t, Options{CloseLast: []func() error{func() error { steps.add("store closed"); return nil }}},
 			route{method: "GET", path: "/api/v1/work", handler: work})
 		conn := dial(t, start(t, s))
-		io.WriteString(conn, "GET /api/v1/work HTTP/1.1\r\nHost: test\r\n\r\n")
+		conn.send("GET /api/v1/work HTTP/1.1\r\nHost: OWN\r\n\r\n")
 		receive(t, entered, "the request")
 
 		if err := receive(t, inBackground(passedDeadline(), s), "Shutdown"); !errors.Is(err, context.DeadlineExceeded) {

@@ -48,7 +48,7 @@ func send(t *testing.T, handler *bodyReader, limit int64, body io.Reader) *httpt
 	t.Helper()
 	s := testServer(t, Options{}, route{method: "POST", path: "/api/v1/repos", bodyLimit: limit, handler: handler.serve})
 	answer := httptest.NewRecorder()
-	s.http.Handler.ServeHTTP(answer, httptest.NewRequest("POST", "/api/v1/repos", body))
+	s.http.Handler.ServeHTTP(answer, newRequest("POST", "/api/v1/repos", body))
 	return answer
 }
 

@@ -12,11 +12,14 @@ import (
 // tasks/wire-contract-v1/routes.md gives it. It has the codes that this
 // package sends.
 var statusOf = map[domain.ErrorCode]int{
-	domain.ErrorCodeNotFound:         http.StatusNotFound,
-	domain.ErrorCodeMethodNotAllowed: http.StatusMethodNotAllowed,
-	domain.ErrorCodePayloadTooLarge:  http.StatusRequestEntityTooLarge,
-	domain.ErrorCodeInternalError:    http.StatusInternalServerError,
-	domain.ErrorCodeShuttingDown:     http.StatusServiceUnavailable,
+	domain.ErrorCodeForbiddenOrigin:      http.StatusForbidden,
+	domain.ErrorCodeHostNotAllowed:       http.StatusForbidden,
+	domain.ErrorCodeNotFound:             http.StatusNotFound,
+	domain.ErrorCodeMethodNotAllowed:     http.StatusMethodNotAllowed,
+	domain.ErrorCodePayloadTooLarge:      http.StatusRequestEntityTooLarge,
+	domain.ErrorCodeUnsupportedMediaType: http.StatusUnsupportedMediaType,
+	domain.ErrorCodeInternalError:        http.StatusInternalServerError,
+	domain.ErrorCodeShuttingDown:         http.StatusServiceUnavailable,
 }
 
 // writeError answers with a code that has no members of its own. The message

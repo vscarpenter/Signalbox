@@ -1,9 +1,10 @@
 // Package api is the HTTP server of the daemon.
 //
 // Every endpoint is a row of the route table in routes.go and inherits what the
-// server does for each request: an id, a write deadline, a limit on the body, an
-// answer in JSON when its handler panics, and the JSON 404 and 405. A handler
-// writes an error with the functions of errors.go and never with http.Error.
+// server does for each request: an id, the security headers, a write deadline,
+// the checks that keep other sites out, a limit on the body, an answer in JSON
+// when its handler panics, and the JSON 404 and 405. A handler writes an error
+// with the functions of errors.go and never with http.Error.
 //
 //	s := api.New(options)
 //	address, err := s.Listen("127.0.0.1:0")
@@ -53,12 +54,18 @@ type Options struct {
 	// each called in this order. A closer that never returns blocks Shutdown.
 	CloseStreams []func()
 	CloseLast    []func() error
+
+	// DevOrigin is one more origin that may call the API: that of the Vite server
+	// in development, such as "http://127.0.0.1:5173". Empty means none. It widens
+	// the check of the Origin header and no other.
+	DevOrigin string
 }
 
 // Server answers the requests of one loopback address.
 type Server struct {
 	options Options
 	http    *http.Server
+	hosts   []string // the values of Host that pass; set by Listen, before any request
 
 	mu       sync.Mutex // guards listener
 	listener net.Listener
@@ -76,7 +83,8 @@ type Server struct {
 }
 
 // New returns a server with the route table of the package. It panics when an
-// option is missing or two patterns conflict.
+// option is missing, when DevOrigin is no http origin on a loopback name with a
+// port, and when two patterns conflict.
 func New(options Options) *Server {
 	s := newServer(options)
 	s.install(routes())
@@ -86,6 +94,9 @@ func New(options Options) *Server {
 func newServer(options Options) *Server {
 	if options.Clock == nil || options.ReportPanic == nil {
 		panic("api: Options needs a Clock and a ReportPanic")
+	}
+	if options.DevOrigin != "" && !isDevOrigin(options.DevOrigin) {
+		panic("api: Options.DevOrigin is no http origin on a loopback name with a port")
 	}
 	s := &Server{
 		options: options,
@@ -111,8 +122,10 @@ func newServer(options Options) *Server {
 func (s *Server) install(table []route) {
 	handler := newRouter(table)
 	handler = s.refuseWhenStopping(handler)
+	handler = s.checkRequest(handler)
 	handler = s.setWriteDeadline(handler)
-	handler = s.recoverPanics(handler) // around everything that could panic
+	handler = setSecurityHeaders(handler) // before a step that could panic, for its 500
+	handler = s.recoverPanics(handler)    // around everything that could panic
 	handler = giveRequestID(handler)
 	s.http.Handler = handler
 }

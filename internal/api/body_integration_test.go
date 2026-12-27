@@ -14,7 +14,7 @@ import (
 	"github.com/vscarpenter/Signalbox/internal/domain"
 )
 
-const postHead = "POST /api/v1/repos HTTP/1.1\r\nHost: test\r\n"
+const postHead = "POST /api/v1/repos HTTP/1.1\r\nHost: OWN\r\nContent-Type: application/json\r\n"
 
 func startWithBodyLimit(t *testing.T, handler http.HandlerFunc) *connection {
 	t.Helper()
@@ -46,7 +46,7 @@ func TestBodyLimitOnAConnection(t *testing.T) {
 		sent := make(chan struct{})
 		go func() {
 			defer close(sent)
-			io.WriteString(conn, postHead+"Transfer-Encoding: chunked\r\n\r\n")
+			conn.send(postHead + "Transfer-Encoding: chunked\r\n\r\n")
 			chunk := fmt.Sprintf("%x\r\n%s\r\n", 1<<10, strings.Repeat("a", 1<<10))
 			for range 1 << 10 { // 1 MiB, unless the server closes the connection before
 				if _, err := io.WriteString(conn, chunk); err != nil {
@@ -83,7 +83,7 @@ func TestBodyLimitOnAConnection(t *testing.T) {
 		if status, body, err := conn.ask("body"); status != http.StatusOK || body != "read" {
 			t.Errorf("answer after the body = %d %q %v, want 200", status, body, err)
 		}
-		io.WriteString(conn, postHead+expect+"1025\r\n\r\n")
+		conn.send(postHead + expect + "1025\r\n\r\n")
 		answer, err := http.ReadResponse(conn.reader, nil)
 		if err != nil {
 			t.Fatalf("no answer to 1025 bytes: %v", err)

@@ -34,7 +34,7 @@ func runPanickingWith(t *testing.T, now clock.Clock, handler http.HandlerFunc) p
 	s := testServer(t, options, route{method: "GET", path: "/api/v1/panic", handler: handler})
 	func() {
 		defer func() { run.passed = recover() }()
-		s.http.Handler.ServeHTTP(run.answer, httptest.NewRequest("GET", "/api/v1/panic", nil))
+		s.http.Handler.ServeHTTP(run.answer, newRequest("GET", "/api/v1/panic", nil))
 	}()
 	return run
 }

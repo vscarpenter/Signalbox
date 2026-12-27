@@ -1,6 +1,7 @@
 package api
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -27,6 +28,24 @@ func receive[T any](t *testing.T, from <-chan T, what string) T {
 	}
 }
 
+// ownHost is the address that the server of a unit test takes for its own.
+// Nothing listens there.
+const (
+	ownPort = "1234"
+	ownHost = "127.0.0.1:" + ownPort
+)
+
+// newRequest returns a request that passes the request checks: it has the
+// address of the server, and a write has the JSON media type.
+func newRequest(method, target string, body io.Reader) *http.Request {
+	r := httptest.NewRequest(method, target, body)
+	r.Host = ownHost
+	if !slices.Contains([]string{"GET", "HEAD", "OPTIONS"}, method) {
+		r.Header.Set("Content-Type", "application/json")
+	}
+	return r
+}
+
 // testServer returns a server with table as its route table. An option that is
 // not set gets a value for tests: the real clock, and a reporter that fails the
 // test.
@@ -39,6 +58,7 @@ func testServer(t *testing.T, options Options, table ...route) *Server {
 		options.ReportPanic = func(report PanicReport) { t.Errorf("a handler panicked: %v", report.Value) }
 	}
 	s := newServer(options)
+	s.hosts = loopbackHosts(ownPort)
 	s.install(table)
 	return s
 }
@@ -106,7 +126,7 @@ func TestDefaultWriteDeadline(t *testing.T) {
 			answer = &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
 			want = manual.Now().Add(90 * time.Second)
 
-			s.http.Handler.ServeHTTP(answer, httptest.NewRequest("GET", path, nil))
+			s.http.Handler.ServeHTTP(answer, newRequest("GET", path, nil))
 
 			if !slices.Equal(answer.deadlines, []time.Time{want}) {
 				t.Errorf("%s: deadlines = %v, want only %v", path, answer.deadlines, want)
@@ -137,7 +157,7 @@ func TestErrorAnswers(t *testing.T) {
 		}
 		t.Run("payload too large", func(t *testing.T) {
 			answer := httptest.NewRecorder()
-			s.http.Handler.ServeHTTP(answer, httptest.NewRequest("GET", "/api/v1/meta", strings.NewReader("a")))
+			s.http.Handler.ServeHTTP(answer, newRequest("GET", "/api/v1/meta", strings.NewReader("a")))
 			wantPayloadTooLarge(t, answer, 0) // the row has no limit of its own
 		})
 		if err := s.Shutdown(t.Context()); err != nil {
