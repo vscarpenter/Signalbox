@@ -40,7 +40,9 @@ func (c *child) kill() error {
 	c.killed = true
 	// The group too, and not only in finish: a process of it that traces the
 	// child holds back the report of its end. A lost child can be collected at
-	// this very moment. Only Process.Kill is safe then, because it knows that.
+	// this very moment, so only Process.Kill is left then. On Linux it knows
+	// whether that has happened. On macOS it can miss it for a moment (Go issue
+	// 13987).
 	if !c.lost {
 		killGroup(c.cmd.Process.Pid)
 	}

@@ -17,7 +17,7 @@ clean before the first edit.
 
 ## Size
 
-`run.go` (170 lines by `wc -l`), `child.go` (61), `wait.go` (49), `pool.go` (70) and `backoff.go` (31), together 381 lines of
+`run.go` (170 lines by `wc -l`), `child.go` (63), `wait.go` (49), `pool.go` (70) and `backoff.go` (31), together 383 lines of
   production Go. `run_test.go`, `pool_test.go`, `backoff_test.go`, `run_integration_test.go`,
   `helper_integration_test.go` and `pool_integration_test.go`, together 1,128 lines of tests. A test program of 43 lines
   under `testdata/sigpipe`.
@@ -40,7 +40,7 @@ the runs are of the whole package.
   `awaitEnd` asks again after 100 ms. In the kernel source that Apple publishes today, `waitid` leaves out a stopped
   child unless WSTOPPED is asked for, and leaves an ended child as it is with WNOWAIT.
 - The Go runtime can send a signal to a process id that was just collected on macOS (Go issue 13987). `Run` holds back
-  every kill of the child after its end was seen, so this cannot happen here.
+  every kill of the child after its end was seen, so this can happen only after `waitid` has failed.
 - `should_go_on_until_the_deadline_when_the_child_stops` would show a mistake in the first point on macOS.
 - Nobody ran any of this on macOS.
 
@@ -125,8 +125,8 @@ The list ran again after the fixes of the review, with the rows from "The group 
 | The output is lost beside a timeout | `should_kill_process_group_when_deadline_passes` |
 | A read end of a pipe stays open, after a call or after a failed start | `should_leave_no_descriptor_open_when_calls_have_ended` |
 
-No test shows three things: that `awaitEnd` goes on after EINTR, that it asks again when macOS reports a stop, and that
-`Run` leaves the group alone when `waitid` fails. The verifier found a way to run the second by hand on Linux: with
+No test shows two things: that `awaitEnd` goes on after EINTR, and that it asks again when macOS reports a stop. The
+verifier found a way to run the second by hand on Linux: with
 `WSTOPPED` added to the options in a copy of `wait.go`, Linux reports the stop as macOS 10.12 did, and all tests pass. With
 the upper bound of the reason removed as well, `should_go_on_until_the_deadline_when_the_child_stops` fails.
 
@@ -147,8 +147,8 @@ All from the repository root on linux/amd64:
 
 - `make fmt-check`, `make test`, `make test-nocgo`, `go build ./...`,
   `CGO_ENABLED=0 go build -o /dev/null ./cmd/signalbox`: exit 0
-- `grep -rl '"os/exec"' --include='*.go' . | grep -v '_test\.go'` lists `internal/proc/env.go`, `internal/proc/run.go`
-  and `internal/testutil/gitfix/gitfix.go`
+- `grep -rl '"os/exec"' --include='*.go' . | grep -v '_test\.go'` lists `internal/proc/env.go`, `internal/proc/run.go`,
+  `internal/proc/child.go` and `internal/testutil/gitfix/gitfix.go`
 - `GOOS=darwin go vet ./internal/proc/` for amd64 and arm64, without and with the integration tag: exit 0. Nothing ran
   on macOS.
 - `make ci`, which the card names, is on `develop` since `00f3739` and not on this branch. It runs after the merge.
@@ -194,6 +194,13 @@ The same agent then verified these fixes at `76df93a` and `44f98cb`. Verdict: fa
 the group after a failed kill of the child. In a copy, seven rules of `child.go` were broken one at a time, and a test failed
 each time.
 
+The same agent verified that at `1938386` and `b53270c`. The behavior holds: no race and no deadlock, none of 677,080 bystanders
+hit with a working `waitid`, and none on Linux with one that fails. Both merges pass `make ci` and `make test-nocgo` on
+`develop` at `7bf0cdd`. The verdict was still fail, for words alone. With `waitid` forced to fail and the `os` package as on
+macOS, the kill of the child itself hit 21 of 612,211 bystanders, and a comment and a row of the spec said that this cannot be.
+The kill stays, because the call could otherwise run past its deadline; it is a known limit now. The closing commits correct
+these words as the agent proposed, and two smaller ones. Nobody has read them again before the merge.
+
 ## Deviations
 
 - `exec.Cmd.WaitDelay` is not used, although the card and finding V2-24 name it. The wait of 2 s is a read deadline on the
@@ -215,7 +222,7 @@ each time.
 
 ## Last verified state
 
-The commit that takes up V-6 to V-8: the tests of `internal/proc` with the race detector three times, `make fmt-check`,
+The commit that records the third verification, which changes one comment and no statement of the program: the tests of `internal/proc` with the race detector three times, `make fmt-check`,
 `make test`, `make test-nocgo` and the vet for macOS exit 0, run by the orchestrating session.
 
 ## Open decisions
