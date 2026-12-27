@@ -1156,7 +1156,10 @@ Values that the plan, the review and the product spec leave open. Each stands un
 
 | Default | Where | Source | What changes otherwise |
 |---|---|---|---|
+| A request target that names a host is refused | 4.2 | This document, since M0-29 | The daemon answers such a request without seeing its `Host` header, because `net/http` drops it. |
 | `Origin` is compared as a whole, the scheme included | 4.3 | This document. The card compares host and port. | An `https` origin of the same host and port would pass. No page of the daemon has one. |
+| A checked header that is sent twice is refused, also with two good values | 4.3, 4.4 | This document, since M0-29 | Each value is checked on its own. No browser sends one of them twice. |
+| A `charset` other than `utf-8` is a 415 | 4.4 | This document, since M0-29 | The daemon reads the body as UTF-8, so it can take another text than the client meant. |
 | `Cache-Control: no-store` on every answer under `/api` | 4.5 | This document, after `stream.md`. The card names three headers. | A browser may keep diffs and tool inputs on disk. |
 | The session and the CLI do not open ingest rows | 5.1 | This document. `routes.md` lists who may call a row and leaves this case implied. | A person at the page or the CLI could report as an agent. |
 | A call without a credential on the two rows that allow one is judged after its body is validated | 5.1 | This document. `routes.md` section 2.2 has the same order for a task that only the body names. | With the refusal first, the daemon reads a client key out of a body it has not validated. |
