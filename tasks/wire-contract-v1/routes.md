@@ -28,7 +28,7 @@ Not v1 routes: the lock check `POST /api/v1/locks/check` (M3-02), a transcript r
 | Prefix | Every route is under `/api/v1`. |
 | Pattern | A path is a pattern of the standard `net/http` router, with wildcards such as `{id}` (ADR-0003). The review ran it on Go 1.27.5: `{id}` works, the built-in 404 and 405 answers are plain text, and `GET /` cannot be registered beside `/api/` (V2-03). |
 | Unknown path | JSON 404 with `NOT_FOUND`. |
-| Wrong method | JSON 405 with `METHOD_NOT_ALLOWED` and an `Allow` header that lists the methods of the path. |
+| Wrong method | JSON 405 with `METHOD_NOT_ALLOWED` and an `Allow` header that lists the methods of the path, with `HEAD` beside `GET`. The router decides which pattern a request matches, and only a request that matches none can get the 405. So `GET /api/v1/tasks/upsert` matches `GET /api/v1/tasks/{id}` with the id `upsert`, and its answer is `VALIDATION_FAILED`. |
 | Path not in its clean form | A path that is `/api`, or starts with `/api/` and is not in its clean form, gets the JSON 404. `/api/v1//meta` and `/api/v1/tasks/` are examples. The router alone would answer some of these with a redirect to the clean path; ADR-0003 keeps that redirect unless this file says otherwise, and this rule replaces it for `/api`. M0-28 implements it in front of the router. |
 | `HEAD` | A `GET` route also serves `HEAD`, as the router does. **Default.** On the stream and on the wait route a `HEAD` request gets the headers and ends: it opens no subscription and attaches no waiter. |
 | Listed, but not built yet | Between M1-03 and its handler task a row is listed without a handler. It answers the JSON 404, or the JSON 405 when a registered pattern of another method matches the path (M1-03). |
@@ -87,7 +87,7 @@ while a request of these rows waits. Each clears it and sets a new deadline befo
 | `GET /api/v1/stream` | The whole connection; a new deadline before every event (`stream.md` section 2; M0-33) |
 | `GET /api/v1/escalations/{id}/wait` | It waits for an answer (M2-09) |
 | `POST /api/v1/hooks/claude/{event}` | It holds a repeated exchange of a gated call open (M2-48) |
-| `POST /api/v1/backup` | It copies the database, whose size has no bound (M2-62) |
+| `POST /api/v1/backup` | **Default.** It copies the database, whose size has no bound (the route is built in M2-62) |
 
 ### 2.6 Access classes
 
@@ -241,7 +241,7 @@ above are what it needs.
 | Route | Rule |
 |---|---|
 | `POST /repos` | The daemon resolves the path itself (`spec.md` section 8.3). A path that is no git repository, a bare repository, or one with SHA-256 object names is `VALIDATION_FAILED` on `path`. |
-| Diff, both routes | They answer 200 with `available: false` and a reason, never `NOT_FOUND`, before the first collection pass of the repository has finished, for a removed worktree, for a simulated task (until M2-69), and when git fails or takes too long. **Default.** So does a worktree that has no commit yet: without a HEAD there is no commit to compare a request with. An unknown task is `NOT_FOUND`. |
+| Diff, both routes | They answer 200 with `available: false` and a reason, never `NOT_FOUND`, before the first collection pass of the repository has finished, for a removed worktree, and for a simulated task (until M2-69). **Default.** They answer the same when git fails or takes too long. **Default.** So does a worktree that has no commit yet: without a HEAD there is no commit to compare a request with. An unknown task is `NOT_FOUND`. |
 | `GET /tasks/{id}/diff/file` | The server reads HEAD itself. A `head` that is not the current HEAD is 409 `HEAD_SHA_MISMATCH` with the comparison `requested_vs_head`. A `base` that is not a full commit id, or not an ancestor of HEAD, is `VALIDATION_FAILED`. So is a `path` that is not in the list of the requested group; it is refused before git runs (M1-28). |
 | `POST /tasks/upsert` | A `worktreePath` in no registered repository is `REPO_NOT_REGISTERED`, and nothing is stored (D-06). |
 | `POST /escalations` | A repeat with the same `clientKey`, or with the same session and tool call, answers 200 with the existing escalation, unchanged, whatever its status is now. `merge_review` is `VALIDATION_FAILED` on `kind` (M2-07). |
@@ -561,6 +561,7 @@ Needs decision: whether V1 ships without a way to set them, or a task adds one. 
 | A limit of 1 KiB for a row without a body, which must still send the JSON content type | 2.3 | This document. M0-29 checks the content type of every `POST`. | An exception in the check for single rows. |
 | 200 for every success with a body, 204 for every success without one | 2.4 | This document. `spec.md` section 16 leaves the status here. | Other statuses change the client and the tests, not a type. |
 | Refusals by the checks before the action, and answers of 500 and above, are not stored under the idempotency key | 2.4 | This document. M2-10 leaves the answer of a failed HEAD read to the area spec and stores no key for an internal error. | A stored 503 answers every retry of that intent for 24 hours, although HEAD can be read again. |
+| The backup route has no default write deadline while it copies | 2.5 | This document. The plan names the stream, the wait and the hook route only. | When a copy outlasts the deadline, its answer cannot be sent: the command reports a failure although the copy may be complete. |
 | A credential of another task gets `FORBIDDEN`, also for an id that does not exist | 2.6 | This document. The card of M2-06 leaves it to the area spec. | `NOT_FOUND` hides the task as well, but tells a misconfigured runner less. |
 | An escalation or a command of another task is `FORBIDDEN`, and an unknown one is `NOT_FOUND` | 2.6 | M2-09 and M2-16 test a refusal for the first and the 404 for the second; the code of the first is this document's. | `NOT_FOUND` for both hides that the id exists, and tells a misconfigured runner less. |
 | The strict decoder for the session exchange, and the ingest decoder for the envelope of the hook | 2.7 | This document. M1-04 names three decoders by sender and not by row. | A strict envelope refuses the exchange of a newer hook, which then follows its fail mode. |
@@ -570,6 +571,7 @@ Needs decision: whether V1 ships without a way to set them, or a task adds one. 
 | An unknown parameter is ignored; an unknown `repoId` gives an empty list, and `NOT_FOUND` for the metrics | 3.3 | This document | A refusal finds a misspelled parameter, and breaks an old daemon with a newer client. |
 | The order of the lists | 3.3 | This document. The example of `signalbox status` groups by repository. | The output of `signalbox status` changes order. |
 | "Recently closed" is 24 hours and at most 200 | 3.3 | This document. The plan names no number. | A shorter time hides a lapsed gate sooner after a reload. |
+| The diff is not available when git fails or takes too long | 3.4 | This document. The card of M1-28 names the first pass, a removed worktree, a simulated task and a git strategy without patches. | `INTERNAL_ERROR`: the drawer shows a failed request with Retry in place of a reason. |
 | The diff is not available for a worktree without a commit | 3.4 | This document. `TaskDiff.headSha` can be null, and the plan does not name the case. | A patch request without `head`, and a mismatch answer whose `expected` can be null. |
 | The cursor of the poll never passes a live command | 3.4 | This document. M2-16 asks for delivery until the acknowledgement; `spec.md` calls the cursor opaque. | With a cursor that moves past what was sent, a runner that crashes after a poll never sees the pause again. |
 | The acknowledgement by hold id: the values of `observed`, `NOT_FOUND` for a hold that does not cover the task, and what happens to a live command, to a repeat and under several holds | 3.4 | This document. The plan asks for the form only (M2-16, M2-49). | M2-01 may change the rules; the route and its body stay. |
