@@ -25,12 +25,19 @@ func generate(path string, registry domain.WireRegistry) error {
 // replaceFile puts content at path by a rename, so that a reader finds the old
 // file or the whole new one.
 func replaceFile(path string, content []byte) error {
+	// A kill can leave this file behind, so .gitignore has a pattern for its name.
 	temp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
 	if err != nil {
 		return err
 	}
+	return fillAndRename(temp, content, path)
+}
+
+// fillAndRename writes content to the open file temp and renames it to path. When
+// it fails, temp is removed and the file at path is what it was.
+func fillAndRename(temp *os.File, content []byte, path string) error {
 	defer os.Remove(temp.Name()) // after the rename there is nothing to remove
-	_, err = temp.Write(content)
+	_, err := temp.Write(content)
 	// CreateTemp makes a file that only its owner can read.
 	if err := errors.Join(err, temp.Chmod(0o644), temp.Close()); err != nil {
 		return err

@@ -50,6 +50,9 @@ func TestOut(t *testing.T) {
 		}
 		wantOnlyFile(t, path, smallContractFile)
 	})
+}
+
+func TestFailedOut(t *testing.T) {
 	t.Run("should_leave_existing_file_unchanged_when_generation_fails", func(t *testing.T) {
 		type Priced struct {
 			Price float64 `json:"price"`
@@ -67,10 +70,46 @@ func TestOut(t *testing.T) {
 		if err := os.Mkdir(path, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if status, message := call(smallContract(), "-out", path); status != 1 || !strings.Contains(message, path) {
-			t.Errorf("exit status %d, message %q, want 1 and one that names %s", status, message, path)
+		status, message := call(smallContract(), "-out", path)
+		if status != 1 {
+			t.Errorf("exit status %d, want 1", status)
 		}
+		// The message names the temporary file as well. The pattern in .gitignore has to match it.
+		wantParts(t, message, path, "/.api.ts.", ".tmp ")
 		wantNoOtherFile(t, path)
+	})
+}
+
+// TestFailedWrite gives fillAndRename a file that it cannot write to, which has
+// the effect of a full disk.
+func TestFailedWrite(t *testing.T) {
+	// openFiles returns a path with an old file, and a temporary file beside it that is open for reading.
+	openFiles := func(t *testing.T) (path string, temp *os.File) {
+		path = filepath.Join(t.TempDir(), "api.ts")
+		writeFile(t, path, "old text\n")
+		writeFile(t, path+".tmp", "")
+		temp, err := os.Open(path + ".tmp")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return path, temp
+	}
+	t.Run("should_keep_the_old_file_when_the_temporary_file_cannot_be_written", func(t *testing.T) {
+		path, temp := openFiles(t)
+		if err := fillAndRename(temp, []byte("new text\n"), path); err == nil {
+			t.Error("error = nil, want one")
+		}
+		wantOnlyFile(t, path, "old text\n")
+	})
+	t.Run("should_report_each_error_when_the_temporary_file_is_closed", func(t *testing.T) {
+		path, temp := openFiles(t)
+		temp.Close()
+		err := fillAndRename(temp, []byte("new text\n"), path)
+		if err == nil {
+			t.Fatal("error = nil, want one")
+		}
+		wantParts(t, err.Error(), "write "+temp.Name(), "chmod "+temp.Name(), "close "+temp.Name())
+		wantOnlyFile(t, path, "old text\n")
 	})
 }
 
