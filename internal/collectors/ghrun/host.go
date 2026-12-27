@@ -119,6 +119,9 @@ func activeAccount(answer []byte, host string) (account, error) {
 		if err := decode(found, &accounts); err != nil {
 			return account{}, err
 		}
+		if accounts == nil {
+			return account{}, errors.New("the accounts of the host are null")
+		}
 	}
 	if len(accounts) == 0 {
 		return account{}, nil

@@ -33,7 +33,7 @@ Standard library and `internal/proc` only. Nothing calls it before M1-23.
 
 | Name | Contract |
 |---|---|
-| `NewIdentity(host, owner, name)` | The pinned identity of a repository, or an error. Its fields are not exported, so there is no unchecked one; the zero value is refused by every method. `Host()`, `Owner()` and `Name()` give the parts, the host in lower case. |
+| `NewIdentity(host, owner, name)` | The pinned identity of a repository, or an error. Its fields are not exported, so there is no unchecked one. No method starts `gh` for the zero value: each refuses it, but a probe that finds no `gh` answers `absent` first. `Host()`, `Owner()` and `Name()` give the parts, the host in lower case. |
 | `Options`, `DefaultOptions(dir)` | The data directory, and the values of section 5.1 of the area spec that each `gh` call needs: `GitHubTimeout`, `MaxGitHubOutputBytes`, `MaxErrorBytes`. M1-52 and M1-53 add their own. |
 | `New(pool, options)` | A `Runner`. The pool is `Pools.GitHub` of `internal/proc`. |
 | `Runner.Probe(ctx, repo)` | H1. A `Status`: the state `absent`, `unauthenticated` or `ready`, and the login of the active account. |
@@ -81,7 +81,8 @@ The rules are those of section 6.1 of the area spec. How the package keeps them:
 | Identity | Host: labels of letters, digits and inner dashes, 253 bytes at most. Owner and name: letters, digits, `.`, `-` and `_`, 100 at most, no leading dash, and neither `.` nor `..`. So no value has a slash, a colon, white space or a control character. |
 | Values | `--flag=value`. H1 and H2 have no bare value. |
 | Path of `gh` | Each probe looks it up. The path holds for every call until the next probe. Before the first probe, and after one that found nothing, a call is refused. |
-| Answer | Exit code 0 or not, the JSON decides. It has to be one whole JSON value with every member that was asked for. A member that was not asked for is ignored; one that is there twice makes the answer unreadable, because two readers could take two values from it. Every other failure of the call (timeout, cancel, cut output) is an error, whatever was printed. |
+| Answer | Exit code 0 or not, the JSON decides. It has to be one whole JSON value with every member that was asked for. A member that was not asked for is ignored; one that is there twice makes the answer unreadable, because two readers could take two values from it. Every other failure of the call (timeout, cancel, cut output) is an error, whatever was printed. A signal that did not come from `internal/proc` counts as an exit code: when `gh` had printed its whole answer before, the answer is read, and one that was cut is never a whole object or list. |
+| Exit code | The reader of an answer gets it, for an answer that says "there is none". M1-53 needs it. |
 | Errors | The text has the method, the kind, words of this package and the text of a `*proc.Error`. It never has output, an argument or the message of the JSON decoder, which quotes its input. Standard error of `gh` could hold a token: it is searched for the words "rate limit" and then dropped. The sentence "rate limiting is not enabled" does not count. |
 | Tokens | No token variable is passed (`internal/proc`). `--show-token` and `gh auth token` are not used. The members `tokenSource` and `scopes` of the probe are not read. |
 | Logins | Control and direction characters are removed and a login over 100 characters counts as unknown, as section 9 of the area spec says. An unknown login is empty. |
@@ -93,7 +94,7 @@ The rules are those of section 6.1 of the area spec. How the package keeps them:
 |---|---|
 | `gh` goes away between the lookup and the start of a probe | Absent |
 | The state `timeout` of the probe | A failed call. `errors.Is` finds `context.DeadlineExceeded` in it, as in a timeout of the call itself. |
-| Another state, no JSON, `hosts` null, no active account among those of the host | A failed or unreadable call, never "unauthenticated" |
+| Another state, no JSON, `hosts` null, null for the host, no active account among those of the host | A failed or unreadable call, never "unauthenticated" |
 | A `gh` too old for `--no-refresh`, `--active` or `--json=hosts` | It ends with a non-zero code and a message without JSON. The probe is a failed call with that exit code, neither absent nor unauthenticated. The kind does not say that the cause is the age. |
 | A command fails because of a rate limit | The kind "rate limited", for M1-25 |
 | An Enterprise host whose limits are off answers H2 with 404 and "Rate limiting is not enabled." | The kind "failed". The host has no limit and refused nothing, so polling goes on (section 6.8 of the area spec). The sentence is from public reports and was not seen on a host (U-9). |
@@ -131,8 +132,8 @@ Rollback: revert the merge of M1-53, then the one of M1-52, then this one.
 |---|---|---|
 | 1 | The probe tells absent, unauthenticated and ready apart, and a failed call from all three | `should_report_absent_when_gh_is_not_on_path`, `should_report_unauthenticated_when_auth_status_fails`, `should_pass_no_refresh_when_probe_runs`, `should_find_gh_again_when_it_appears`, `should_report_a_failed_call_when_gh_is_too_old` (integration); `should_report_a_failed_call_when_the_probe_has_no_clear_answer` (unit) |
 | 2 | Each command has the arguments of section 6.3 of the area spec and names the pinned host, an Enterprise host too. A new method without a row fails the test | `should_add_repo_flag_from_pinned_identity_when_any_command_runs` (integration) |
-| 3 | A bad identity starts nothing | `should_refuse_an_identity_when_a_part_is_not_valid`, `should_start_nothing_when_the_identity_is_the_zero_value` (unit) |
-| 4 | The JSON decides, not the exit code. A cut, invalid or incomplete answer is a typed error and no partial result | `should_parse_output_when_exit_code_is_non_zero_but_json_is_valid` (integration); `should_return_typed_error_when_output_is_truncated_or_not_json`, `should_return_an_error_when_a_member_is_missing`, `should_return_an_error_when_a_member_is_there_twice`, `should_ignore_a_member_when_it_was_not_asked_for` (unit) |
+| 3 | A bad identity starts nothing | `should_refuse_an_identity_when_a_part_is_not_valid`, `should_start_nothing_when_the_identity_is_the_zero_value`, `should_report_absent_when_there_is_no_gh_and_no_identity` (unit) |
+| 4 | The JSON decides, not the exit code. A cut, invalid or incomplete answer is a typed error and no partial result | `should_parse_output_when_exit_code_is_non_zero_but_json_is_valid` (integration); `should_return_typed_error_when_output_is_truncated_or_not_json`, `should_return_an_error_when_a_member_is_missing`, `should_return_an_error_when_a_member_is_there_twice`, `should_ignore_a_member_when_it_was_not_asked_for`, `should_read_the_answer_when_a_signal_ended_gh`, `should_give_the_exit_code_to_the_reader_when_gh_has_ended` (unit) |
 | 5 | No token variable reaches `gh`, and no error holds what `gh` printed | `should_not_forward_token_variables_when_daemon_environment_has_them` (integration); `should_hold_no_output_when_a_call_fails` (unit) |
 | 6 | A `gh` that hangs is ended at its deadline | `should_return_timeout_error_when_gh_exceeds_its_deadline` (integration) |
 | 7 | A host without a rate limit is not taken for one that refuses | `should_report_a_failed_call_when_the_host_has_no_rate_limit`, `should_report_a_rate_limit_when_the_complaint_names_both` (unit) |
