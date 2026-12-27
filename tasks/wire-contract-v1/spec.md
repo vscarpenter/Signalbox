@@ -85,7 +85,7 @@ before M2-01 and M2-39 are written. Where a later spec owns a rule, the type tab
 ### 2.3 Tasks this spec covers
 
 The area spec `tasks/wire-contract-v1/` covers the high-risk tasks M0-20 to M0-22, M0-28, M0-33, M1-01 to M1-03,
-M1-05, M1-17, M1-27 to M1-29 and M1-31. This document is the input of these:
+M1-05, M1-17, M1-27 to M1-29, M1-31, M1-48, M1-49, M2-54, M2-70 and M2-71. This document is the input of these:
 
 | Task | What it takes from this document |
 |---|---|
@@ -97,10 +97,13 @@ M1-05, M1-17, M1-27 to M1-29 and M1-31. This document is the input of these:
 | M1-02 | Section 8: every request and response body, with its limits (section 3.9). |
 | M1-04 | Section 3.8: decoding per sender class. |
 | M1-05 | The whole document: the frozen contract and its change rule (section 3.8). |
-| M1-06, M1-07 | Section 4.2: what a stored row must hold. |
-| M1-08 | Sections 4.3 and 4.4: how the card is composed and which values are derived. |
+| M1-06, M1-07 | Sections 4.2 and 4.4: what a stored row must hold, and which values no row holds. |
+| M1-08 | Sections 4.3 and 4.4: how the card is composed, and which values are derived or kept in memory. |
+| M1-48, M1-49 | Section 5: the owners behind the field-scoped updates. Sections 4.3 and 4.4: the card that is composed and published after a write. |
 | M2-06, M2-07 | Section 5: the ownership table and the guarded members the ingest routes enforce. Section 9: the derivation table. |
+| M2-13, M2-71 | Section 8: `OperatorActionRequest` and what each of its two routes answers. |
 | M2-15 | Section 7.4 and section 8.3: the control sequence on `Control` and `FreezeState`, and `seenSequence` in the hold requests. |
+| M2-54, M2-70 | Section 3.8: the change rule for an addition after the freeze. v1 already holds two of the values these tasks name: `ServerMeta.priceTableDate` (section 7.1), and the label of the risk policy row, which is `BlastRadius.basis` of a gated tool call (section 9.2). |
 
 ### 2.4 Recovery plan
 
@@ -131,7 +134,7 @@ The contract is met when every row holds. The tests are named in the outline of 
 | 4 | No response omits a member and no array is null. | M0-21: `should_emit_empty_array_not_null_when_a_list_field_is_empty`. M1-01: `should_emit_null_not_omit_when_agent_branch_or_heartbeat_is_absent`, `should_list_open_escalation_ids_as_empty_array_when_task_has_none`. |
 | 5 | Every field of Spec 3 is present, or listed as dropped in section 10. | M1-01: `should_fail_when_a_spec_section_3_field_is_neither_present_nor_listed_as_dropped`. |
 | 6 | `web/src/types/api.ts` is generated from the Go types, and a difference fails CI (ADR-0004). | M0-22: `should_fail_gen_check_when_a_go_field_is_added_without_regenerating`, and `make gen-check`. |
-| 7 | A sender changes only fields it owns (section 5). A runner cannot set a guarded member, lower a counter, or name the actor or the time. | M2-06: `should_reject_upsert_when_runner_sets_a_server_owned_field`, `should_reject_heartbeat_when_a_cumulative_counter_decreases`. M2-05: `should_set_actor_from_principal_when_body_supplies_another_actor`, `should_reject_request_when_body_contains_actor_or_timestamp_fields`. |
+| 7 | A sender changes only fields it owns (section 5). A runner cannot set a guarded member, lower a counter of its own session, or name the actor or the time. | M2-06: `should_reject_upsert_when_runner_sets_a_server_owned_field`, `should_reject_heartbeat_when_a_cumulative_counter_decreases`. M2-05: `should_set_actor_from_principal_when_body_supplies_another_actor`, `should_reject_request_when_body_contains_actor_or_timestamp_fields`. |
 | 8 | The server derives urgency, risk level and the merge gate (section 9). | M2-07: `should_derive_urgency_and_risk_from_reason_when_caller_supplies_others`. M2-12: `should_block_approval_with_blocker_list_when_required_check_is_failing_running_or_missing`. |
 | 9 | Decoding follows section 3.8 for each sender, and a client keeps an unknown value. | M1-04: `should_reject_operator_request_when_it_has_an_unknown_field`, `should_accept_ingest_request_and_count_field_when_it_is_unknown`. M0-38: `should_ignore_event_when_its_name_is_unknown`. M1-05: `should_fail_to_type_check_when_an_enum_value_has_no_label`. |
 | 10 | The budget thresholds of section 3.4 hold at exactly 80 % and 100 %. | M2-20: `should_record_one_warning_when_spend_crosses_80_percent`, `should_pause_flag_and_open_exactly_one_escalation_when_spend_reaches_cap`. |
@@ -161,8 +164,9 @@ In order they show: the toolchain; that `NewV7` takes no time; that strict decod
 decoder; that every JSON example parses; that section 10.1 has one row for each of the 108 fields of Spec 3;
 that no array is nullable; that no field has a floating-point type; that both decision records exist.
 
-Task M0-10 ran 21 mechanical checks with a script that is not part of the repository. `tasks/M0-10/todo.md`
-records the commands, the runs that failed before the text was written and the run that passed. The checks:
+Task M0-10 ran 29 mechanical checks with a script that is not part of the repository: 21 on the first version
+and 8 more after its review. `tasks/M0-10/todo.md` records the commands, the runs that failed before the text
+was written and the runs that passed. The checks:
 
 | Check | What it asserts |
 |---|---|
@@ -181,9 +185,16 @@ records the commands, the runs that failed before the text was written and the r
 | Scope | No route table and no table definition; the headings an area spec needs are present; no placeholder is left. |
 | Guarded members | Each list of section 8.1 equals the `TaskCard` members that `ingest` does not own and the request type lacks, in table order, with the count the text states. |
 | Request types | Every type of section 8 has one sender and carries no timestamp. |
-| Derivation | Every kind has its reasons, every reason has one kind and a trigger row, and every trigger row uses enum members only. |
+| Derivation | Every kind has its reasons, every reason has one kind and a trigger row, and every trigger row uses enum members only. A reason without a trigger row for a runner is refused by name. |
 | Defaults and unverified | Every section that marks a default or an unverified statement is listed in section 13 or 14. |
 | Limits | Every field the limits table of section 3.9 names exists. |
+| Layer classes | Section 4.4 names members, not whole objects. No member is in two classes, no derived value has a sender as owner, and no derived entry holds a stored one. |
+| Enforcement | The table of section 7.3 uses every badge and both modes that V1 emits. |
+| Control display | The table of section 7.4 covers every desired state under both modes and keeps the three coverage counts apart. |
+| Option effects | Every `OptionEffect` has one row with the action its option carries. |
+| Answers | Every request type of section 8 has one row that states its answer. |
+| Tasks covered | The list of section 2.3 equals the tasks the plan places under this spec. |
+| Review rulings | The enum members, fields and statements that the review of the first version settled are present, and the statements it refuted are gone. |
 
 ## 3. Wire conventions
 
@@ -198,7 +209,7 @@ ADR-0016 records why each convention was chosen. This section is the rule set.
 | Encoder and decoder | `encoding/json/v2` of the Go standard library, for every request and response. The classic `encoding/json` is not used on the wire. |
 | Duplicate member names | Rejected for every sender class. `encoding/json/v2` rejects them by default. |
 | Numbers | Integers only, non-negative, at most 9007199254740991 (2^53 - 1). No fraction, no exponent, no number inside a string. A ratio is two integers. |
-| Top-level value | Always an object. A list response wraps its array in an object (`routes.md`). |
+| Top-level value | Always an object, wherever a body exists. A list response wraps its array in an object (`routes.md`). A successful answer that carries nothing has no body; section 8 says which requests get one. |
 | Member order | Not significant. Golden fixtures use the order of the type table. |
 
 ### 3.2 Identifiers
@@ -212,9 +223,10 @@ uuid    = 8hex "-" 4hex "-" "7" 3hex "-" variant 3hex "-" 12hex      ; lower-cas
 variant = "8" / "9" / "a" / "b"
 ```
 
-The marker `sim-` is on every id a daemon in simulate mode makes, and on no other id. The same repository id
-reads `repo_01a2b32f-2d92-7000-8000-000000000001` in live mode and
-`sim-repo_01a2b32f-2d92-7000-8000-000000000001` in simulate mode.
+The marker `sim-` is on every id a daemon in simulate mode makes, and on no other id. With the same UUID, a
+repository id reads `repo_01a2b32f-2d92-7000-8000-000000000001` from a daemon in live mode and
+`sim-repo_01a2b32f-2d92-7000-8000-000000000001` from a daemon in simulate mode. These are two ids, not two
+spellings of one.
 
 | Id type | Prefix | Entity | Example |
 |---|---|---|---|
@@ -258,7 +270,7 @@ Values that are not ids of this form. The formats in this table are a **default*
 | `EscalationOption.id` | 1 to 32 characters: lower-case letters, digits, `_` and `-`, starting with a letter or digit. Unique within one escalation. | The opener of the escalation. |
 | `idempotencyKey`, `clientKey` | 16 to 64 characters: ASCII letters, digits, `_` and `-`. | The client. One key per user intent, reused on retry. |
 | `harnessSessionId`, `toolCallId` | 1 to 200 code points, taken as given. | The harness, for example Claude Code. |
-| `harness` | 1 to 32 characters: lower-case letters, digits and `-`. Reserved values: `claude-code`, `simulator`, `unmanaged`. | The runner or hook; `unmanaged` is set by the server. |
+| `harness` | 1 to 32 characters: lower-case letters, digits and `-`. Three values are reserved, and an upsert that sends one is refused (section 8.1): `claude-code` is set only by the hook route (M2-45), `simulator` only by the simulator, and `unmanaged` only by the server, for a card without a session. | The runner. For a reserved value, the daemon. |
 | `PullRequest.number` | Integer. | GitHub. |
 | `ingestCredential` | Opaque secret text. Never logged, never in a fixture as a real value. | The server (`tasks/control-plane/spec.md`, M2-05). |
 
@@ -285,22 +297,22 @@ Values that are not ids of this form. The formats in this table are a **default*
 | Range | 0 to 9007199254740991. That is 9,007,199,254 USD, far above any budget, and exact in a JavaScript number. |
 | Field names | Every `MicroUSD` field name ends in `MicroUsd`. No field carries dollars as a fraction or as text. |
 | Storage | The same integer. |
-| Counters | Spend is cumulative per task. A report that lowers it is rejected (section 8.1). |
-| Thresholds | Integer arithmetic only. The 80 % warning holds when `spent * 5 >= cap * 4`. The 100 % breach holds when `spent >= cap`. |
+| Counters | A reported cost is cumulative per session: what that session has cost since it started. A report that lowers the value of its own session is rejected (section 8.1). Another session of the same task starts its own count, and the cost of a card is the sum over its sessions (section 7.3). |
+| Thresholds | Integer arithmetic only. The 80 % warning holds when `spent * 5 >= cap * 4`. The 100 % breach holds when `spent >= cap`. `spent` is the cost of the card, which is the sum over its sessions (section 7.3), and `cap` is its effective cap. |
 | Display | The UI converts to dollars for display and from dollars on input without floating-point arithmetic (M2-35). |
 
 ### 3.5 Token counts
 
-`TokenCounts` has four classes, each a non-negative integer and cumulative per task. The type table is in
-section 7.3. A report that lowers any class is rejected. A source that cannot tell cache tokens apart reports 0
-for both cache classes.
+`TokenCounts` has four classes, each a non-negative integer. A report is cumulative per session, as cost is
+(section 3.4), and a report that lowers any class of its own session is rejected. The type table is in section
+7.3. A source that cannot tell cache tokens apart reports 0 for both cache classes.
 
 ### 3.6 Null instead of absent
 
 | Rule | Value |
 |---|---|
 | Responses | Every member of a type is present in every response. A value that is unknown or does not apply is `null`. No member is omitted. |
-| Requests | A member that is absent is read as `null`. If the field is not nullable, that is a validation error that names the field. |
+| Requests | A member that is absent is read as `null`. If the field is not nullable, that is a validation error that names the field. The two replace-all requests are stricter: every member must be present (section 8.3). |
 | TypeScript | A nullable field is `T \| null`. No generated field is optional (`?`) or `undefined`. |
 | Meaning of null | Stated per field. `null` never means "false", "zero" or "empty". |
 
@@ -314,7 +326,7 @@ A request type therefore uses pointer fields, or records presence, so that valid
 | Never null | An array field is never `null` and never absent. "None" is `[]`. |
 | Unknown | Where "unknown" must differ from "none", a separate field carries the state. Example: `RepoAudit.ungatedBotsDetected` beside `RepoAudit.ungatedBots`. |
 | Encoder | `encoding/json/v2` writes a nil slice as `[]`. A Go test asserts that no array field of any registered type encodes as `null`. |
-| Requests | An array member that is absent or `null` in a request is read as `[]`. |
+| Requests | An array member that is absent or `null` in a request is read as `[]`. In the two replace-all requests it is a validation error instead (section 8.3). |
 | Maps | No wire type has a map. A set of named values is an object with fixed members or an array of objects. |
 
 ### 3.8 Enumerations, unknown values and contract change
@@ -336,7 +348,7 @@ Change rule after the freeze (M1-05):
 | Change | Class |
 |---|---|
 | A new type; a new member in a response type; a new enum member; a new nullable member in a request that is read as `null` when absent | Additive. Needs a `CHANGELOG.md` entry and regenerated fixtures and types. |
-| Removing or renaming a member; changing a type or nullability; removing an enum member; a new member a request must carry | Breaking. Needs a spec amendment approved by the owner and a new `contractVersion`. |
+| Removing or renaming a member; changing a type or nullability; removing an enum member; a new member a request must carry, which includes every new member of a replace-all request (section 8.3) | Breaking. Needs a spec amendment approved by the owner and a new `contractVersion`. |
 
 ### 3.9 Strings, limits and paths
 
@@ -412,10 +424,9 @@ count is a **default** ruling of this document (section 13).
 
 ### 4.2 Stored rows
 
-The store spec owns the tables. This contract requires that a stored row can reproduce every read-model field
-that is not derived (section 4.4). The one exception is `EnforcementEvidence`: the daemon keeps it in memory
-and rebuilds it from the next hook event after a restart (M2-51), so until then its timestamps and versions are
-null and `gateRoundTripSeen` is false. These values are stored and never leave the daemon:
+The store spec owns the tables. This contract requires that stored rows can reproduce, after a restart, every
+read-model field that section 4.4 classes neither as derived nor as runtime state. These values are stored
+and never leave the daemon:
 
 | Stored only | Why it is not on the wire |
 |---|---|
@@ -423,7 +434,7 @@ null and `gateRoundTripSeen` is false. These values are stored and never leave t
 | The hash of an ingest credential or of the operator session secret | A secret. |
 | The request hash and stored response of an idempotency key | Internal to replay. |
 | The audit log | Append-only record; no read route in V1. |
-| Spend events | The card carries the latest cumulative value; metrics are computed from the events. |
+| Spend events | The card carries the sum of the newest values of its sessions (section 7.3); metrics are computed from the events. |
 | Recorded merges | Metrics are computed from them. |
 
 The tool input of a pinned call is not in this list: the daemon stores the redacted copy and the hash that the
@@ -432,12 +443,23 @@ wire carries, and nothing else of it (M2-48).
 ### 4.3 Read model
 
 The daemon composes a `TaskCard` from the task row, the sessions of the task, its checks and its open
-escalations (M1-08). A card exists without a session: `agent` is then null and `sessions` is empty. The same
-composition feeds the snapshot, the stream and the read routes, so the three never differ.
+escalations (M1-08). A card exists without a session: `agent` is then null and `sessions` is empty. `cost` is
+added up from the spend events of the task's sessions (section 7.3). The same composition feeds the snapshot,
+the stream and the read routes, so the three never differ.
 
-### 4.4 Derived values
+### 4.4 Stored, derived and runtime values
 
-A derived value is computed when the read model is built. It is not stored and no sender can set it.
+Every field of the read model is in one of three classes. The class decides what the store spec (M0-13) has
+to keep for the field, and what a client reads after the daemon restarts.
+
+| Class | What it is | After a restart |
+|---|---|---|
+| Stored | Stored rows reproduce it. Every field that the tables below do not name as derived or as runtime state is stored. | Unchanged. |
+| Derived | Computed when the read model is built, from stored values and, where the table says so, from runtime state. No row holds it and no sender can set it. | Computed again. |
+| Runtime state | Kept in the memory of the daemon and never stored. | Lost. The table says what a client reads until the value is known again. |
+
+The tables name members, not whole objects: `Control`, `FreezeState`, `Enforcement`, `EnforcementEvidence` and
+`Escalation` each mix the classes.
 
 | Derived field | Computed from |
 |---|---|
@@ -447,13 +469,39 @@ A derived value is computed when the read model is built. It is not stored and n
 | `TaskCard.openEscalationIds` | The task's escalations with status `open`, oldest first. |
 | `TaskCard.stage` value `needs_you` | At least one open escalation (D-07; `lifecycle.md`). |
 | `TaskCard.turnState` | The live sessions of the task (`lifecycle.md`). |
-| `TaskCard.control`, `FreezeState` | The hold rows in force (M2-14). |
-| `TaskCard.enforcement`, `TaskCard.capabilities` | Session evidence and the capability matrix (M2-17, M2-51). |
+| `Control.desired`, `Control.holds` | The hold rows in force over the task (M2-14). |
+| `Control.advisoryText`, `Control.heldLabel` | `Control.desired` and `Enforcement.mode` (M2-17). |
+| `FreezeState.fleetFrozen`, `FreezeState.holds` | The hold rows of scope `repo` and `fleet` in force (M2-14). |
+| `Enforcement.mode` | Whether a live hook session is attached to the card (section 7.3; M2-17). A session and its end are stored. |
+| `Enforcement.badge`, `Enforcement.lastCheckedAt` | The mode, and the evidence of the live sessions, which is runtime state (M2-51). |
+| `TaskCard.capabilities` | The live sessions and the capability matrix (M2-17). |
 | `TaskCard.blastRadius` | The collected diff and the repository's protected globs (section 9.3). |
 | `CheckProof.matchesHead` | `commitSha` equals the task's `headSha`. |
-| `Escalation.resolvable`, `allowedActions`, `gate` | The resolution matrix, the waiter registry and the merge gate (M2-08, M2-12). |
+| `Escalation.gate` | The merge gate, evaluated on the checks and on the pinned commit (M2-12). |
+| `Escalation.resolvable`, `Escalation.allowedActions`, `Escalation.unresolvableReason`, `Escalation.resolutionChannel` | The resolution matrix, and the waiter registry, which is runtime state (M2-08). |
 | `RepoHealth.localOnly` | `github.state` is not `ok`. |
 | Every `FleetMetrics` figure | Recorded merges and spend events (M1-29). |
+
+These members are stored, although they sit beside derived ones. Each records something that happened, and
+the rows in force do not give it:
+
+| Stored field | Why a row must hold it |
+|---|---|
+| `Control.observed`, `Control.ackAt`, `Control.ackVia` | An acknowledgement set them (M2-16, M2-49). A restart under a freeze must not lose who confirmed it. |
+| `Control.requestedAt`, `Control.sequence` | They record the last change of the holds over the task. That change may be a release, and then no hold in force carries it. |
+| `FreezeState.sequence`, `FreezeState.updatedAt` | The same, for the holds of scope `repo` and `fleet`. M2-15 compares the sequence, so it must not start again after a restart. |
+| `Enforcement.changedOutsideGate` | A flag that M2-52 sets. No other stored value gives it. |
+| `TaskCard.healthFlags` | Written through the health-flag update of M1-48. Only `healthState` is derived from it. |
+| `EnforcementEvidence.hookVersion`, `EnforcementEvidence.cliVersion` | Kept with the session row (M1-06, M2-45), unlike the rest of the evidence. |
+
+| Runtime field | Kept in | What a client reads after a daemon start |
+|---|---|---|
+| `Escalation.waiterAttached` | The waiter registry (M2-08) | `false` for an open escalation that has a waiter by design, until a hook or a runner attaches again; null where it is null by design. `resolvable`, `allowedActions`, `unresolvableReason` and `resolutionChannel` follow it through the matrix. |
+| `EnforcementEvidence.lastHookEventAt`, `EnforcementEvidence.lastGateEventAt`, `EnforcementEvidence.gateRoundTripSeen`, `EnforcementEvidence.failMode` | The evidence of the session (M2-51) | Null, null, `false` and null until the next hook event of the session. The badge of its card is `gate_offline` until then (section 7.3). |
+
+`failMode` is the one runtime member that a sender reports: every hook exchange carries it again (section 8.2).
+The plan gives the session row no column for it (M1-06). If the store spec adds one, `failMode` moves to the
+stored table.
 
 ## 5. Field ownership
 
@@ -485,8 +533,9 @@ ingest service, and every entity it makes carries the source `simulator`.
    amendment A-22).
 4. The server stamps every time and every actor. A request that carries a time or an actor is rejected by the
    operator decoder; the ingest decoder counts the member and the server's value stands (M0-32, M2-05).
-5. A cumulative counter (`costMicroUsd`, each class of `TokenCounts`) never decreases. A lower report is
-   rejected with a validation error.
+5. A cumulative counter (`costMicroUsd`, each class of `TokenCounts`) never decreases within one session. A
+   lower report for the same session is rejected with a validation error. Another session of the same task
+   starts its own counters (section 3.4).
 6. An owner is a class, not a route. The operator sets `EscalationResolution.action` through the resolve
    request and `PolicyMoney.valueMicroUsd` through the policy request; `routes.md` binds each request type to
    its route and access class.
@@ -587,12 +636,12 @@ relates to an enum or an inline union of Spec 3; section 10.2 gives the reasons.
 | Enum | Values | Spec 3 | Notes |
 |---|---|---|---|
 | `TaskStage` | `queued`, `working`, `needs_you`, `in_review`, `done`, `failed`, `canceled` | kept | Set only by the lifecycle reducer. Transitions are in `lifecycle.md`. |
-| `ReportedStage` | `queued`, `working`, `failed` | new | The stages a runner may report. The plan names `queued` and `failed` (M2-06, M1-12). `working` is a **default** of this document (section 13). |
+| `ReportedStage` | `queued`, `working`, `failed` | new | The stages a runner may report. The plan names all three (M2-06, M1-12). |
 | `TurnState` | `none`, `running`, `idle`, `waiting_background` | new | No live session; a turn is in progress; the turn ended; the turn ended while background work runs (review V3-01). The signal behind `waiting_background` is **unverified** (section 14). |
 | `ControlState` | `running`, `paused`, `stopped` | kept | `stopped` means locked out by a kill hold. It is not a stage. |
 | `HealthState` | `healthy`, `stale`, `offline`, `loop_suspected`, `budget_exceeded` | kept | `healthy` is never a member of `healthFlags`. |
 | `EnforcementMode` | `enforced_hook`, `process_signal`, `webhook`, `advisory_only` | kept | `process_signal` and `webhook` are reserved (section 3.8). |
-| `EnforcementBadge` | `enforced`, `observed_only`, `unverified`, `gate_offline`, `advisory` | new | What the UI may claim (M2-51). `advisory` is the badge of mode `advisory_only`. |
+| `EnforcementBadge` | `enforced`, `observed_only`, `unverified`, `gate_offline`, `advisory` | new | What the UI may claim (M2-51). The table of section 7.3 says which card has which badge. |
 | `FailMode` | `open`, `closed` | new | The fail mode a hook was started with (D-11). |
 | `Source` | `git`, `hook`, `api`, `simulator` | new | Which path created an entity: the worktree watcher, a Claude Code hook, a runner over HTTP, the simulator. |
 | `ServerMode` | `live`, `simulate` | new | |
@@ -610,15 +659,15 @@ relates to an enum or an inline union of Spec 3; section 10.2 gives the reasons.
 | `OptionEffect` | `none`, `set_budget`, `pause`, `kill`, `not_a_loop` | new | A control effect the server attaches to an option it wrote. |
 | `ResolutionAction` | `approve`, `reject`, `reply`, `override` | kept | |
 | `ResolutionChannel` | `hook_gate`, `runner_wait`, `server`, `none` | new | How a resolution takes effect: a waiting hook prints it; a runner's wait call returns it; the daemon applies it; no channel exists. |
-| `ExpiryOutcome` | `timeout`, `waiter_gone`, `session_ended`, `superseded`, `frozen` | new | Why an escalation expired (M2-08). |
+| `ExpiryOutcome` | `timeout`, `waiter_gone`, `session_ended`, `superseded`, `frozen`, `answered_in_terminal` | new | Why an escalation expired (M2-08). `answered_in_terminal`: the person answered the prompt in the terminal before an operator did (M2-59). A second operator who answered first is not an expiry: the escalation is resolved. |
 | `WaitState` | `resolved`, `pending`, `paused`, `expired` | new | The answer of the wait call (M2-09). |
-| `GateBlockerKind` | `check_failing`, `check_running`, `check_missing`, `check_unknown`, `head_moved` | new | Why the merge gate blocks (M2-12). |
+| `GateBlockerKind` | `check_failing`, `check_running`, `check_missing`, `check_unknown`, `head_moved`, `unpushed_commits`, `uncommitted_changes` | new | Why the merge gate blocks, or what it warns about (M2-12). The last two inform and block nothing: they occur only in `MergeGate.warnings`, never in `blockers`. |
 | `CheckCategory` | `build`, `test`, `lint`, `security`, `custom` | kept | |
 | `CheckStatus` | `pass`, `fail`, `running`, `missing`, `skipped`, `unknown` | changed | `missing`: observed absent. `unknown`: could not be observed. Neither is ever shown as `pass`. |
 | `CheckSource` | `github`, `runner`, `signalbox`, `simulator` | new | `signalbox` marks a row the server synthesised, such as a required check that never reported. |
 | `DiffBasis` | `working_tree`, `committed`, `unknown` | new | Includes uncommitted work; committed work only; no base could be found. |
 | `DiffGroup` | `committed`, `uncommitted` | new | The two groups of the diff routes. |
-| `FileStatus` | `added`, `modified`, `deleted`, `renamed`, `copied`, `type_changed`, `unmerged`, `untracked` | new | From the status letters of `git diff`, plus untracked files. The mapping from letters to members is **unverified** here and belongs to the collectors spec (section 14). |
+| `FileStatus` | `added`, `modified`, `deleted`, `renamed`, `copied`, `type_changed`, `unmerged`, `untracked` | new | From the status letters of `git diff`, plus untracked files. Which git command yields the letters, and the mapping from letters to members, are **unverified** here and belong to the collectors spec (section 14). A file whose status was not established has a null `DiffFile.status`, never a guessed member (section 7.5). |
 | `CostSource` | `none`, `runner_reported`, `transcript_estimate`, `simulator` | new | Cost provenance (D-15). That the transcript is the cost source of V1 is **unverified** until spike S5; another source would add a member (section 14). |
 | `PolicySource` | `default`, `operator`, `simulator` | new | Where a policy value came from. |
 | `IdentityPolicy` | `warn` | new | One member in V1 (D-07). |
@@ -631,7 +680,7 @@ relates to an enum or an inline union of Spec 3; section 10.2 gives the reasons.
 | `AckChannel` | `hook`, `runner`, `simulator` | new | Who confirmed that a hold took effect. |
 | `CapabilityAction` | `pause`, `resume`, `kill`, `reply` | new | |
 | `TimelineEventType` | `stage_changed`, `check_updated`, `escalation_opened`, `escalation_resolved`, `escalation_expired`, `control_action`, `budget_warning`, `loop_detected`, `lock_conflict`, `milestone` | changed | `escalation_expired` is added. |
-| `HookOutcome` | `output`, `empty`, `pending` | new | What the hook process does with the daemon's answer. |
+| `HookOutcome` | `output`, `empty`, `pending` | new | What the hook process does with the daemon's answer: print it, print nothing, or send the same exchange again (section 8.2). |
 | `SimTrigger` | `check_flip`, `head_sha_drift`, `critical_escalation`, `stream_drop`, `gate_expiry`, `resolved_elsewhere` | new | Simulate-only. The last two arrive in M2. |
 
 ## 7. Read-model types
@@ -658,7 +707,8 @@ Returned by the meta route without a credential, and sent with every snapshot.
 
 The five figures of the header strip (L388) and the per-repository rows of the Guardrails view (L436). The
 formulas are in the collectors spec (M0-15); this table fixes the shape. A figure is never a bare number: it
-says whether it is known.
+says whether it is known, and a money figure also says where its cost comes from (`MetricMoney.source`), so
+that a client can show an estimate as estimated (D-15).
 
 | Field | Type | Null | Owner | Spec 3 | Meaning |
 |---|---|---|---|---|---|
@@ -672,7 +722,7 @@ says whether it is known.
 | `dailyCap` | `MetricMoney` | no | server | new | Sum of the repositories' daily budgets that are not null. `unknown` when every one is null. |
 | `costPerMergedTask` | `MetricMoney` | no | server | new | Average cost of the tasks merged in the window. `unknown` with a reason until M2 supplies cost. |
 | `reviewerPassRate` | `MetricRatio` | no | server | new | Merge reviews approved, over merge reviews resolved. `unknown` with a reason until M2 supplies resolutions. |
-| `repoDays` | `RepoDayMetrics[]` | no | server | new | One row per repository for the same window, ordered by repository display name. |
+| `repoDays` | `RepoDayMetrics[]` | no | server | new | The table "by repo and day" of L436: one row per repository and day, for the days that the metric table of the collectors spec names (M0-15; M1-29). The day of the window is always among them, and a client groups the rows by `day` and assumes no number of days. Ordered by day, newest first, then by repository display name. |
 | `updatedAt` | `Timestamp` | no | server | new | When the figures were last computed. |
 
 #### RepoDayMetrics
@@ -702,6 +752,7 @@ says whether it is known.
 | `amountMicroUsd` | `MicroUSD` | yes | server | new | The amount. Null unless `state` is `ok`. |
 | `state` | `MetricState` | no | server | new | `ok`, `unknown` or `not_applicable`. |
 | `reason` | `string` | yes | server | new | Why the amount is not `ok`. Null when it is. |
+| `source` | `CostSource` | yes | server | new | Where the spend behind the amount comes from. Null unless `state` is `ok`, and null for `dailyCap`, which is a cap and not a cost. `none` when no spend lies behind the amount, which is then 0. When spend of several sources contributes, the weakest is named: `transcript_estimate` if any of it is an estimate, else `runner_reported`. A client shows the amount as estimated when the value is `transcript_estimate` (M1-42). |
 
 #### MetricRatio
 
@@ -849,7 +900,7 @@ registered repository, worktree and branch (D-06; `lifecycle.md`).
 | `worktreePath` | `string` | no | collector | kept | Canonical absolute path of the worktree. Display only. |
 | `headSha` | `CommitSHA` | yes | collector | kept | HEAD of the worktree as the daemon read it. Null before the first read or when it failed. |
 | `harness` | `string` | no | ingest | changed | The harness of the latest session (section 3.2). `unmanaged` until a session attaches. Moved here from `AgentIdentity`. |
-| `agent` | `AgentIdentity` | yes | nested | changed | Null when no session ever attached: an unmanaged worktree. The UI shows "No agent attached". |
+| `agent` | `AgentIdentity` | yes | nested | changed | Null when no session ever attached: an unmanaged worktree. The UI shows "No agent attached". The identity values that the daemon collects itself are not shown while it is null (see `AgentIdentity`). |
 | `sessions` | `Session[]` | no | nested | new | Sessions of the task that have not ended, newest `startedAt` first. **Default.** At most the 20 newest are listed; `turnState` and `enforcement` are still computed over every live session. |
 | `title` | `string` | no | ingest | kept | Default: the branch name, or the worktree directory name for a detached HEAD. |
 | `stage` | `TaskStage` | no | server | kept | Set by the lifecycle reducer. A runner reports events, not stages (section 8.1). |
@@ -870,7 +921,7 @@ registered repository, worktree and branch (D-06; `lifecycle.md`).
 | `blastRadius` | `BlastRadius` | yes | server | changed | Derived from the diff (section 9.3). Null while `diffStat.basis` is `unknown`. |
 | `openEscalationIds` | `EscalationID[]` | no | server | changed | The open escalations of the task, oldest first. Replaces `activeEscalationId`. |
 | `pullRequest` | `PullRequest` | yes | collector | new | The open or last pull request of the branch. Null when none is known or the repository is local-only. |
-| `cost` | `Cost` | no | nested | new | Cumulative tokens and cost with their provenance. |
+| `cost` | `Cost` | no | nested | new | Tokens and cost of the task, added up over its sessions, with their provenance. |
 | `budgetCapMicroUsd` | `MicroUSD` | yes | operator | changed | The cap of this task. Null means the repository's task budget applies. |
 | `effectiveCapMicroUsd` | `MicroUSD` | yes | server | new | Derived (section 4.4). Null means no cap applies. |
 | `claimedPaths` | `string[]` | no | server | kept | Always empty in V1: explicit claims arrive in M3-02. |
@@ -881,6 +932,15 @@ registered repository, worktree and branch (D-06; `lifecycle.md`).
 Composed from the latest session of the task and from what the daemon reads itself. Every member can be
 unknown, so every member is nullable.
 
+Four members need no session: the daemon reads `gitAuthorName` and `gitAuthorEmail` from git, and
+`githubActor` and `isPersonalAccount` from the pull request (M1-26). They are members of this type all the
+same. A card without a session has a null `agent`, so the four values are stored and are not shown while it is
+null; they appear once a session attaches (M2-45). The plan chose this: the card of M1-26 says so, and the
+board shows no login marker on such a card (M1-36). Under the identity policy `warn` the repository carries the
+warning, once, in `RepoAudit.personalLoginMergesDetected` (D-07; review V3-20). That the four values stay
+inside `agent` is a **default** the owner can change before the freeze by moving them to the card (section
+13.2). After the freeze it is a breaking change (section 3.8).
+
 | Field | Type | Null | Owner | Spec 3 | Meaning |
 |---|---|---|---|---|---|
 | `agentId` | `string` | yes | ingest | changed | The id a runner declared. Null for a Claude Code session, which has none; the UI then shows `harness`. |
@@ -888,7 +948,7 @@ unknown, so every member is nullable.
 | `gitAuthorName` | `string` | yes | collector | changed | `user.name` in effect in the worktree, read by the daemon (M1-26). |
 | `gitAuthorEmail` | `string` | yes | collector | changed | `user.email` in effect in the worktree, read by the daemon. |
 | `githubActor` | `string` | yes | collector | kept | Login of the pull request author. Null without a pull request. |
-| `isPersonalAccount` | `boolean` | yes | collector | changed | True when `githubActor` is an operator login, false when it is another login, null when unknown. |
+| `isPersonalAccount` | `boolean` | yes | collector | changed | True when the pull request author or the merging login is an operator login, false when it is another login, null when the login or the list of operator logins is unknown (M1-26). |
 | `tokenScopeSummary` | `string` | yes | server | kept | Always null in V1. |
 
 #### Session
@@ -922,25 +982,49 @@ each field is **unverified** until spike S1 records the payloads (section 14).
 
 #### EnforcementEvidence
 
+What the daemon knows about the hook of one session. `hookVersion` and `cliVersion` are stored with the
+session. The other four members are runtime state: the daemon keeps them in memory and rebuilds them from the
+next hook event after a start (M2-51; section 4.4).
+
 | Field | Type | Null | Owner | Spec 3 | Meaning |
 |---|---|---|---|---|---|
-| `lastHookEventAt` | `Timestamp` | yes | server | new | Server time of the last hook event of any kind. Null when none arrived. |
-| `lastGateEventAt` | `Timestamp` | yes | server | new | Server time of the last event that can hold a tool call. Null when none arrived. |
-| `gateRoundTripSeen` | `boolean` | no | server | new | True once a gate event was answered and the session went on. |
+| `lastHookEventAt` | `Timestamp` | yes | server | new | Server time of the last hook event of any kind. Null when none arrived since the daemon started. |
+| `lastGateEventAt` | `Timestamp` | yes | server | new | Server time of the last event that can hold a tool call. Null when none arrived since the daemon started. |
+| `gateRoundTripSeen` | `boolean` | no | server | new | True once a gate event was answered and the session went on. False again after a daemon start, until that is seen again. |
 | `hookVersion` | `string` | yes | ingest | new | Version of the `signalbox` binary that ran the hook, from the hook exchange. |
 | `cliVersion` | `string` | yes | ingest | new | Version of the harness CLI. Null when unknown. Its source is **unverified**: the review found no payload field that carries it (M2-45; section 14). |
-| `failMode` | `FailMode` | yes | ingest | new | The fail mode the hook was started with. Null when no hook event arrived. |
+| `failMode` | `FailMode` | yes | ingest | new | The fail mode the hook was started with, from the latest hook exchange. Null when no hook event arrived since the daemon started. |
 
 #### Enforcement
 
-The server derives every member (review V1-11). A sender cannot claim enforcement.
+The server derives `mode`, `badge` and `lastCheckedAt`, and it alone sets the stored flag `changedOutsideGate`
+(review V1-11). A sender cannot claim enforcement.
 
 | Field | Type | Null | Owner | Spec 3 | Meaning |
 |---|---|---|---|---|---|
-| `mode` | `EnforcementMode` | no | server | changed | `enforced_hook` when a live session has hook evidence, else `advisory_only`. Replaces the self-declared `enforcementMode`. |
-| `badge` | `EnforcementBadge` | no | server | new | What the UI shows (M2-51). `advisory` for mode `advisory_only`. Before M2-51 every card has `advisory`. |
-| `lastCheckedAt` | `Timestamp` | yes | server | new | The newest `lastGateEventAt` over the live sessions. The UI shows its age from server time. |
+| `mode` | `EnforcementMode` | no | server | changed | `enforced_hook` while a live hook session is attached to the card, else `advisory_only` (M2-17). The table below gives the cases. Replaces the self-declared `enforcementMode`. |
+| `badge` | `EnforcementBadge` | no | server | new | What the UI may claim, by the table below (M2-51). |
+| `lastCheckedAt` | `Timestamp` | yes | server | new | The newest `lastGateEventAt` over the live sessions. Null when there is none, and so after a daemon start until the next gating event. The UI shows its age from server time. |
 | `changedOutsideGate` | `boolean` | no | server | new | True when a protected path changed without a matching approved permission (M2-52). False before M2-52. |
+
+A live session is one that has not ended. A hook session has `source` `hook`, and a runner session has
+`source` `api`. A session and its end are stored, so the mode is the same before and after a restart.
+
+| Live sessions of the card | Mode | Badge |
+|---|---|---|
+| None: only the collectors see the card | `advisory_only` | `observed_only` |
+| At least one, and none of them is a hook session | `advisory_only` | `advisory` |
+| At least one hook session | `enforced_hook` | `gate_offline` from a daemon start until the next hook event of the session; this value wins over the other two. Otherwise `enforced` while a gating event lies inside the window, and `unverified` when none does. |
+
+The hook spec (M2-39) owns the rules of the third row, which M2-51 implements: the length of the window, the
+CLI versions that may read `enforced`, and which session decides when several hook sessions are live. This
+table fixes which values a card of each kind can show. A runner session never gives `enforced`.
+
+Two rulings here are a **default** of this document (section 13.2). First, a hook session whose evidence
+nobody derives yet has the badge `unverified`: that is every card of the third row until M2-51 lands. Hook
+sessions attach from M2-45 on. The first two rows need no evidence and hold from the first read model on
+(M1-08). Second, in simulate mode every session has `source` `simulator`; the simulator makes each one in
+place of a hook session or of a runner session (section 5.2), and the table applies to the kind it stands for.
 
 #### Capability
 
@@ -969,11 +1053,23 @@ none (section 14). Until then `reply` is available only while a gate of the task
 Cost provenance (D-15; review V1-08). A client labels the figure by `source`: an estimate is shown as
 estimated, and `none` as "cost unknown".
 
+A sender reports counters that are cumulative per session (section 3.4), and several sessions attach to one
+card over time (D-06). The card therefore carries a sum. For each session of the task, ended ones included,
+the daemon takes the newest spend event; `costMicroUsd` and each class of `tokens` are the sum over its
+sessions of these newest values. A new session never lowers the figures of the card, and a session that
+starts again at 0 is not refused. That the card carries this sum, and which `source` it then names, is a
+**default** of this document (section 13.2). The store spec sets the key of a spend event (M0-13); the plan
+already rules out the task alone as that key, for the same reason (M1-07).
+
+Two sessions must not count the same tokens. A runner that drives a Claude Code session whose hooks report to
+the same daemon leaves `tokens` and `costMicroUsd` null in its heartbeats, because the daemon already
+estimates that session from its transcript (M2-54).
+
 | Field | Type | Null | Owner | Spec 3 | Meaning |
 |---|---|---|---|---|---|
-| `source` | `CostSource` | no | server | new | Where the figures come from. `none` until a first spend event. |
-| `costMicroUsd` | `MicroUSD` | yes | by source | changed | Cumulative cost of the task. Null when `source` is `none`, or when the model has no price (tokens are still shown). Was `costUsd`. |
-| `tokens` | `TokenCounts` | yes | ingest | new | Cumulative tokens of the task. Null when `source` is `none`. |
+| `source` | `CostSource` | no | server | new | Where the figures come from. `none` until a first spend event. When the sessions of the task have different sources, the weakest is named: `transcript_estimate` if any session is estimated, else `runner_reported`. |
+| `costMicroUsd` | `MicroUSD` | yes | by source | changed | Cost of the task: the sum over its sessions. Null when `source` is `none`, or when a model that contributes has no price (tokens are still shown). Was `costUsd`. |
+| `tokens` | `TokenCounts` | yes | ingest | new | Tokens of the task: the sum over its sessions, per class. Null when `source` is `none`. |
 | `reason` | `string` | yes | server | new | Why `costMicroUsd` is null. Null when it is known. |
 | `updatedAt` | `Timestamp` | yes | server | new | Server time of the last spend event. Null when there is none. |
 
@@ -1004,14 +1100,29 @@ last change that concerns them, and an operator request sends the value it saw b
 | Field | Type | Null | Owner | Spec 3 | Meaning |
 |---|---|---|---|---|---|
 | `desired` | `ControlState` | no | server | changed | Derived from the holds in force over the task: `stopped` if a kill hold applies, else `paused` if any hold applies, else `running`. Was `controlState`. |
-| `observed` | `ControlState` | yes | ingest | new | The state a hook or a runner last confirmed. Null when nothing was confirmed since `requestedAt`. The UI shows "requested" while it differs from `desired`. |
-| `requestedAt` | `Timestamp` | yes | server | new | When `desired` last changed. Null when it never did. |
+| `observed` | `ControlState` | yes | ingest | new | The state a hook or a runner last confirmed. Null when nothing was confirmed since `requestedAt`, and on a card that was never held. A null value alone is not a pending request: the table below says what the UI shows. |
+| `requestedAt` | `Timestamp` | yes | server | new | When `desired` last changed. Null when it never did. For a task created while a hold covers it, the time of its creation. |
 | `ackAt` | `Timestamp` | yes | server | new | Server time of the confirmation behind `observed`. Null with it. |
 | `ackVia` | `AckChannel` | yes | server | new | Who confirmed. Null with `observed`. |
-| `sequence` | `integer` | no | server | new | Value of the daemon's control counter at the last hold change that affected this task. The counter rises by one with every hold applied or released. 0 when no hold ever affected the task. |
+| `sequence` | `integer` | no | server | new | Value of the daemon's control counter at the last hold change that affected this task. The counter rises by one with every hold applied or released. For a task created while a hold of scope `repo` or `fleet` covers it, the value of the counter at its creation. 0 when no hold ever affected the task. |
 | `holds` | `Hold[]` | no | nested | new | Every hold in force over the task, of task, repo and fleet scope, oldest first. |
 | `advisoryText` | `string` | yes | server | new | Set while a hold applies to a task whose mode is `advisory_only`: "Advisory pause only — runner does not support remote stop; halt local process manually." (L360). Null otherwise. |
 | `heldLabel` | `string` | yes | server | new | The label of the held state when it is not enforced: "held (advisory)" (M2-17). Null otherwise. |
+
+What the UI shows for the control state of a card follows from `desired`, from `Enforcement.mode` and from
+`observed`, in this order. The last column names the count of the freeze banner that the card adds to (M2-33);
+`-` means none.
+
+| Desired | Mode | Observed | The UI shows | Coverage count |
+|---|---|---|---|---|
+| `running` | any | any | No control label. A null `observed` here means that the card was never held, or that it was released and nothing confirmed the release; neither is a pending request. | - |
+| `paused`, `stopped` | `enforced_hook` | Equal to `desired` | The confirmed state, with `ackAt` and `ackVia`. | acknowledged |
+| `paused`, `stopped` | `enforced_hook` | Null, or another state | A request, not a stop: "pause requested" or "stop requested", with `requestedAt`. | not answered yet |
+| `paused`, `stopped` | `advisory_only` | any | `heldLabel` with `advisoryText`. Never the confirmed state, whatever a runner acknowledged (M2-17). | advisory |
+
+After a release `observed` is null until something confirms again, and it may stay null: the plan has the hook
+acknowledge an enforcement, not a release (M2-49), while a runner acknowledges the `resume` command (M2-16).
+The first row covers both.
 
 #### Hold
 
@@ -1088,8 +1199,8 @@ What a runner reads from the control poll (M2-16). There is no reply command in 
 | `baseRef` | `string` | yes | collector | new | The ref the merge base was taken against, for example `refs/remotes/origin/main`. Null when `basis` is `unknown`. |
 | `baseSha` | `CommitSHA` | yes | collector | new | The merge base. Null when `basis` is `unknown`. |
 | `filesChanged` | `integer` | yes | collector | changed | Null when `basis` is `unknown`. A lower bound when `truncated`. |
-| `insertions` | `integer` | yes | collector | changed | As `filesChanged`. Binary files add nothing. |
-| `deletions` | `integer` | yes | collector | changed | As `filesChanged`. |
+| `insertions` | `integer` | yes | collector | changed | As `filesChanged`. A file whose own `insertions` is null adds nothing: a binary file, or one whose lines were not counted. |
+| `deletions` | `integer` | yes | collector | changed | As `insertions`. |
 | `files` | `DiffFile[]` | no | collector | changed | The changed files, by path, up to the collector's cap. Replaces `changedFiles`. Empty when `basis` is `unknown`. |
 | `truncated` | `boolean` | no | collector | new | True when the cap was hit: `files` is incomplete and the counts are lower bounds. |
 
@@ -1099,10 +1210,23 @@ What a runner reads from the control poll (M2-16). There is no reply command in 
 |---|---|---|---|---|---|
 | `path` | `string` | no | collector | new | Repository path (section 3.9). |
 | `oldPath` | `string` | yes | collector | new | The former path of a renamed or copied file. Null otherwise. |
-| `status` | `FileStatus` | no | collector | new | What happened to the file. |
-| `insertions` | `integer` | yes | collector | new | Null for a binary file. |
-| `deletions` | `integer` | yes | collector | new | Null for a binary file. |
-| `binary` | `boolean` | no | collector | new | True when git reports the file as binary. |
+| `status` | `FileStatus` | yes | collector | new | What happened to the file. Null when the collector could not establish it, because the git commands in use report no status for the file. Never a guessed member. |
+| `insertions` | `integer` | yes | collector | new | Lines added. Null for a binary file, and for a file whose lines the git commands in use do not count; `binary` is then false. Never 0 for "not counted". |
+| `deletions` | `integer` | yes | collector | new | Lines removed. Null whenever `insertions` is null. |
+| `binary` | `boolean` | no | collector | new | True when git reports the file as binary. False when git reported nothing about it. |
+
+Null is needed because of what git prints. The plan's collector reads the changed paths with `--name-only -z`
+and the statistics with `diff-tree -r -M --numstat -z` (M0-15, M1-19). Run on git 2.56.1 for this document,
+neither command prints a status letter, an untracked file is in neither output, and `--numstat` prints `-` for
+both counts of a binary file. Which command yields the status is a matter of the collectors spec (section 14).
+Whatever it rules, the collector reports what it knows and nothing else:
+
+| Case | `status` | `insertions`, `deletions` | `binary` |
+|---|---|---|---|
+| A binary file | As established, else null | Null | `true` |
+| An untracked file | `untracked`: the collector lists these files itself | Null, unless the collector counts their lines | `false`, unless git reported it as binary |
+| A file under the names-only fallback of D-08 | As established, else null | Null | `false` |
+| Any other file | As established, else null | As counted | `false` |
 
 #### BlastRadius
 
@@ -1182,8 +1306,8 @@ escalation can belong to a repository without a task (review V3-02).
 | `expectedHeadSha` | `CommitSHA` | yes | server | kept | The commit the escalation is pinned to: the pull request head, or the local HEAD, of a merge review; HEAD for a permission whose call publishes HEAD. Null when no commit pin applies. Read by the daemon, never sent by the opener. |
 | `gate` | `MergeGate` | yes | server | new | The merge gate, evaluated by the server on every change. Null unless `kind` is `merge_review`. |
 | `gateDeadlineAt` | `Timestamp` | yes | server | new | When the escalation expires if nobody answers. Null when it has no deadline. The UI counts down from server time. |
-| `waiterAttached` | `boolean` | yes | server | new | Whether a hook or a runner is waiting for the answer now. Null when the escalation has no waiter by design (origins `policy`, `collector`, `operator`). |
-| `resolvable` | `boolean` | no | server | new | True when a resolution would take effect now. False once the status is not `open`, and for a hook permission with no waiter (M2-08). |
+| `waiterAttached` | `boolean` | yes | server | new | Whether a hook or a runner is waiting for the answer now: a hook exchange that the daemon holds open, or a runner's wait call. Runtime state: `false` after a daemon start until one attaches again (section 4.4). Null when the escalation has no waiter by design (origins `policy`, `collector`, `operator`). |
+| `resolvable` | `boolean` | no | server | new | True when a resolution would take effect now. False once the status is not `open`. For a hook permission it is true while a waiter is attached or its grace period runs, so it does not change between two exchanges of the hook. It is false when no waiter has attached since the daemon started, or when the grace period has ended (M2-08). |
 | `allowedActions` | `ResolutionAction[]` | no | server | new | The actions the resolution matrix allows now. Empty when `resolvable` is false. The UI offers nothing else. |
 | `unresolvableReason` | `string` | yes | server | new | What the UI shows instead of the actions, for example "Answer in the terminal". Null when `resolvable` is true. |
 | `resolutionChannel` | `ResolutionChannel` | no | server | new | How a resolution reaches the agent (review V1-09). `none` when there is no channel. |
@@ -1199,12 +1323,28 @@ escalation can belong to a repository without a task (review V3-02).
 | Field | Type | Null | Owner | Spec 3 | Meaning |
 |---|---|---|---|---|---|
 | `id` | `string` | no | by source | kept | Chosen by the opener; unique within the escalation (section 3.2). |
-| `label` | `string` | no | by source | kept | Shown after the verb the UI derives from `action`, for example "Approve: Use SQLite instead". |
-| `action` | `OptionAction` | no | by source | kept | What the option does to the ask. |
+| `label` | `string` | no | by source | kept | The text of the option. When `effect` is `none`, the UI shows it after the verb it derives from `action`, for example "Approve: Use SQLite instead" (M2-29). When the option has an effect, the UI shows the label alone, so that no option reads "Approve: Kill". |
+| `action` | `OptionAction` | no | by source | kept | What the option does to the ask. It is the `action` of the resolution when the option is chosen, and the option is refused unless that action is in `allowedActions` (section 8.3). |
 | `payload` | `string` | yes | by source | changed | Text sent to the agent when the option is chosen. Always shown before sending. Null when none. Was optional. |
 | `style` | `OptionStyle` | yes | by source | changed | A hint. Null when none. Was optional. |
 | `effect` | `OptionEffect` | no | server | new | The control effect of an option the server wrote (M2-19, M2-20). `none` for every option of an `ingest` origin. |
-| `budgetCapMicroUsd` | `MicroUSD` | yes | server | new | The cap a `set_budget` option proposes. Null for every other effect. |
+| `budgetCapMicroUsd` | `MicroUSD` | yes | server | new | The cap a `set_budget` option proposes. The UI shows the amount with the label. Null for every other effect. |
+
+Only the server writes an option with an effect. The plan names these options and their effects, but not the
+`action` each carries, and `action` is not nullable. The actions below are a **default** of this document
+(section 13.2): `approve` takes the remedy the server proposes, and `reject` dismisses its finding.
+
+| Effect | Option the server writes | Action | Carried out by |
+|---|---|---|---|
+| `none` | No option with a control effect. Every option of a runner or a hook has this value. | As the opener set it | - |
+| `pause` | "Pause", on a loop item (M2-19) | `approve` | The hold of M2-15 |
+| `kill` | "Kill", on a loop item and on a budget item (M2-19, M2-20) | `approve` | The kill hold of M2-15, after the confirmation of D-12 |
+| `set_budget` | "Raise to", on a budget item, with the proposed cap in `budgetCapMicroUsd` (M2-20) | `approve` | The budget change of M2-21 |
+| `not_a_loop` | "Not a loop", on a loop item (M2-19) | `reject` | M2-19 |
+
+Choosing such an option resolves the escalation with the action of the option and carries out the effect in the
+same step. The resolution matrix of the control-plane spec must therefore allow `approve` and `reject` on the
+items the policy engine opens (section 16).
 
 #### EscalationLink
 
@@ -1243,24 +1383,24 @@ holds no copy of the rule.
 |---|---|---|---|---|---|
 | `eligible` | `boolean` | no | server | new | True when nothing blocks approval. |
 | `blockers` | `GateBlocker[]` | no | server | new | What blocks approval. Empty when `eligible`. |
-| `warnings` | `GateBlocker[]` | no | server | new | What the operator should see but does not block, for example missing CI with `requireCiForMerge` off. |
+| `warnings` | `GateBlocker[]` | no | server | new | What the operator should see but does not block: missing CI with `requireCiForMerge` off, unpushed commits, and uncommitted changes in the worktree (M2-12, M2-30). A warning never makes `eligible` false. |
 | `evaluatedAt` | `Timestamp` | no | server | new | When the gate was last evaluated. |
 
 #### GateBlocker
 
 | Field | Type | Null | Owner | Spec 3 | Meaning |
 |---|---|---|---|---|---|
-| `kind` | `GateBlockerKind` | no | server | new | The kind of blocker or warning. |
-| `checkName` | `string` | yes | server | new | The check concerned. Null for `head_moved`. |
-| `message` | `string` | no | server | new | One line the UI shows next to the disabled action. |
+| `kind` | `GateBlockerKind` | no | server | new | The kind of blocker or warning. `unpushed_commits` and `uncommitted_changes` occur only as warnings. A client decides its display by this value, never by `message`. |
+| `checkName` | `string` | yes | server | new | The check concerned. Null for `head_moved`, `unpushed_commits` and `uncommitted_changes`, which concern no check. |
+| `message` | `string` | no | server | new | One line the UI shows: next to the disabled action for a blocker, in the amber notice for a warning. |
 
 #### EscalationResolution
 
 | Field | Type | Null | Owner | Spec 3 | Meaning |
 |---|---|---|---|---|---|
-| `action` | `ResolutionAction` | no | operator | kept | What the operator decided. `override` is an action on a merge review whose gate blocks. |
+| `action` | `ResolutionAction` | no | operator | kept | What the operator decided. When an option was chosen, the action of that option. `override` is an action on a merge review whose gate blocks. |
 | `optionId` | `string` | yes | operator | new | The option chosen. Null for a built-in action. |
-| `note` | `string` | yes | operator | changed | The operator's text. Required for `override` and `reply`. Was optional. |
+| `note` | `string` | yes | operator | changed | The operator's text. Present for `override` and for a built-in `reply`, and for a chosen `reply` option that has no payload (section 8.3). Null when none was given. Was optional. |
 | `actor` | `Actor` | no | server | changed | Who resolved it, from the authenticated principal. Was a free string from the client. |
 | `reviewedHeadSha` | `CommitSHA` | yes | operator | new | The commit the operator reviewed and sent. Null for an escalation without a commit pin. |
 | `deliveredAt` | `Timestamp` | yes | server | new | When the waiting hook or runner received the resolution. Null when not delivered, or when the channel is `server` or `none`. |
@@ -1286,6 +1426,27 @@ A request type has members only for fields its sender owns (section 4.1). `route
 route, a decoder and a body limit. In the tables below the Owner column of a request type names its sender,
 and "Spec 3" is `new` unless the member continues a member of `SwarmControlAction` (L261 to L271).
 
+**Default.** The plan names the answer of some requests only. This table states the body each request of this
+section gets on success. `routes.md` owns the status codes and every error answer. "No body" means that a
+successful answer carries no JSON value at all; the rule of section 3.1 concerns a body that exists.
+
+| Request | Answer on success |
+|---|---|
+| `TaskUpsertRequest` | `TaskUpsertResponse` |
+| `HeartbeatRequest` | No body |
+| `CheckReportRequest` | No body |
+| `EscalationOpenRequest` | `Escalation` |
+| The wait call, which has no request body | `EscalationWaitResponse` |
+| The control poll, which has no request body | `ControlPollResponse` |
+| `CommandAckRequest` | No body |
+| `HookExchangeRequest` | `HookExchangeResponse` |
+| `ResolveEscalationRequest` | `Escalation` |
+| `HoldRequest`, `HoldReleaseRequest` | `FreezeState` for a hold on a repository or on the fleet; `TaskCard` for a hold on a task |
+| `RepoRegisterRequest`, `RepoPolicyRequest` | `Repo` |
+| `TaskBudgetRequest` | `TaskCard` |
+| `OperatorActionRequest` | `Escalation` when it opens a merge review (M2-13); `TaskCard` when it marks a task done (M2-71) |
+| `SimClockRequest`, `SimTriggerRequest` | No body |
+
 ### 8.1 Runner ingest
 
 Sent by a runner with the ingest credential of its task. Decoding tolerates unknown members (section 3.8),
@@ -1303,8 +1464,8 @@ runner owns.
 | `taskId` | `TaskID` | yes | ingest | new | The id an earlier upsert returned. Null on the first call. |
 | `clientKey` | `string` | no | ingest | new | The runner's key for this task (section 3.2). The same key always resolves to the same task, so a retry creates nothing twice. |
 | `worktreePath` | `string` | yes | ingest | new | The runner's working directory. Required when `taskId` is null. It is a lookup key among the enumerated worktrees of registered repositories, never a place to run git (section 3.9). A path in no registered repository is refused with the code that tells the caller to register it. |
-| `harness` | `string` | no | ingest | new | The runner's harness name (section 3.2). `unmanaged` is refused. |
-| `harnessSessionId` | `string` | yes | ingest | new | The runner's session id. Null means one session per task. |
+| `harness` | `string` | no | ingest | new | The runner's harness name (section 3.2). A reserved value is refused: `claude-code`, `simulator` or `unmanaged`. The refusal of the first two is a **default** of this document: the plan names no rule, and the resolution matrix reads the harness (M2-08). |
+| `harnessSessionId` | `string` | yes | ingest | new | The runner's session id. Null means that the client key names the session: one session per client key. A runner that starts counting its spend again from 0 sends a new value here first (see `HeartbeatRequest`). |
 | `agentId` | `string` | yes | ingest | new | Null leaves the stored value. |
 | `agentRole` | `string` | yes | ingest | new | Null leaves the stored value. |
 | `title` | `string` | yes | ingest | new | Null leaves the stored value or the default. |
@@ -1331,15 +1492,22 @@ effect.
 
 #### HeartbeatRequest
 
-Liveness, progress and spend. Counters are cumulative for the task since it started.
+Liveness, progress and spend. The counters are cumulative per session: what the session of this heartbeat has
+used since that session started (section 3.4). The daemon refuses a decrease only within one session, and the
+card shows the sum over its sessions (section 7.3). Several sessions attach to one card over time (D-06), so
+a second runner on the same worktree, with its own client key, counts from 0 and is accepted.
+
+A runner that starts counting again from 0 under the same client key, for example after a restart, names a new
+session first: it sends an upsert with a new `harnessSessionId`. Otherwise it keeps its totals. A heartbeat
+that reports less than the same session reported before is refused as a whole.
 
 | Field | Type | Null | Owner | Spec 3 | Meaning |
 |---|---|---|---|---|---|
-| `harnessSessionId` | `string` | yes | ingest | new | The session the heartbeat is for. Null means the task's only session. |
+| `harnessSessionId` | `string` | yes | ingest | new | The session the heartbeat is for, as an upsert named it. Null means the session that the latest upsert of the same client key named. The credential tells the daemon which client key that is: the plan issues one per task and client key (M2-06). |
 | `currentStep` | `string` | yes | ingest | new | Null leaves the stored value. |
 | `lastAction` | `string` | yes | ingest | new | Null leaves the stored value. |
-| `tokens` | `TokenCounts` | yes | ingest | new | Cumulative token counts. Null reports none. A class lower than the stored value is a validation error; equal values are accepted. |
-| `costMicroUsd` | `MicroUSD` | yes | ingest | new | Cumulative cost. Null reports none. Lower than the stored value is a validation error. Stored as a spend event with provenance `runner_reported`. |
+| `tokens` | `TokenCounts` | yes | ingest | new | Token counts of the session, cumulative since it started. Null reports none. A class lower than the newest value of the same session is a validation error; equal values are accepted. |
+| `costMicroUsd` | `MicroUSD` | yes | ingest | new | Cost of the session, cumulative since it started. Null reports none. Lower than the newest value of the same session is a validation error. Stored as a spend event with provenance `runner_reported`. |
 
 Guarded members of `HeartbeatRequest` (29; each is a validation error that names it): `id`, `repoId`,
 `source`, `branch`, `worktreePath`, `headSha`, `agent`, `sessions`, `stage`, `turnState`, `control`,
@@ -1381,7 +1549,7 @@ blast radius (section 9); the request has no member for them.
 | `taskId` | `TaskID` | yes | ingest | new | The task. Null opens an escalation of scope `repo`. |
 | `repoId` | `RepoID` | yes | ingest | new | Required when `taskId` is null. Otherwise null or the task's repository. |
 | `kind` | `EscalationKind` | no | ingest | new | `merge_review` is refused: the daemon opens merge reviews (D-13). |
-| `reason` | `EscalationReason` | no | ingest | new | Must pair with `kind` (section 9.1). |
+| `reason` | `EscalationReason` | no | ingest | new | Must pair with `kind` (section 9.1). A reason that only the daemon opens is refused (section 9.2). |
 | `title` | `string` | no | ingest | new | One line. |
 | `promptForHuman` | `string` | no | ingest | new | The ask. |
 | `options` | `EscalationOptionInput[]` | no | ingest | new | 0 to 5 options; a sixth is a validation error. |
@@ -1411,7 +1579,8 @@ The response is the `Escalation`.
 
 #### EscalationWaitResponse
 
-The answer of the wait call (M2-09). The caller loops while `state` is `pending`.
+The answer of the wait call (M2-09). The caller loops while `state` is `pending`. A runner makes this call.
+The Claude Code hook does not: it repeats its exchange (section 8.2).
 
 | Field | Type | Null | Owner | Spec 3 | Meaning |
 |---|---|---|---|---|---|
@@ -1422,7 +1591,6 @@ The answer of the wait call (M2-09). The caller loops while `state` is `pending`
 | `note` | `string` | yes | server | new | The operator's note or reply text. Null when none. |
 | `actor` | `Actor` | yes | server | new | Who resolved it. Null unless `state` is `resolved`. |
 | `expiryOutcome` | `ExpiryOutcome` | yes | server | new | Null unless `state` is `expired`. |
-| `hookOutput` | `string` | yes | server | new | For an escalation of origin `hook` that is resolved or expired: the exact text the hook prints. Null otherwise. The hook spec (M2-39) defines the text; the daemon is the one place that maps a resolution to it. |
 
 #### ControlPollResponse
 
@@ -1462,9 +1630,15 @@ member of the body: it is the last segment of the route (M2-45; `routes.md`).
 
 | Field | Type | Null | Owner | Spec 3 | Meaning |
 |---|---|---|---|---|---|
-| `outcome` | `HookOutcome` | no | server | new | `output`: the hook prints `stdout`. `empty`: it prints nothing. `pending`: a gate is open, and the hook waits on `escalationId` with the wait call (section 8.1). |
-| `stdout` | `string` | yes | server | new | The exact text to print: one JSON object. Null unless `outcome` is `output`. |
-| `escalationId` | `EscalationID` | yes | server | new | The escalation to wait on. Null unless `outcome` is `pending`. |
+| `outcome` | `HookOutcome` | no | server | new | `output`: the hook prints `stdout`. `empty`: it prints nothing. `pending`: a gate is open and has no answer yet; the hook sends the same exchange again, until it gets another outcome or reaches its own deadline (M2-44). |
+| `stdout` | `string` | yes | server | new | The exact text to print: one JSON object. Null unless `outcome` is `output`. The daemon is the one place that maps a resolution or an expiry to this text; the hook spec (M2-39) defines it. |
+| `escalationId` | `EscalationID` | yes | server | new | The escalation that the gate opened, for the log of the hook. The hook calls nothing with it. Null unless `outcome` is `pending`. |
+
+The first exchange of a gated call is answered `pending` at once. The daemon holds a repeated exchange open
+until an answer exists or its own window ends, and then answers `output` or `pending` again (M2-48). While it
+holds one open, the escalation has a waiter (`Escalation.waiterAttached`). The gap between two exchanges does
+not make the escalation unresolvable: its grace period covers it (section 7.6). The deadline of the hook, the
+pause between two exchanges and what the hook prints when its deadline passes are in the hook spec (M2-39).
 
 ### 8.3 Operator requests
 
@@ -1482,11 +1656,23 @@ One of the two shapes that replace `SwarmControlAction` (review V2-04). The esca
 | Field | Type | Null | Owner | Spec 3 | Meaning |
 |---|---|---|---|---|---|
 | `idempotencyKey` | `string` | no | operator | kept | Section 3.2. |
-| `optionId` | `string` | yes | operator | new | The option chosen. Exactly one of `optionId` and `action` is not null. |
+| `optionId` | `string` | yes | operator | new | The option chosen. Exactly one of `optionId` and `action` is not null. The resolution then has the `action` of that option. |
 | `action` | `ResolutionAction` | yes | operator | changed | A built-in action. It must be in the escalation's `allowedActions`. |
-| `note` | `string` | yes | operator | changed | Required and not blank for `override` and `reply`. |
+| `note` | `string` | yes | operator | changed | The operator's text. When it is required is in the table below. |
 | `reviewedHeadSha` | `CommitSHA` | yes | operator | changed | The commit the operator reviewed (D-13). Required when the escalation has an `expectedHeadSha` and the request approves or overrides, whether through `action` or through an option whose action is `approve`; missing is then a validation error. The server compares it with `expectedHeadSha` and with HEAD as it reads it at that moment. All three must be equal; otherwise it answers with the head-mismatch code, which carries the expected and the actual commit. With `reject` or `reply` on a pinned escalation the member may be sent; it is then recorded and not compared. It must be null for an escalation without an `expectedHeadSha`. Was `expectedHeadSha`. |
 | `budgetCapMicroUsd` | `MicroUSD` | yes | operator | new | Only with an option whose effect is `set_budget`: the cap to set. Null takes the option's proposed cap. |
+
+One rule holds for a built-in action and for an option: the action that the resolution gets must be in the
+escalation's `allowedActions`, or the request is refused and nothing changes (M2-11).
+
+| The request has | Action of the resolution | `note` | Refused when |
+|---|---|---|---|
+| `action`, and a null `optionId` | That action | Required and not blank for `override` and `reply`. Optional otherwise. | The action is not in `allowedActions`. |
+| `optionId`, and a null `action` | The `action` of the option | Required and not blank only when the action of the option is `reply` and its `payload` is null: the reply then has no other text. Optional otherwise. | The escalation has no such option, or the action of the option is not in `allowedActions`. |
+| Both, or neither | None | Not read | Always: a validation error. |
+
+A note that comes with an option is stored, and the agent receives it beside the payload of the option
+(`EscalationWaitResponse`). An option of the server with an effect follows the same rule (section 7.6).
 
 The response is the `Escalation`.
 
@@ -1497,7 +1683,7 @@ Applies a hold: the other shape that replaces `SwarmControlAction`.
 | Field | Type | Null | Owner | Spec 3 | Meaning |
 |---|---|---|---|---|---|
 | `idempotencyKey` | `string` | no | operator | kept | Section 3.2. |
-| `intent` | `ControlIntent` | no | operator | changed | `pause` or `kill`. `resume` is a validation error here. `kill` is accepted for scope `task` only. |
+| `intent` | `ControlIntent` | no | operator | changed | `pause` or `kill`. `resume` is a validation error here. `kill` is accepted for scope `task` only; Spec 3 allows it for every scope (D-12; section 11, amendment A-18). |
 | `scope` | `Scope` | no | operator | changed | `task`, `repo` or `fleet`. The Spec 3 value `agent` is a validation error. |
 | `taskId` | `TaskID` | yes | operator | changed | Required for scope `task`; null otherwise. Was `targetId`. |
 | `repoId` | `RepoID` | yes | operator | changed | Required for scope `repo`; null otherwise. Was `targetId`. |
@@ -1531,37 +1717,54 @@ The response is the `Repo`.
 
 #### RepoPolicyRequest
 
-Replaces the editable policy values of one repository. **Default.** The request carries the complete set:
-null is a legal value of the budget, so it cannot also mean "unchanged", and an absent member reads as null
-(section 3.6). A client sends back the values it does not change, for example `overlapIgnoreGlobs`, which the
-form of M2-35 does not show. The server compares each member with the stored value; a member that differs
-gets source `operator`, a new `changedAt` and an audit row with old and new value (M2-21). `dailyBudget` and
-`requiredChecks` have no member: no V1 task edits them (section 13).
+Replaces the editable policy values of one repository. **Default.** The request is a replace-all request: it
+carries the complete set, because null is a legal value of the budget and so cannot also mean "unchanged". A
+client sends back the values it does not change, as it read them (M2-35), for example `overlapIgnoreGlobs`,
+which the form of M2-35 does not show. The server compares each member with the stored value; a member that
+differs gets source `operator`, a new `changedAt` and an audit row with old and new value (M2-21).
+`dailyBudget` and `requiredChecks` have no member: no V1 task edits them (section 13).
+
+In a replace-all request every member must be present. This is the exception to sections 3.6 and 3.7, where an
+absent member reads as null and an absent list as `[]`: here that reading would remove a cap, or clear the
+protected paths, for a client that only forgot the member. An absent member is a validation error that names
+it, and so is a null list. Only an explicit `null` removes the cap. For the same reason a new member of a
+replace-all request is a breaking change and not an additive one (section 3.8): an older client does not send
+it. A later task that makes another value editable, such as the daily budget, either makes that breaking
+change or gives the value a request of its own.
+
+The request carries no precondition. When two editors save, the two saves apply in the order they arrive, each
+as a whole, and the later one decides every member in which they differ. Each change has its audit row with
+the old and the new value, so nothing is lost without a trace. A member that carries what the form was loaded
+with, so that a stale form gets a conflict answer, can be added before the freeze if the owner wants one
+(section 13.2).
 
 | Field | Type | Null | Owner | Spec 3 | Meaning |
 |---|---|---|---|---|---|
 | `idempotencyKey` | `string` | no | operator | new | Section 3.2. |
-| `taskBudgetMicroUsd` | `MicroUSD` | yes | operator | new | Null removes the cap. |
-| `protectedGlobs` | `string[]` | no | operator | new | Each pattern must compile (section 3.9). |
+| `taskBudgetMicroUsd` | `MicroUSD` | yes | operator | new | The task budget of the repository. An explicit `null` removes the cap; an absent member is a validation error. |
+| `protectedGlobs` | `string[]` | no | operator | new | Each pattern must compile (section 3.9). `[]` clears the list; an absent or null member is a validation error. |
 | `requireCiForMerge` | `boolean` | no | operator | new | The setting. |
 | `loopThreshold` | `integer` | no | operator | new | 2 to 100. |
-| `overlapIgnoreGlobs` | `string[]` | no | operator | new | Each pattern must compile. |
+| `overlapIgnoreGlobs` | `string[]` | no | operator | new | Each pattern must compile. `[]` clears the list; an absent or null member is a validation error. |
 
 The response is the `Repo`.
 
 #### TaskBudgetRequest
 
+The other replace-all request: its one value must be present, by the rule of `RepoPolicyRequest`.
+
 | Field | Type | Null | Owner | Spec 3 | Meaning |
 |---|---|---|---|---|---|
 | `idempotencyKey` | `string` | no | operator | new | Section 3.2. |
-| `budgetCapMicroUsd` | `MicroUSD` | yes | operator | new | The cap of the task. Null removes it, so the repository's task budget applies. A cap above the current cost releases the task's budget hold (D-15). |
+| `budgetCapMicroUsd` | `MicroUSD` | yes | operator | new | The cap of the task. An explicit `null` removes the cap, so that the repository's task budget applies; an absent member is a validation error. A cap above the current cost releases the task's budget hold (D-15). |
 
 The response is the `TaskCard`.
 
 #### OperatorActionRequest
 
 The body of an operator action that has no other parameter: opening a merge review for a task of a repository
-without GitHub (M2-13), and marking a task done (D-07).
+without GitHub (M2-13), and marking a task done (D-07; M2-71). The first is answered with the `Escalation` it
+opened, the second with the `TaskCard`.
 
 | Field | Type | Null | Owner | Spec 3 | Meaning |
 |---|---|---|---|---|---|
@@ -1626,9 +1829,11 @@ Changing a value changes this table and the unit tests of the task named, not a 
 | A pull request is open, not a draft and pushed | `collector` | `merge_review` | `merge_gate` | `normal` | The card rule of section 9.3, on the pinned commit | `diff` | M2-13 |
 | The operator opens a merge review for a repository without GitHub | `operator` | `merge_review` | `merge_gate` | `normal` | The card rule of section 9.3, on the pinned commit | `diff` | M2-13 |
 
-A runner that sends `budget_cap`, or any reason with kind `merge_review`, is refused: only the daemon opens
-those. The simulator may open any row and sets origin `simulator`; it may also set urgency `critical` directly
-for the trigger `critical_escalation`.
+A runner that sends `budget_cap` or `awaiting_input`, or any reason with kind `merge_review`, is refused: only
+the daemon opens those, and the table has no row that gives a runner's item of such a reason an urgency or a
+risk level. `awaiting_input` is the item of the policy engine for an idle session (M2-18); a runner that needs
+an answer sends `question`. The simulator may open any row and sets origin `simulator`; it may also set
+urgency `critical` directly for the trigger `critical_escalation`.
 
 ### 9.3 Blast radius of a card
 
@@ -1688,8 +1893,8 @@ and `new` are defined in section 1. `dropped` means no v1 field carries the valu
 | `AgentIdentity.harness` | changed | `TaskCard.harness` | Moved to the card, so a card with a null agent still names `unmanaged` (review V3-01). |
 | `AgentIdentity.gitAuthorName` | changed | `AgentIdentity.gitAuthorName` | Nullable: read by the daemon and unknown until it is. |
 | `AgentIdentity.gitAuthorEmail` | changed | `AgentIdentity.gitAuthorEmail` | Nullable, for the same reason. |
-| `AgentIdentity.githubActor` | kept | `AgentIdentity.githubActor` | Unchanged. Set by the collector from the pull request. |
-| `AgentIdentity.isPersonalAccount` | changed | `AgentIdentity.isPersonalAccount` | Nullable: unknown without a pull request author, and a false would read as "checked and fine" (review V3-20). |
+| `AgentIdentity.githubActor` | kept | `AgentIdentity.githubActor` | Unchanged in shape. Set by the collector, and narrowed to the author of the pull request: L168 says "PR/commit actor" (amendment A-12). |
+| `AgentIdentity.isPersonalAccount` | changed | `AgentIdentity.isPersonalAccount` | Nullable: unknown without a login to compare, and a false would read as "checked and fine" (review V3-20). It follows the pull request author and the merging login (M1-26). |
 | `AgentIdentity.tokenScopeSummary` | kept | `AgentIdentity.tokenScopeSummary` | Kept for a later version. Always null in V1: nothing reads token scopes. |
 | `DiffStat.filesChanged` | changed | `DiffStat.filesChanged` | Nullable: unknown when no base exists (M1-19). |
 | `DiffStat.insertions` | changed | `DiffStat.insertions` | Nullable, for the same reason. |
@@ -1758,15 +1963,15 @@ and `new` are defined in section 1. `dropped` means no v1 field carries the valu
 | `AgentTaskCard.tokensOut` | changed | `TokenCounts.output` | As above. |
 | `AgentTaskCard.costUsd` | changed | `Cost.costMicroUsd` | Integer micro-USD, nullable, with its source (review V1-08; D-15). |
 | `AgentTaskCard.budgetCapUsd` | changed | `TaskCard.budgetCapMicroUsd` | Integer micro-USD. |
-| `AgentTaskCard.claimedPaths` | kept | `TaskCard.claimedPaths` | Kept for M3-02. Always empty in V1. |
+| `AgentTaskCard.claimedPaths` | kept | `TaskCard.claimedPaths` | Kept for M3-02. Always empty in V1, where L257 has explicit or inferred globs (amendment A-17). |
 | `AgentTaskCard.conflictingTaskIds` | kept | `TaskCard.conflictingTaskIds` | Unchanged in shape. Derived, never stored. |
 | `SwarmControlAction.idempotencyKey` | kept | `ResolveEscalationRequest.idempotencyKey`, `HoldRequest.idempotencyKey`, `HoldReleaseRequest.idempotencyKey` | Unchanged. Its replay rule is now defined (M2-10). |
 | `SwarmControlAction.scope` | changed | `HoldRequest.scope` | `agent` becomes `task`: a hold targets a task, not an agent (review V2-04). Resolving an escalation needs no scope. |
 | `SwarmControlAction.targetId` | changed | `HoldRequest.taskId`, `HoldRequest.repoId` | Two typed ids instead of one string that could also be the word "fleet". |
-| `SwarmControlAction.action` | changed | `ResolveEscalationRequest.action`, `HoldRequest.intent`, `HoldReleaseRequest.intent` | One union served two unrelated requests. Split into resolution actions and control intents (review V2-04). |
+| `SwarmControlAction.action` | changed | `ResolveEscalationRequest.action`, `HoldRequest.intent`, `HoldReleaseRequest.intent` | One union served two unrelated requests. Split into resolution actions and control intents (review V2-04). `kill` is accepted for one task only, and `resume` releases one hold (amendment A-18). |
 | `SwarmControlAction.escalationId` | dropped | none | The escalation id is the path parameter of the resolve route. |
 | `SwarmControlAction.expectedHeadSha` | changed | `ResolveEscalationRequest.reviewedHeadSha` | Renamed to what it is: the commit the operator reviewed. Required where a commit pin applies, so it cannot be skipped by omission (review V3-13). |
-| `SwarmControlAction.note` | changed | `ResolveEscalationRequest.note`, `HoldRequest.note`, `HoldReleaseRequest.note` | Nullable instead of optional. |
+| `SwarmControlAction.note` | changed | `ResolveEscalationRequest.note`, `HoldRequest.note`, `HoldReleaseRequest.note` | Nullable instead of optional. Required in more cases than L268 names: also for a reply and for a pause of a repository (amendment A-18). |
 | `SwarmControlAction.actor` | dropped | none | The server sets the actor from the authenticated principal. A client-supplied actor would make the audit log forgeable (review V2-18). |
 | `SwarmControlAction.timestamp` | dropped | none | The server sets the time from its own clock, for the same reason. |
 | `TimelineEvent.id` | kept | `TimelineEvent.id` | Unchanged in shape. A prefixed id. |
@@ -1812,12 +2017,16 @@ stay empty, so that the frozen contract is not broken later.
 | Several open escalations per task (L250) | `TaskCard.openEscalationIds` |
 | Tool-call pin and exact ask | `Escalation.toolCallPin`, `ToolCallPin.inputHash`, `Escalation.request`, `EscalationRequest.input` |
 | Desired and observed control | `TaskCard.control`, `Control.desired`, `Control.observed`, `Control.ackVia` |
-| Hook exchange | `HookExchangeRequest.payload`, `HookExchangeResponse.outcome`, `EscalationWaitResponse.hookOutput` |
+| Hook exchange | `HookExchangeRequest.payload`, `HookExchangeResponse.outcome`, `HookExchangeResponse.stdout` |
 
 ## 11. Proposed spec amendments
 
-Every difference between this contract and the product spec, as a proposal for the owner. Nothing here edits
-`signalbox-spec.md`. Amendments A-01 to A-21 are for section 3. A-22 to A-24 are outside section 3 and are
+The differences between this contract and the product spec, as a proposal for the owner. Nothing here edits
+`signalbox-spec.md`. The list comes from two comparisons. The first is one of shape: every field, enum member
+and inline union of L97 to L296 against section 10. The second was made after the review of the first version
+of this document and is one of behaviour: the comment of every field and enum member of L97 to L296 against the
+Meaning column of the v1 field. A difference of that kind shows in no shape, so its amendment names it after
+the word "Behaviour". Amendments A-01 to A-21 are for section 3. A-22 to A-25 are outside section 3 and are
 listed because a type change forces them; `routes.md` lists the remaining amendments of section 4.2. The lines
 of A-24 were found by searching the product spec, outside L97 to L296, for the three type names v1 replaces
 and for every member name v1 renames.
@@ -1828,26 +2037,27 @@ and for every member name v1 renames.
 | A-02 | L99 | Add a "wire conventions" paragraph: prefixed UUID version 7 ids made by the server, RFC 3339 UTC timestamps with milliseconds, integer micro-USD, four token classes, null instead of absent, no null arrays, tolerant readers. | V2-14, ADR-0016 |
 | A-03 | L105 to L112 | `TaskStage`: say that only the lifecycle reducer sets a stage and point to the transition table. A runner reports `queued`, `working` or `failed`. | V3-01 |
 | A-04 | L114 to L115, L238 | Replace the single `controlState` by `control` with `desired`, `observed`, the request and acknowledgement times, the channel, the holds in force and the advisory texts. State that `stopped` means locked out by a kill hold. | V1-04 |
-| A-05 | L117 to L123, L239 | `HealthState`: the card carries the set `healthFlags` and the derived primary `healthState`, in the order budget, loop, offline, stale, healthy. | V3-03 |
+| A-05 | L117 to L123, L239, L364, L365 | `HealthState`: the card carries the set `healthFlags` and the derived primary `healthState`, in the order budget, loop, offline, stale, healthy. Behaviour: `stale` and `offline` apply only to a card with a session, and only while a turn is running (M2-18), where L120, L121 and L364 name the age of the heartbeat alone. In V1 `loop_suspected` follows repeated identical failures only; the spend rule of L122 and L365 arrives with M3-10. `budget_exceeded` follows the cap of the task in USD; V1 has no token cap (L123). | V3-03, D-15 |
 | A-06 | L125 to L130 | Add `EscalationReason` with nine members and the table of allowed kind and reason pairs. | V2-20, V3-02 |
-| A-07 | L132, L180 to L185 | `RiskLevel` and `BlastRadius` are set by the server only. Add `basis`. The blast radius of a card is nullable. | V3-02, V3-16 |
+| A-07 | L132, L180 to L185 | `RiskLevel` and `BlastRadius` are set by the server only. Add `basis`. The blast radius of a card is nullable. Behaviour: a card gets the levels `high` and `low` only, and its `externalSideEffects` is empty in V1; the tags of L184 appear on the escalation of a gated tool call (section 9). | V3-02, V3-16 |
 | A-08 | L135 | Add `unknown` to `CheckStatus`. State that neither `missing` nor `unknown` is ever shown as `pass`. | V3-15 |
-| A-09 | L137, L240 | `EnforcementMode` is derived by the server from hook evidence. `webhook` and `process_signal` are reserved in V1. Replace `enforcementMode` by `enforcement` with mode, badge, last check time and the changed-outside-gate flag. | V1-11, V1-12, V4-15 |
+| A-09 | L137, L240 | `EnforcementMode` is derived by the server: `enforced_hook` while a live hook session is attached to the card, else `advisory_only`. No sender declares it. `webhook` and `process_signal` are reserved in V1. Replace `enforcementMode` by `enforcement` with mode, badge, last check time and the changed-outside-gate flag. | V1-11, V1-12, V4-15 |
 | A-10 | L143 to L151 | `RepoConfig` becomes `Repo`: opaque `id`; `github` with host, owner and name, or null; a `policy` object whose values carry source and last change; `requiredChecks`, `loopThreshold`, `overlapIgnoreGlobs` and `identityPolicy` added; budgets in integer micro-USD; the daily budget stored but not enforced in V1; the glob dialect named. The transcript opt-in flag of the review arrives with M3-08 and has no v1 field. | V2-13, V2-14, V3-15, V3-19 |
 | A-11 | L152 to L159 | `mergeQueueAudit` becomes `audit`. Every value is `{value, source, checkedAt, reason}` with a null value for unknown. `ungatedBotsDetected` is redefined as observed merge history and split from the list of logins. | V3-09 |
-| A-12 | L162 to L171 | `AgentIdentity`: every member nullable; `harness` moves to the card; `isPersonalAccount` nullable. The card's `agent` is nullable. | V2-10, V3-20 |
-| A-13 | L173 to L178 | `DiffStat`: add `basis`, `baseRef`, `baseSha` and `truncated`; counts nullable; `changedFiles` becomes `files` with status, counts, old path and a binary flag. | V3-06, V3-30 |
-| A-14 | L187 to L197 | `CheckProof`: add `source`, `taskId` and `matchesHead`; `url` nullable; `required` derived by the server. | V3-15 |
-| A-15 | L199 to L205 | `EscalationOption`: add `effect` and `budgetCapMicroUsd`; `payload` and `style` nullable; `style` is a hint; at most five options. | V2-20, V3-17, V3-22 |
-| A-16 | L207 to L227 | `Escalation`: add `reason`, `scope`, `origin`, `links`, `request`, `toolCallPin`, `gate`, `gateDeadlineAt`, `waiterAttached`, `resolvable`, `allowedActions`, `unresolvableReason`, `resolutionChannel`, `expiryOutcome` and `expiredAt`; `taskId` nullable; drop the status `overridden`; `urgency`, `blastRadius` and `expectedHeadSha` set by the server; hard limits on text (L214). The resolution gains `optionId`, `reviewedHeadSha` and `deliveredAt`, and its `actor` is set by the server. | V1-01, V1-09, V2-08, V2-20, V3-02, V3-22, V3-25 |
-| A-17 | L229 to L259 | `AgentTaskCard` becomes `TaskCard`, a read model no request can send. Changes: A-04, A-05, A-09 and A-12; `branch`, `currentStep`, `lastAction`, `lastActionAt`, `lastHeartbeatAt` and `blastRadius` nullable; `source`, `sessions`, `turnState`, `capabilities` and `effectiveCapMicroUsd` added; `activeEscalationId` becomes `openEscalationIds`; `prUrl` and `prNumber` become `pullRequest`; `tokensIn`, `tokensOut` and `costUsd` become `cost` with four token classes and a source; `budgetCapUsd` becomes `budgetCapMicroUsd`; `completedAt` nullable. | V2-10, V2-11, V2-14, V1-08, V3-01 |
-| A-18 | L261 to L271 | `SwarmControlAction` is replaced by two request types: resolve an escalation (option id or action, note, reviewed commit) and apply or release a hold (intent, scope `task`, `repo` or `fleet`, typed target, note, seen sequence). The server sets actor and time. | V2-04, V2-18, V3-13 |
+| A-12 | L162 to L171 | `AgentIdentity`: every member nullable; `harness` moves to the card; `isPersonalAccount` nullable. The card's `agent` is nullable. Behaviour: the daemon reads the git author and the two GitHub values itself, and no agent declares them. `githubActor` is the login of the pull request author only, where L168 says "PR/commit actor". `isPersonalAccount` follows the pull request author and the merging login, where L169 compares one handle. `harness` reads `unmanaged` until a session attaches, and three names are reserved. `tokenScopeSummary` is always null in V1. The four values the daemon reads are not shown on a card whose `agent` is null (section 7.3). | V2-10, V3-20 |
+| A-13 | L173 to L178 | `DiffStat`: add `basis`, `baseRef`, `baseSha` and `truncated`; counts nullable; `changedFiles` becomes `files` with a nullable status, nullable counts, an old path and a binary flag. | V3-06, V3-30 |
+| A-14 | L187 to L197 | `CheckProof`: add `source`, `taskId` and `matchesHead`; `url` nullable; `required` derived by the server. Behaviour: a proof that a runner reports is labelled as such and does not satisfy the merge gate. | V3-15, D-14 |
+| A-15 | L199 to L205 | `EscalationOption`: add `effect` and `budgetCapMicroUsd`; `payload` and `style` nullable; `style` is a hint; at most five options. Behaviour: choosing an option resolves the escalation with the action of the option, which the escalation must allow (section 8.3). | V2-20, V3-17, V3-22 |
+| A-16 | L207 to L227 | `Escalation`: add `reason`, `scope`, `origin`, `links`, `request`, `toolCallPin`, `gate`, `gateDeadlineAt`, `waiterAttached`, `resolvable`, `allowedActions`, `unresolvableReason`, `resolutionChannel`, `expiryOutcome` and `expiredAt`; `taskId` nullable; drop the status `overridden`; `urgency`, `blastRadius` and `expectedHeadSha` set by the server; hard limits on text (L214). The resolution gains `optionId`, `reviewedHeadSha` and `deliveredAt`, and its `actor` is set by the server. Behaviour: L218 requires `expectedHeadSha` for every permission; in v1 a permission is pinned to its tool call, and carries a commit only when the call publishes HEAD (D-13). The merge gate reports its blockers and warnings by kind, with `unpushed_commits` and `uncommitted_changes` as warnings. An expired escalation names its outcome, with `answered_in_terminal` for a prompt answered in the terminal first. | V1-01, V1-09, V2-08, V2-20, V3-02, V3-22, V3-25, D-13 |
+| A-17 | L229 to L259 | `AgentTaskCard` becomes `TaskCard`, a read model no request can send. Changes: A-04, A-05, A-09 and A-12; `branch`, `currentStep`, `lastAction`, `lastActionAt`, `lastHeartbeatAt` and `blastRadius` nullable; `source`, `sessions`, `turnState`, `capabilities` and `effectiveCapMicroUsd` added; `activeEscalationId` becomes `openEscalationIds`; `prUrl` and `prNumber` become `pullRequest`; `tokensIn`, `tokensOut` and `costUsd` become `cost` with four token classes and a source; `budgetCapUsd` becomes `budgetCapMicroUsd`; `completedAt` nullable. Behaviour: `claimedPaths` is always empty in V1, where L257 has explicit or inferred globs; explicit claims arrive with M3-02, and `conflictingTaskIds` is derived from the changed paths. `cost` is the sum over the sessions of the task. | V2-10, V2-11, V2-14, V1-08, V3-01 |
+| A-18 | L261 to L271 | `SwarmControlAction` is replaced by two request types: resolve an escalation (option id or action, note, reviewed commit) and apply or release a hold (intent, scope `task`, `repo` or `fleet`, typed target, note, seen sequence). The server sets actor and time. Behaviour: `kill` is accepted for scope `task` only, where L265 allows it for every scope and L268 speaks of a fleet kill; V1 has no kill of a repository or of the fleet (D-12). `resume` releases one hold, named by its id, and a task runs again when no hold covers it. A note is required for `override`, for a built-in `reply`, and for a pause of scope `repo` or `fleet`; L268 names `override` and the fleet pause and kill only. A request whose `seenSequence` is stale is refused. | V2-04, V2-18, V3-13, D-12 |
 | A-19 | L273 to L290 | `TimelineEvent`: add `scope`; `repoId` and `taskId` nullable; `metadata` replaced by the typed `escalationId`; add the type `escalation_expired`. | V2-11 |
 | A-20 | L140 to L291 | Add the types of this contract that Spec 3 lacks: `Session`, `EnforcementEvidence`, `ServerMeta`, `FreezeState`, `Hold`, `ControlCommand`, `Capability`, `FleetMetrics`, `RepoDayMetrics`, `RepoHealth`, `TaskDiff`, `FilePatch` and the request and response types of section 8. | V2-01, V2-10, V2-11 |
 | A-21 | L149 to L150, L255 to L256 | Money is an integer count of micro-USD everywhere; no floating-point money field remains. | V2-14 |
-| A-22 | L337 to L338 | The upsert no longer takes a card: it takes `TaskUpsertRequest`. Progress and spend move to the heartbeat. The heartbeat loses `headSha` (the daemon reads HEAD itself) and carries four token classes and `costMicroUsd`. | V2-11, V3-16 |
+| A-22 | L337 to L338 | The upsert no longer takes a card: it takes `TaskUpsertRequest`. Progress and spend move to the heartbeat. The heartbeat loses `headSha` (the daemon reads HEAD itself) and carries four token classes and `costMicroUsd`. Behaviour: these counters are cumulative per session, which L338 does not say, and the card shows their sum over the sessions of the task. | V2-11, V3-16 |
 | A-23 | L397, L400, L494 | Inbox sections follow `kind` alone; `loop_suspected` and `budget_exceeded` are health states, not kinds. Badges follow `reason`. L494 reads: "creates a `blocked` escalation with reason `budget_cap`". | V2-20, V3-02 |
 | A-24 | L310, L312, L343, L356, L366, L401, L406, L437, L459 | Use the v1 names where these lines name a type or member this contract changes: `AgentTaskCard` and a self-declared `enforcementMode` (L310, L356); `tokensIn`, `tokensOut` and `costUsd` (L312); `SwarmControlAction` (L343, L459); `taskBudgetUsd` and `dailyBudgetUsd` (L366, L437, and L494 of A-23). L401 shows `repoId`, which is now opaque: show the repository's display name, and allow for a null `agent`. L406 has the UI compare `expectedHeadSha` with the task's head: the UI reads `gate.eligible` instead. | V1-11, V2-04, V2-11, V2-13, V2-14, V2-20 |
+| A-25 | L341 to L342 | The wait call of L341 serves a runner. The Claude Code hook does not call it: it sends each payload to the hook route and sends the same exchange again while the answer is `pending` (section 8.2). The control poll of L342 carries `pause`, `resume` and `kill`; V1 has no `reply` directive, because a reply works only on a pending gate. | D-10, D-12 |
 
 ## 12. Findings and decisions addressed
 
@@ -1910,18 +2120,24 @@ changes it there.
 | An over-long value from a Claude Code payload is stored as null and counted | 3.9 | This document | If the hook spec cuts such a value instead, each field that can be cut needs a flag like `inputTruncated`, which is additive. |
 | A repository with SHA-256 object names is refused at registration | 3.10 | This document | Supporting it widens `CommitSHA` to 40 or 64 characters: a breaking change after the freeze. |
 | A guarded member in the two card requests is refused; every other unknown member of an ingest request is counted | 4.1 | Two tests of the plan: M2-06 rejects an upsert that sets a server-owned field, and M2-07 accepts a caller-supplied urgency and derives its own | If every unknown member is tolerated, the M2-06 test cannot pass. If every one is refused, the M2-07 test and D-09 (a) cannot hold. |
-| `ReportedStage` has the member `working` | 6 | This document. The plan names `queued` and `failed` only. | Without it, the first heartbeat is what shows that work began. `lifecycle.md` (M0-12) decides before the freeze; removing a member after it is breaking. |
 | `loopThreshold` accepts 2 to 100 | 7.2 | This document. The default value 3 is from D-15. | A number. |
 | `TaskCard.sessions` lists at most the 20 newest live sessions | 7.3 | This document | Another cap is a number. Without a cap a card has no size bound. |
+| The four identity values the daemon reads stay inside `agent`, so a card without a session does not show them | 7.3 | The card of M1-26 keeps them there and wants no new wire field after the freeze; the board of M1-36 shows no login marker on a card with a null agent. Review V3-20 puts the warning on the repository. | Moving `gitAuthorName`, `gitAuthorEmail`, `githubActor` and `isPersonalAccount` to the card, or the last two to `PullRequest`, shows them for an unmanaged worktree. That changes `AgentIdentity`, `TaskCard`, section 10.1, the card of M1-26 and the null-agent tests of M1-08 and M1-36, and it is breaking after the freeze. |
+| A hook session whose evidence nobody derives yet has the badge `unverified`; a simulated session counts as the kind of session it stands for | 7.3 | This document. M2-17 and M2-51 give the rules of a live daemon; neither names the time before M2-51 or a simulated session. | Another interim badge changes fixtures and the unit tests of M2-51. No shape changes. |
+| The cost of a card is the sum over its sessions of each session's newest counters; `Cost.source` and `MetricMoney.source` name the weakest source that contributes | 7.3 | This document. The plan lets counters start again with a new session (M1-07) and leaves the key of a spend event to the store spec (M0-13). | With counters per task, a second or a restarted runner session on a card is refused; `TaskUpsertResponse` would then have to return the stored totals. |
 | `sensitivePathsTouched` lists at most 50 paths | 7.5 | This document | A number. |
 | An unknown risk is a null blast radius on the card; `riskLevel` is never null | 7.5 | This document. The outline of M1-01 words it as a nullable risk level with a reason. | With a nullable `riskLevel`, the type of an escalation allows a null level too, and the approval path of D-13 has to handle it. |
 | An escalation has at most 5 links and carries the tool input as JSON text | 7.6 | This document. The cap of five options is from the review and M2-07. | Another cap is a number. An input as a JSON value needs an untyped member, which the generator of ADR-0004 refuses. |
+| The action of each option the server writes: `approve` for "Pause", "Kill" and "Raise to", `reject` for "Not a loop". An option with an effect is shown without a verb. | 7.6 | This document. The plan names these options and their effects (M2-19, M2-20) and the verb before an agent's label (M2-29), not the action. | Another action changes the option table, the resolution matrix and the tests of M2-19 and M2-20. A nullable `action` is a shape change. |
+| What each request is answered with: no body for the heartbeat, the check report, the command acknowledgement and the two simulate requests; an `Escalation` or a `TaskCard` for `OperatorActionRequest` | 8 | This document. The plan names the answer of the other requests only. | `routes.md` (M0-11) can give one of them a body before the freeze; M1-02 then builds one more response type. |
+| An upsert that names a reserved harness is refused: `claude-code` and `simulator` as well as `unmanaged` | 8.1 | This document. The plan reserves no name, and the resolution matrix of M2-08 reads the harness. | If a runner may name `claude-code`, the matrix must not grant by name what only a hook session can do. |
 | One check report carries 1 to 50 checks | 8.1 | This document | A number. |
 | The heartbeat has no `headSha` | 8.1 | This document. It is stricter than review V3-16, which keeps a runner-reported value for display. | Keeping it adds a nullable member to `HeartbeatRequest` and a display-only field to the card, which is additive before or after the freeze. |
 | No request type for tool-failure summaries | 8.1 | This document. Review V2-01 lists the ingest path; no plan task builds it. A Claude Code failure reaches the daemon through the hook exchange, and a runner reports a loop as a `blocked` escalation with reason `stuck_loop`. | A request type and a route are added, which is additive. |
 | `RepoPolicyRequest` carries the complete editable set and has no member for `dailyBudget` or `requiredChecks` | 8.3 | M2-21 and M2-35 name the editable values; section 3.6 leaves no way to say "unchanged" | A partial update needs a wrapper around each member. Editing `requiredChecks` or the daily budget needs a member here before the freeze, or a request type of its own later. |
+| In the two replace-all requests an absent member is refused, and two saves apply in the order they arrive, without a precondition | 8.3 | This document. M2-35 sends untouched values as the store holds them at Save; the plan has no rule for an absent member or for two editors. | With a precondition, a stale form gets a conflict answer instead of overwriting. That needs a revision of the policy in `Repo` and the value the form saw in `RepoPolicyRequest`: additive before the freeze, breaking after it. |
 | `advanceMs` accepts 1 to 86400000 | 8.4 | This document | A number. |
-| The urgency and risk values of the trigger table | 9.2 | This document. The plan fixes only that the server derives them, and which task builds each trigger. | The table and the unit tests of the task named change; no shape does. |
+| The urgency and risk values of the trigger table, and that a runner cannot open `awaiting_input` | 9.2 | This document. The plan fixes only that the server derives the values, and which task builds each trigger; it opens `awaiting_input` from the policy engine alone (M2-18). | The table and the unit tests of the task named change; no shape does. A runner that may open `awaiting_input` needs a row with an urgency and a risk level. |
 | The blast radius of a card is `high` when a protected path is touched or the diff is truncated, and `low` otherwise | 9.3 | This document. M1-21 defines the list of paths. | The collectors spec (M0-15) may replace the rule before M0-18. |
 | The blast radius of an escalation that is neither a gated tool call nor a merge review | 9.4 | This document | The table of section 9.4 changes; no shape does. |
 
@@ -1941,13 +2157,14 @@ Nothing below was checked in this task. Each statement is marked where it stands
 | Whether a reply can reach a session outside a pending gate | 7.3 | Spike S3; M2-59 builds the relay or records that V1 has none. |
 | Which hook output ends a turn | 7.4 | Spike S4; M2-49 names the fallback. |
 | The signal that sets `waiting_background` | 6 | `lifecycle.md` (M0-12) defines the transitions; spike S1 shows whether a payload reports background work. |
-| The mapping from the status letters of git to `FileStatus` | 6 | The collectors spec (M0-15); M1-19 implements it against git. |
+| Which git command yields a status for each changed file, and the mapping from its letters to `FileStatus` | 6 | The collectors spec (M0-15) names the command: the commands the plan gives M1-19 print no status letter (section 7.5). M1-19 implements it against git. Where no command reported a status, `DiffFile.status` is null. |
 | That the transcript is a usable cost source | 6 | Spike S5; M2-54 builds the estimate. |
 | What a read-only credential can see of branch protection and the merge queue | 7.2 | M3-09. V1 reports these values as not checked. |
 | That TypeScript 7.1.2 compiles the generated file, and whether it rejects a typed JSON import as 6.0.3 does | ADR-0004 | M0-36 compiles the file; M0-38 loads the fixtures as text and compares them with the generated field lists, so it does not depend on the second answer. The review ran its probe on TypeScript 6.0.3 only. |
 
 The Go facts of section 3 were checked on go1.27.5 and on no other release. ADR-0016 lists them with the
-commands, so they can be run again when the toolchain changes.
+commands, so they can be run again when the toolchain changes. What git prints for the commands of section
+7.5 was checked on git 2.56.1 and on no other release; `tasks/M0-10/todo.md` records the run.
 
 ## 15. Examples
 
@@ -2349,7 +2566,9 @@ operator logs in again, so the repository is in local-only mode.
 ```
 
 `FleetMetrics`. The figures of one day in a daemon whose time zone is six hours behind UTC. No repository has
-a daily budget, so `dailyCap` is unknown and says why.
+a daily budget, so `dailyCap` is unknown and says why; it is not a cost, so its `source` is null. Every other
+money figure rests on transcript estimates and says so. `repoDays` has one row per repository and day, newest
+day first; the collectors spec names the days a daemon serves.
 
 <!-- example: FleetMetrics -->
 ```json
@@ -2360,9 +2579,19 @@ a daily budget, so `dailyCap` is unknown and says why.
   "windowEnd": "2026-12-27T06:00:00.000Z",
   "mergedToday": {"value": 4, "state": "ok", "reason": null},
   "medianTimeToMergeMs": {"value": 5400000, "state": "ok", "reason": null},
-  "spendToday": {"amountMicroUsd": 18250000, "state": "ok", "reason": null},
-  "dailyCap": {"amountMicroUsd": null, "state": "unknown", "reason": "No repository has a daily budget"},
-  "costPerMergedTask": {"amountMicroUsd": 3120000, "state": "ok", "reason": null},
+  "spendToday": {"amountMicroUsd": 18250000, "state": "ok", "reason": null, "source": "transcript_estimate"},
+  "dailyCap": {
+    "amountMicroUsd": null,
+    "state": "unknown",
+    "reason": "No repository has a daily budget",
+    "source": null
+  },
+  "costPerMergedTask": {
+    "amountMicroUsd": 3120000,
+    "state": "ok",
+    "reason": null,
+    "source": "transcript_estimate"
+  },
   "reviewerPassRate": {"numerator": 3, "denominator": 4, "state": "ok", "reason": null},
   "repoDays": [
     {
@@ -2370,9 +2599,28 @@ a daily budget, so `dailyCap` is unknown and says why.
       "day": "2026-12-26",
       "merged": {"value": 4, "state": "ok", "reason": null},
       "medianTimeToMergeMs": {"value": 5400000, "state": "ok", "reason": null},
-      "spend": {"amountMicroUsd": 18250000, "state": "ok", "reason": null},
-      "costPerMergedTask": {"amountMicroUsd": 3120000, "state": "ok", "reason": null},
+      "spend": {"amountMicroUsd": 18250000, "state": "ok", "reason": null, "source": "transcript_estimate"},
+      "costPerMergedTask": {
+        "amountMicroUsd": 3120000,
+        "state": "ok",
+        "reason": null,
+        "source": "transcript_estimate"
+      },
       "reviewerPassRate": {"numerator": 3, "denominator": 4, "state": "ok", "reason": null}
+    },
+    {
+      "repoId": "repo_01a292bb-a220-7000-8a3e-a809f9f261dc",
+      "day": "2026-12-25",
+      "merged": {"value": 2, "state": "ok", "reason": null},
+      "medianTimeToMergeMs": {"value": 7200000, "state": "ok", "reason": null},
+      "spend": {"amountMicroUsd": 9800000, "state": "ok", "reason": null, "source": "transcript_estimate"},
+      "costPerMergedTask": {
+        "amountMicroUsd": 4100000,
+        "state": "ok",
+        "reason": null,
+        "source": "transcript_estimate"
+      },
+      "reviewerPassRate": {"numerator": 2, "denominator": 2, "state": "ok", "reason": null}
     }
   ],
   "updatedAt": "2026-12-26T16:30:00.021Z"
@@ -2400,8 +2648,9 @@ returns it.
 }
 ```
 
-`HeartbeatRequest`. The same runner reports progress, cumulative tokens and cumulative cost. It cannot tell
-cache tokens apart, so both cache classes are 0.
+`HeartbeatRequest`. The same runner reports progress, and the tokens and the cost of its session since that
+session started. `harnessSessionId` is null, so the session is the one its upsert named through the client
+key. It cannot tell cache tokens apart, so both cache classes are 0.
 
 <!-- example: HeartbeatRequest -->
 ```json
@@ -2453,7 +2702,8 @@ options. It sends no urgency and no risk level.
 }
 ```
 
-`HookExchangeResponse`. The daemon tells the hook that a gate is open. The hook then waits on the escalation.
+`HookExchangeResponse`. The daemon tells the hook that a gate is open and has no answer yet. The hook sends
+the same exchange again.
 
 <!-- example: HookExchangeResponse -->
 ```json
@@ -2501,10 +2751,10 @@ tables above already hold the fields the decision needs.
 
 | Owner | Has to settle |
 |---|---|
-| `routes.md` and `stream.md` (M0-11) | The route, method, access class, decoder and body limit of every type of section 8, among them the limit that bounds `HookExchangeRequest.payload`. The error codes this document names only by meaning: the validation error with its field list, the conflict on a stale `seenSequence` (M2-15 answers 409), the head mismatch with expected and actual commit, the reused key, the register-first refusal of an upsert, and the refusal of real ingestion in simulate mode. `Snapshot` and the list and page types that wrap the types of section 7. How `serverTime` travels in the keep-alive. The reset route without a body. The method of the policy route: M2-21 names PATCH, and the body is the complete set either way. The remaining amendments to L334 to L344. |
-| `lifecycle.md` (M0-12) | Which of `taskId`, `clientKey` and `worktreePath` wins in an upsert, and what happens when they disagree. What each `ReportedStage` does in each stage, and whether `working` stays. The transitions of `TurnState`. When a session counts as ended, and which session is the latest one for `TaskCard.agent` and `TaskCard.harness`. |
-| `tasks/store-schema-v1/spec.md` (M0-13) | Rows that can reproduce every field of section 7 that is not derived, and the stored-only values of section 4.2. Where the control counter of section 7.4 is kept so that it never falls. |
+| `routes.md` and `stream.md` (M0-11) | The route, method, access class, decoder and body limit of every type of section 8, among them the limit that bounds `HookExchangeRequest.payload`. The error codes this document names only by meaning: the validation error with its field list, the conflict on a stale `seenSequence` (M2-15 answers 409), the head mismatch with expected and actual commit, the reused key, the register-first refusal of an upsert, and the refusal of real ingestion in simulate mode. `Snapshot` and the list and page types that wrap the types of section 7. How `serverTime` travels in the keep-alive. The reset route without a body. The status code of an answer without a body (section 8). The method of the policy route: M2-21 names PATCH, and the body is the complete set either way. The remaining amendments to L334 to L344. |
+| `lifecycle.md` (M0-12) | Which of `taskId`, `clientKey` and `worktreePath` wins in an upsert, and what happens when they disagree. What each `ReportedStage` does in each stage. The transitions of `TurnState`. When a session counts as ended, and which session is the latest one for `TaskCard.agent` and `TaskCard.harness`. What a heartbeat does when it names a session that no upsert recorded. |
+| `tasks/store-schema-v1/spec.md` (M0-13) | Rows that can reproduce every field of section 7 that section 4.4 classes as stored. Its stored table names the members that are easy to miss: the acknowledgement and the two sequences of `Control` and `FreezeState`, `changedOutsideGate` and the health flags. No column for a derived or a runtime member, and a ruling on whether `EnforcementEvidence.failMode` gets one. The stored-only values of section 4.2. A key for spend events that keeps the counters of two sessions of one task apart, with the guard against a decrease inside one session (section 7.3). Where the control counter of section 7.4 is kept so that it never falls. |
 | `tasks/security-baseline/spec.md` (M0-14) | The final numbers of section 3.9. Which fields are redacted before they are stored, `EscalationRequest.input` among them. |
-| `tasks/collectors/spec.md` (M0-15) | The mapping to `FileStatus`. How a GitHub check becomes a `CheckProof`, with its category. The caps behind `maxFiles`, `maxPatchBytes` and `DiffStat.files`, and the caps on strings read from git and GitHub. The default of `overlapIgnoreGlobs`. The metric formulas. The rule of section 9.3, if it is to change. |
-| `tasks/control-plane/spec.md` (M2-01) | The resolution matrix behind `allowedActions` and `resolvable`. The pin table: which permission asks carry an `expectedHeadSha`. Hold precedence, and whether a release may lift a `kill` or a budget hold. The deadline behind `gateDeadlineAt` and the life of a `ControlCommand`. When `ExpiryOutcome` is `frozen`. What each `OptionEffect` does. How the ingest credential is issued. |
-| `tasks/claude-hook/spec.md` (M2-39) | The event names of the hook route. The text of `HookExchangeResponse.stdout` and `EscalationWaitResponse.hookOutput`, and the exit status. The rows and labels of the risk policy table. The payload fields behind the members of `Session`, and the source of `cliVersion`. What the daemon answers when `harnessSessionId`, `toolCallId` or `toolName` exceeds its limit, or when the hook input is not valid UTF-8. |
+| `tasks/collectors/spec.md` (M0-15) | The git command that yields a status for each changed file, the mapping to `FileStatus`, and which files have null counts (section 7.5). How a GitHub check becomes a `CheckProof`, with its category. The caps behind `maxFiles`, `maxPatchBytes` and `DiffStat.files`, and the caps on strings read from git and GitHub. The default of `overlapIgnoreGlobs`. The metric formulas, and the days that `FleetMetrics.repoDays` holds. The rule of section 9.3, if it is to change. |
+| `tasks/control-plane/spec.md` (M2-01) | The resolution matrix behind `allowedActions` and `resolvable`. It must allow the actions of the options the server writes on the items the policy engine opens (section 7.6), and say what a built-in action without an option does there. The length of the grace period behind `resolvable`, and whether it starts again at a daemon start. The pin table: which permission asks carry an `expectedHeadSha`. Hold precedence, and whether a release may lift a `kill` or a budget hold. The deadline behind `gateDeadlineAt` and the life of a `ControlCommand`. When `ExpiryOutcome` is `frozen`. What each `OptionEffect` does. The cost source of the budget breaker (M2-20): it has to give the cost of the card as section 7.3 defines it, the sum over the sessions of the task, and not the newest spend event of the task alone. How the ingest credential is issued, and that it identifies the client key of its upsert: a heartbeat without a `harnessSessionId` finds its session through it (section 8.1). |
+| `tasks/claude-hook/spec.md` (M2-39) | The event names of the hook route. The text of `HookExchangeResponse.stdout`, and the exit status. The deadline of the hook, the pause between two exchanges, and what the hook prints when its deadline passes. The rules that choose `enforced`, `unverified` or `gate_offline` for a card with a live hook session: the window, the CLI versions, and which session decides when several are live (section 7.3). The rows and labels of the risk policy table. The payload fields behind the members of `Session`, and the source of `cliVersion`. What the daemon answers when `harnessSessionId`, `toolCallId` or `toolName` exceeds its limit, or when the hook input is not valid UTF-8. |
