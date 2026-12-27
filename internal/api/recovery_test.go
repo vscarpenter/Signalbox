@@ -47,8 +47,8 @@ func TestRecovery(t *testing.T) {
 					panicWith(value)
 				})
 				message := wantError(t, run.answer, http.StatusInternalServerError, domain.ErrorCodeInternalError)
-				if strings.Contains(message, secret) {
-					t.Errorf("message = %q, want it without the text of the panic", message)
+				if message != "The daemon failed to answer this request." {
+					t.Errorf("message = %q, want the one that says nothing about the panic", message)
 				}
 				if got := run.answer.Result().Header.Get("Content-Length"); got != "" {
 					t.Errorf("Content-Length = %q, want the one of the handler gone", got)

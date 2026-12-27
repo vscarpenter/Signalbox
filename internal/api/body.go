@@ -15,7 +15,7 @@ func limitBody(limit int64, next http.Handler) http.Handler {
 			writePayloadTooLarge(w, limit)
 			return
 		}
-		limited := *r // net/http still looks at the body of its own request
+		limited := *r // a handler must not change the request that it was given
 		limited.Body = http.MaxBytesReader(innermost(w), r.Body, limit)
 		next.ServeHTTP(w, &limited)
 	})

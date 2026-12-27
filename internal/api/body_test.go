@@ -8,8 +8,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"github.com/vscarpenter/Signalbox/internal/domain"
 )
 
 // chunked hides the length of text, as a body in chunks does.
@@ -72,16 +70,7 @@ func TestBodyLimit(t *testing.T) {
 			t.Run(tt.name, func(t *testing.T) {
 				handler := &bodyReader{read: tt.read}
 				answer := send(t, handler, limit, tt.body)
-
-				var refusal domain.PayloadTooLargeError
-				wantJSON(t, answer, http.StatusRequestEntityTooLarge, &refusal)
-				if refusal.Error != domain.ErrorCodePayloadTooLarge || refusal.LimitBytes != limit || refusal.Message == "" {
-					t.Errorf("refusal = %+v, want PAYLOAD_TOO_LARGE with the limit 1024 and a message", refusal)
-				}
-				var envelope domain.ErrorEnvelope
-				if err := json.Unmarshal(answer.Body.Bytes(), &envelope); err != nil || envelope.Error != refusal.Error {
-					t.Errorf("as an envelope = %+v, %v, want the same code", envelope, err)
-				}
+				wantPayloadTooLarge(t, answer, limit)
 				if handler.calls != tt.calls || len(handler.got) > limit {
 					t.Errorf("the handler ran %d times and read %d bytes, want %d times and at most %d bytes",
 						handler.calls, len(handler.got), tt.calls, limit)
