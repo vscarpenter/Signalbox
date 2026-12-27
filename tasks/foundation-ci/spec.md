@@ -352,10 +352,10 @@ integration tier once by hand, `go test -race -count=1 -tags=integration ./...`,
 It did so on 2.45.0, the oldest version until 2026-12-27, and the tier ran again when the owner raised it to 2.45.1.
 M1-16 repeats the run for the code of the collectors; that is the session's choice and settles open point 43 of
 `tasks/cross-review-2/todo.md`. `tasks/M0-19/todo.md` says how the versions were supplied, and keeps the answer of
-`git version` and the result of each run. This is no CI job and no step of `make ci`. Each run covers the tests that exist
-then: the git fixtures, and the parsers on real git output (M1-13). M1-15 tries the git commands of the collectors on
-the same version (item U-1 in section 12 of the collectors spec). If the version can only be supplied by something that
-has no row in the sheet, M0-19 records a Needs decision note, and row 9 of [section 17](#17-unverified) stays open.
+`git version` and the result of each run. This is no CI job and no step of `make ci`. Each run covers the tests that
+exist then: the git fixtures, and the parsers on real git output (M1-13). M1-15 tries the git commands of the collectors
+on the same version (item U-1 in section 12 of the collectors spec). If the version can only be supplied by something
+that has no row in the sheet, M0-19 records a Needs decision note, and row 9 of [section 17](#17-unverified) stays open.
 
 `macos` runs only from the default branch: GitHub starts a scheduled workflow only when its file is there. So its first
 run comes after a merge into `main`.
