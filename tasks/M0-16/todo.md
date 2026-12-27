@@ -201,6 +201,86 @@ Also on this branch, outside `tasks/v1-plan/`:
 Deviation from the note above: this upkeep was again made on the untracked drafts and assembled by the script, because
 the checklist and the cards have to agree. The tracked files are the result, and they are what a reader should trust.
 
+## Plan upkeep 2
+
+2026-12-27. Branch `docs/plan-upkeep-2`, cut from `develop` at `8966f4a` with a clean tree. Risk: routine. The change is
+planning documents: the files of `tasks/v1-plan/`, and the notes of gates M0-16 and M0-17. No code and no third-party
+dependency changes, and no task's risk rating, kind, size class or branch.
+
+What changed in the plan:
+
+- 107 of the 181 cards changed: 22 in M0, 40 in M1 and 45 in M2. The outline gained 98 test names and lost none. No
+  task was added or removed.
+- The cards of the built tasks M0-11, M0-13, M0-14 and M0-15 say what was built, with the measured sizes.
+- The follow-ups of those four tasks, the late notes of their reviews and the follow-ups of the two reads across the
+  area specs (`tasks/cross-review-1/todo.md`, `tasks/cross-review-2/todo.md`) are on the cards they name, except nine
+  items. Eight are for tasks that are built (M0-08, M0-13, M0-14, M0-15 and M1-13), and one is a note for M0-19 on
+  secret scanning. Those nine went into the untracked notes for implementers and not onto the card of the task. The
+  sources of the eight are tracked: the record of the second read for M0-08, and the hand-over tables of the specs.
+- Of the 46 open points of the second read, 42 stand on their cards as questions, with the task that answers each.
+  Points 16, 19 and 22 were answered on `develop` before this upkeep: the cards of M1-06, M1-08 and M1-20 carry the
+  answers to the first two, and the third needs no card. Point 45 names no task and is on the card of gate M0-18 for
+  the owner, beside points 4 and 12.
+- The card of gate M0-18 lists the points for the owner from M0-09 to M0-15, from the two reads and from the
+  dependency sheet. Each number on it was counted on `develop`. Its first Verify command got the flag `-w`, so that an
+  id such as `CD-12` in the record does not count as a decision of the plan.
+- The 21 test names that the security baseline marks "(new)", which there means not on a card yet, are on their
+  cards now. The spec keeps the marks, which are of the day it was written.
+- Decision D-08 names its fall-back as the collectors spec has it: names-only plumbing on a private copy of the index,
+  which misses an edit that keeps the size of a file within the second in which git recorded it.
+- New dependencies, the only ones: M2-29, M2-32 and M2-34 on M1-50. The first two read through its live read path, and
+  M1-50 records the answer to open point 41, which M2-34 builds. No cycle. The heaviest chains of `plan.md` section 8
+  were computed again from the outline and are the same four, the longest with 35 tasks.
+- Among the widest changes to a task: M0-25 writes a backup under a `.partial` name first, the refusal of M0-24 names
+  the newest finished backup, and `signalbox backup` (M2-62) takes the same steps; M1-06 gives `audit_log` three
+  triggers; M1-15 builds the two git fixtures that were missing, a submodule and a racily clean index; M1-17 says what
+  a repeated `repo add` stores; M1-48 writes six more columns and sets a seventh to null; M2-40 adds the row of
+  `check-ignore` to the collectors spec, and gate M2-41 has the owner approve it; gate M1-47 takes five more unverified
+  statements of the collectors spec.
+- `plan.md` section 4 has the program `sqlite3` in its table of tools and a paragraph on the 52nd row of the
+  dependency sheet, which is open. Section 1 counts 17 open rows and says when the owner was told how the one word of
+  2026-12-26 is read.
+- `todo.md`: the lines of M0-14 and M0-15 are ticked (17 of 181), the record of gate M0-17 has a 52nd line and the
+  count of 17 open rows, and the text under "Resuming From Here" is new.
+
+Not changed: the card and the outline entry of M0-17, and the paragraph of `plan.md` section 4 on the 18 rows; the
+paragraph on the 52nd row stands after it. In `plan.md` section 1 the only changes are the two that the bullet on
+`plan.md` names; the session made them itself, and they were read independently (below).
+
+How it was made and checked:
+
+- A script built six work lists: 473 items for 108 tasks, from 385 source lines. Of these lines 317 are in tracked
+  files: the follow-ups of the two reads, the hand-over tables of the specs and the open points of the second read.
+  The other 68 are late notes, which the session keeps outside the repository. Nine more lines went to the session.
+- Six editors, one for each share of the cards, worked on copies of the untracked drafts: 494 entries, of which 419
+  applied, 70 already there and 5 not applied, each with a reason. A three-way merge joined the copies without a
+  conflict.
+- Five independent verifiers checked the joined drafts share by share. Each failed its share: 48 findings, 2 of them
+  blocking, 23 important and 23 on wording. They confirmed 468 of the 473 items. The two blocking findings were one
+  fault: M2-29 and M2-32 used what M1-50 builds without depending on it.
+- The session added the three dependencies by script and ruled on eight points for the fix. One fixer closed all 48
+  findings. A second independent verifier found all 48 closed and nothing blocking or important. It raised four points
+  of wording, which the session closed by script with the verifier's own text.
+- The session's own edits are the three dependencies, one sentence on the card of M0-15, the four points of wording,
+  the edits to `plan.md` sections 1 and 4 and to the record of gate M0-17, and the status and resume text of the
+  checklist. An independent reader, which did not write them, read them before the merge (`tasks/M0-17/todo.md`, step
+  4). It found nothing that blocks, eleven important points and seven on wording, in the checklist and in the notes of
+  gates M0-16 and M0-17. Of the eleven, six were sentences that the edits had made stale, two were wrong counts, and
+  three were wrong statements in the new text: on the worktree `trial`, on where nine follow-ups stand, and on the
+  sources of the work lists. The session put in the reader's own text for all 18 by script, and the reader read the
+  result again. It then raised four more points, three of them important and one of those a fault in its own text;
+  the session put in its text for these too.
+- After each round the plan tool ran with 0 errors: the outline, the 21 card files, the closure, the assembly of 181
+  cards and the plan check. The eight files were compared with the assembly (no difference), and the links of the
+  changed files were checked (no problem).
+
+Not done, and carried: the size estimates of the cards whose scope grew were not judged again.
+`docs/manual/claude-code-spikes.md` has no step that tries added context of more than 10,000 characters; the card of
+M0-42 asks the person to try it beside the checklist.
+
+Deviation, as in the first upkeep: the change was made on the untracked drafts and assembled by the script, because
+the checklist and the cards have to agree. The tracked files are the result, and they are what a reader should trust.
+
 ## Open decisions
 
 - Needs decision, for a person with a Claude Code login: the linked-worktree check, written out in "Gate M0-16 record".
@@ -210,10 +290,15 @@ the checklist and the cards have to agree. The tracked files are the result, and
   That the word answers both halves of it is the session's reading (record of gate M0-17).
 - Settled by plan upkeep 1: the two gaps that the plan named under "Resuming From Here". Task M1-50 builds the control
   "Pause live updates", and the follow-ups of the finished tasks are on the cards. Those of M0-11 (in part), M0-13,
-  M0-14 and M0-15 wait for the second upkeep.
+  M0-14 and M0-15 waited for the second upkeep (below).
 - Settled on 2026-12-26: the owner approved two rows of the dependency sheet, `@axe-core/playwright` and
   `actions/setup-node`, which were not to be added before that answer. The other 16 open rows still wait for the owner
   (record of gate M0-17).
+- Settled by plan upkeep 2: the follow-ups of M0-11, M0-13, M0-14 and M0-15, which waited for it, are on the cards
+  they name, and so are those of the two reads across the area specs, except the nine items that the section "Plan
+  upkeep 2" names.
+- Open since 2026-12-27: the row `sqlite3` of the dependency sheet, a seventeenth open row, and the question on two
+  Purpose cells of that sheet (record of gate M0-17; `tasks/M0-17/todo.md`, step 4).
 
 ## Last verified state
 
@@ -228,8 +313,14 @@ texts that the third read gave. Nothing is pushed.
 section says. `develop` is at `dab204b` and holds this gate's branch, the record of gate M0-17 and fifteen tasks.
 Nothing is pushed.
 
+2026-12-27, 07:42 for the state of git; the independent read and its corrections came after that. Branch
+`docs/plan-upkeep-2`: plan upkeep 2, as the section above describes it, checked as that section says. `develop` is at
+`8966f4a` and holds this gate's branch, the record of gate M0-17, the owner's answer of 2026-12-26, seventeen tasks
+and the two reads across the area specs. Nothing is pushed.
+
 ## Next action
 
 Done: the merge into `develop` (`7e36225`), the plan sent to the owner with section 1 of `plan.md` pointed out, the
-record of gate M0-17 (`104c693`), and the merge of `docs/plan-upkeep-1` into `develop` (`1d4a1ab`). Next: the merges of
-M0-14 and M0-15, one independent read across the area specs, and the record of gate M0-18.
+record of gate M0-17 (`104c693`), the merge of `docs/plan-upkeep-1` into `develop` (`1d4a1ab`), the merges of M0-15
+(`4e02977`) and M0-14 (`bfc4eef`), and two reads across the area specs (`6af6c6e` and `8966f4a`). Next: the merge of
+`docs/plan-upkeep-2` into `develop`, then the record of gate M0-18.
