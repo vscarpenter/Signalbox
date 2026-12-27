@@ -1,0 +1,2 @@
+# The binary that `go build ./cmd/signalbox` leaves in the repository root.
+/signalbox
