@@ -3,6 +3,7 @@ package toolscan
 import (
 	"io/fs"
 	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 )
@@ -45,6 +46,9 @@ var scanTests = []struct {
 	{"should_report_the_conversion_when_it_has_more_parentheses", "a.go", converts("proc", "(proc.Tool)((name))"), []string{"a.go:6"}},
 	{"should_report_the_conversion_when_the_import_has_another_name", "a.go", converts("run", "run.Tool(name)"), []string{"a.go:6"}},
 	{"should_report_the_conversion_when_the_import_is_a_dot_import", "a.go", converts(".", "Tool(name)"), []string{"a.go:6"}},
+	{"should_report_the_line_when_a_comment_gives_the_file_another_name", "a.go",
+		strings.Replace(usesConstant, "var tool", "//line other.go:99\nvar tool", 1), []string{"a.go:6"}},
+	{"should_report_nothing_when_a_function_of_another_package_is_called_tool", "a.go", converts("proc", "other.Tool(name)"), nil},
 	{"should_report_nothing_when_another_name_is_converted", "a.go", converts("proc", `proc.Tool(("git"))`), nil},
 	{"should_report_nothing_when_the_runner_uses_it", "internal/collectors/ghrun/a.go", usesConstant, nil},
 	{"should_report_nothing_when_a_test_uses_it", "internal/a/a_test.go", usesConstant, nil},
