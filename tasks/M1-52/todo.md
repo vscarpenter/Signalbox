@@ -14,14 +14,16 @@ before the first edit.
 - [x] Green run, the lists of broken rules, project checks
 - [x] Verification together with M1-22 and M1-53, by an agent that wrote none of them: one nit about this part
 - [x] The fixes of the verification
-- [ ] A look at the fixes, by an agent that wrote none of them
+- [x] Second verification: a look at the fixes, by an agent that wrote none of them. One important finding here
+- [x] The change for it: the sentence in the area spec first, then the tests, then the code
 - [ ] Merge into `develop` directly after M1-22 and before M1-53
 
 ## Size
 
-By `wc -l`, against `feat/gh-runner`: 282 lines of production code more, from 396 to 678. `pulls.go` has 272; the others
-are the two options in `runner.go` and the members that may be null in `decode.go`. Tests: 344 lines more, from 1,367 to
-1,711. The canned answers came with M1-22.
+By `wc -l`, against `feat/gh-runner`: 311 lines of production code more, from 396 to 707. `pulls.go` has 300; the others
+are the two options in `runner.go`, the members that may be null in `decode.go` and a line in `error.go`. Tests: 410
+lines more, from 1,384 to 1,794. The canned answers came with M1-22. Before the second verification it was 282 lines
+more, with 272 in `pulls.go`.
 
 ## Red run
 
@@ -50,9 +52,20 @@ Where only the test was missing, it ran against a copy with the change that the 
 `should_return_an_error_when_the_answer_is_about_another_pull_request` fails when only a lower number is refused, and
 when only a higher one is.
 
+For the second verification, commit `8efa2e5` against the code before `5834a9b`, the same command, exit 1: six of the
+nine rows of `TestNothingOfAFailedCall`, each at exit code 1, at a signal and at a rate limit. Among them:
+
+- `should_ask_for_exit_code_0_when_the_open_list_is_empty`: `error = <nil> (<nil>), want an Error of the kind "failed"
+  with a method`
+- `should_ask_for_exit_code_0_when_the_merged_list_is_below_its_limit`: `error = <nil> (<nil>), want an Error of the kind
+  "rate limited" with a method`
+
+The other three passed, because they say what the change has to leave alone: an answer that holds what was asked for.
+
 ## Green run
 
-The same command with `-race`, exit 0, after `68d66d1`, after `ee582f2` and on this branch, there also with `-count=15`.
+The same command with `-race`, exit 0, after `68d66d1`, after `ee582f2`, after `5834a9b` and on this branch, there also
+with `-count=15` before the second verification.
 
 ## Each rule broken in a copy
 
@@ -88,18 +101,39 @@ The findings of the verification that are about this part. The others are in `ta
 |---|---|---|---|
 | V-5: the open list can hold a cut list of checks without a sign | nit | said in the comment of `Checks`, in the goal and section 4 of `spec.md`, and below for M1-24 | The query text inside the program file of `gh` 2.106.0 has `contexts(first:100`. It was read as a file and not run. |
 
-- The reader of an answer gets the exit code of `gh` now (M1-22), and the three readers here leave it out. An answer from a
-  `gh` that ended with a failure stays one, by section 6.1 of the area spec. The search for M1-53 found that an empty list
-  of checks in such an answer proves nothing, and `spec.md` says so in section 4.
+- The reader of an answer gets the exit code of `gh` since then (M1-22), and the three readers here left it out. The
+  search for M1-53 had found that an empty list of checks from a `gh` that failed proves nothing, and `spec.md` only
+  said so. The second verification changed that.
 - The merge commit that brought the fixes of the core in also changes the three readers, because the package does not
   compile without that.
 
+## Second verification
+
+An independent agent looked at the fixes on 2026-12-27. All seven earlier points are fixed. Four were open, and
+`tasks/M1-22/todo.md` has the table of them. This part has W-2, an important one:
+
+- **Finding.** The three lists believed "nothing" of a `gh` that failed: `[]` read as "no open pull request" or "no
+  merge", a merged list below its limit as "these are all merges", and null as "no check". The pass counted as good. The
+  start 0 of the covered period would have stayed for good, and a rate limit on standard error was not seen. Section 4
+  of `spec.md` said that an empty list of checks blocks and that nothing passes by it. That was wrong: with
+  `requireCiForMerge` off the row "CI" is only a warning (section 7.1 of the area spec).
+- **Rule.** `681b1d5` adds the sentence to section 6.1 of the area spec and changes `spec.md` with it. The orchestrating
+  session took the sentence under the owner's standing approval of the plan.
+- **Code.** `5834a9b`, as the verifier had tried it, with two more comments. In the tests the helper `withoutGaps` only
+  changes the answer now, and each test sets the limit itself; the rows also look for the exit code in the error.
+- **Left as it is.** An open list from a `gh` that failed is believed when each entry has a check, also when it is below
+  its limit. It can lack a pull request. By section 6.6 of the area spec nothing follows from that: an attached one is
+  read by its number, and a new one is attached by a later pass. The note for M1-23 says so.
+- **Each new rule broken in a copy.** 19 changes to the three readers, one at a time: a test fails for each. One did not
+  compile at first and ran again in another form. The four lists above did not run again.
+
 ## Checks
 
-On this branch, at `c52e772`, all exit 0: `go build ./...`, `CGO_ENABLED=0 go build -o /dev/null ./cmd/signalbox`, `make
-ci`, which has `make test` in it, `make test-nocgo`, and `GOOS=darwin GOARCH=arm64 go vet -tags=integration` for the
-three packages. They ran with a program first on the `PATH` that is named `gh` and writes a
-marker: no marker.
+On this branch, at `a4c3005`, all exit 0: `go build ./...`, `CGO_ENABLED=0 go build -o /dev/null ./cmd/signalbox`, `make
+ci`, which has `make test` in it, `make test-nocgo`, `go vet ./...` with and without `-tags=integration`, `go test -race
+-count=1 -tags=integration` for the three packages, and `GOOS=darwin GOARCH=arm64 go vet -tags=integration` for them.
+The tests of the package reach 100 % of its statements. All of it ran with a program first on the `PATH` that is named
+`gh` and writes a marker: no marker.
 
 These print nothing: `gofmt -l cmd internal tools`, `git diff --stat develop...HEAD -- go.mod go.sum`, and `git diff
 c94f97f e498e1b -- '*.go'`: the code of that commit is the one from before the split.
@@ -117,9 +151,14 @@ Not checked: macOS beyond `go vet`, a release of Go other than 1.27.5, and a rea
 
 - M1-23: compare the length of a list with its limit, because the runner does not say that a list is full. Links and
   branch names are as GitHub sent them.
+- M1-23: say in its spec that a merged list sets the start of the covered period to 0 only from an answer without an
+  error, and test it with a `gh` that prints a short list and ends with 1. Conclude nothing from a pull request that the
+  open list lacks: the list can be cut, and one from a `gh` that failed can be short.
 - M1-24: a list of 100 checks in H3 or H5 can be a cut one, because `gh` asks for the first 100 and does not say that there
   are more. Take it for cut, so that it deletes no proof, and do not read it as "no check has failed". This is open point
-  5 of the card. An empty list says "no check" only as far as `gh` could look: never let it pass anything.
+  5 of the card. An empty list comes only from a `gh` that ended with exit code 0, and it must not let anything pass.
+- M1-24: with `requireCiForMerge` off the row "CI" is only a warning. Keep a test that a failed call replaces no stored
+  proof that failed: after a good answer without checks the rows of the card are replaced.
 - M1-24: check names, states and links are as GitHub sent them. `Status` and `State` can be empty, and so can
   `Conclusion` while a run goes on. `StartedAt` is the zero time for a run that has not started. The names of the members
   of a check were written by hand and never compared with a real answer: with a wrong one of the four that are asked for,
@@ -127,11 +166,12 @@ Not checked: macOS beyond `go vet`, a release of Go other than 1.27.5, and a rea
   and a commit status has no start, which section 7.2 of the area spec needs to find the newest one of a name.
 - M1-47: compare with a real `gh` the names of the members in `statusCheckRollup`: `status`, `conclusion`, `startedAt`,
   `completedAt`, `detailsUrl` and `workflowName` of a check run, `state`, `startedAt` and `targetUrl` of a commit status.
-  They were never compared.
+  They were never compared. Look also at the exit code of `gh pr list` and `gh pr view` when GitHub gives only a part of
+  an answer.
 
 ## Open decisions
 
-- Owed: a second verification by Fable before a merge into `main` is proposed. The owner let Opus do the final
+- Owed: one more verification, by Fable, before a merge into `main` is proposed. The owner let Opus do the final
   verification until Fable is available again on 2027-01-01.
 - One pull request or check that cannot be read makes the whole list unreadable, so a new type of check at GitHub would
   stop the polling of a repository, with a health entry, until Signalbox knows it. The other choice is to show such a
@@ -139,8 +179,8 @@ Not checked: macOS beyond `go vet`, a release of Go other than 1.27.5, and a rea
 
 ## Last verified state
 
-`c52e772`: every check above. The commit after it changes this file only.
+`a4c3005`: every check above. The commit after it changes this file only.
 
 ## Next action
 
-A look at the fixes of the verification. Then the orchestrating session merges this branch directly after M1-22. M1-53 is stacked on it.
+The merge: the orchestrating session merges this branch directly after M1-22. M1-53 is stacked on it.
